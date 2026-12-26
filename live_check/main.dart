@@ -5,6 +5,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:immich_mobile/drime/agents/agent_catalog.dart';
+import 'package:immich_mobile/drime/agents/agent_drive.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_details.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
@@ -79,6 +81,78 @@ Uint8List picture(int side) {
     ...chunk('IDAT', zlib.encode(lines.takeBytes())),
     ...chunk('IEND', const []),
   ]);
+}
+
+/// The list for AI assistants, in the test folder instead of the app's own
+Future<void> _assistants(
+  DrimeApi api,
+  DrimeEntry top,
+  Directory directory,
+) async {
+  final assistants = AgentDrive(
+    api,
+    await api.folder('Assistants', top),
+    directory,
+  );
+  await assistants.prepare();
+  AgentCatalog catalog(int count) => AgentCatalog(
+    sharing: const AgentSharing(changes: true),
+    rows: [
+      for (var i = 0; i < count; i++)
+        AgentRow(
+          id: 'p$i',
+          isVideo: false,
+          taken: DateTime.utc(2026, 1, 1 + i),
+          offset: Duration.zero,
+          name: 'photo $i',
+          size: 1,
+          original: (hash: 'h', name: 'photo', bytes: 1, mime: 'image/jpeg'),
+        ),
+    ],
+  );
+  Future<String> export(int count, String? last) => assistants.export(
+    catalog(count),
+    generation: count,
+    now: DateTime.now(),
+    app: 'check',
+    last: last,
+    picture: null,
+  );
+  Future<List<DrimeEntry>> lists() async => [
+    for (final entry in await api.children(assistants.folder))
+      if (!entry.isFolder) entry,
+  ];
+  final print = await export(2, null);
+  final first = await lists();
+  final index = first
+      .where((entry) => entry.name.startsWith('agent-index'))
+      .single;
+  final read = await (await api.download(index.hash))
+      .expand((bytes) => bytes)
+      .toList();
+  final json = jsonDecode(utf8.decode(ZLibCodec(raw: true).decode(read)));
+  check(
+    'the list for assistants is written and can be read',
+    first.length == 2 && json['totals']['items'] == 2,
+  );
+  await export(2, print);
+  final same = await lists();
+  check(
+    'the same list is not written again',
+    {for (final entry in same) entry.id}
+        .containsAll([for (final entry in first) entry.id]),
+  );
+  await export(1, print);
+  final next = await lists();
+  check(
+    'a new list replaces the old one',
+    next.length == 2 &&
+        next.every((entry) => first.every((old) => old.id != entry.id)),
+    '${next.length}',
+  );
+  await assistants.writeResults(const {'changes': <Object>[]});
+  await assistants.clear();
+  check('and it can be taken away', (await lists()).isEmpty);
 }
 
 Future<void> main() async {
@@ -505,6 +579,8 @@ Future<void> main() async {
       'the album goes to the trash',
       await library.isTrashed(entryId(two)) == false && shared.albums.isEmpty,
     );
+
+    await _assistants(api, await api.folder(root, null), directory);
     final withMe = await api.foldersSharedWithMe();
     check('folders of others are listed', true, '${withMe.length}');
   } catch (error) {

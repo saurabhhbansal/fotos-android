@@ -236,7 +236,7 @@ void main() {
     expect(utf8.encode(made.value.code), code);
     // the access has ended, and the setup secret is gone from the phone
     expect(cloudflare.revoked, hasLength(1));
-    expect(vault.text, isNot(contains(made.value.bindings['SETUP_SECRET']!)));
+    expect(vault.text, isNot(contains('${made.value.bindings['SETUP_SECRET']}')));
 
     cloudflare.scripts
       ..clear()
