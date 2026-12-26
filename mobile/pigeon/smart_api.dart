@@ -80,6 +80,14 @@ abstract class SmartApi {
   @async
   bool edit(PictureSource source, PictureEdit edit, String path);
 
+  /// Puts a copy of a file into the phone's photos, in DCIM/Fotos, with its name and the time it was taken. Returns its ID
+  /// there, or null for a kind of file Android does not take as a photo or video.
+  @async
+  String? save(String path, String name, int taken);
+
+  /// Space left for photos, in bytes
+  int freeSpace();
+
   PhoneState phoneState();
 
   /// null: the app was built without it

@@ -1,6 +1,7 @@
 package app.alextran.immich.smart
 
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -8,14 +9,18 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.StatFs
 import android.provider.MediaStore
 import android.util.Log
+import android.webkit.MimeTypeMap
 import androidx.exifinterface.media.ExifInterface
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.DecodeFormat
@@ -27,6 +32,8 @@ import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -179,6 +186,75 @@ class SmartApiImpl(context: Context) : SmartApi {
     to.setAttribute(ExifInterface.TAG_ORIENTATION, "1")
     to.saveAttributes()
   }
+
+  override fun save(path: String, name: String, taken: Long, callback: (Result<String?>) -> Unit) {
+    editor.execute {
+      val id = try {
+        store(File(path), name, taken)
+      } catch (e: Exception) {
+        Log.w("Smart", "Not saved: ${e.javaClass.simpleName}")
+        null
+      }
+      handler.post { callback(Result.success(id)) }
+    }
+  }
+
+  private fun store(file: File, name: String, taken: Long): String? {
+    val extension = name.substringAfterLast('.', "").lowercase()
+    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: return null
+    val isVideo = mime.startsWith("video/")
+    if (!isVideo && !mime.startsWith("image/")) return null
+    val values = ContentValues().apply {
+      put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+      put(MediaStore.MediaColumns.MIME_TYPE, mime)
+    }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return storeOld(file, name, mime, taken)
+
+    val all = if (isVideo) {
+      MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    } else {
+      MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    }
+    values.put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/Fotos")
+    values.put(MediaStore.MediaColumns.DATE_TAKEN, taken)
+    // nobody sees it before it is whole
+    values.put(MediaStore.MediaColumns.IS_PENDING, 1)
+    val resolver = ctx.contentResolver
+    val uri = resolver.insert(all, values) ?: return null
+    try {
+      resolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out, 1 shl 20) } }
+      // Android takes the time from the picture; one that says nothing gets that of the file
+      resolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use {
+        if (it.moveToFirst()) it.getString(0)?.let { stored -> File(stored).setLastModified(taken) }
+      }
+      resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+    } catch (e: Exception) {
+      resolver.delete(uri, null, null)
+      throw e
+    }
+    return ContentUris.parseId(uri).toString()
+  }
+
+  /** Android 8 and 9 */
+  @Suppress("DEPRECATION")
+  private fun storeOld(file: File, name: String, mime: String, taken: Long): String? {
+    val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Fotos").apply { mkdirs() }
+    val stem = name.substringBeforeLast('.')
+    val extension = name.substringAfterLast('.')
+    val stored = generateSequence(0) { it + 1 }
+      .map { File(folder, if (it == 0) name else "$stem ($it).$extension") }
+      .first { !it.exists() }
+    file.copyTo(stored)
+    stored.setLastModified(taken)
+    val found = SynchronousQueue<Uri>()
+    MediaScannerConnection.scanFile(ctx, arrayOf(stored.path), arrayOf(mime)) { _, uri ->
+      found.offer(uri ?: Uri.EMPTY, 5, TimeUnit.SECONDS)
+    }
+    val uri = found.poll(30, TimeUnit.SECONDS)
+    return if (uri == null || uri == Uri.EMPTY) null else ContentUris.parseId(uri).toString()
+  }
+
+  override fun freeSpace(): Long = StatFs(Environment.getExternalStorageDirectory().path).availableBytes
 
   override fun phoneState(): PhoneState {
     val battery = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager

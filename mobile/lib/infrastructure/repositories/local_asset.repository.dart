@@ -96,6 +96,22 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     return _db.managers.localAssetEntity.count();
   }
 
+  Future<Set<String>> getChecksums() async {
+    final checksum = _db.localAssetEntity.checksum;
+    final query = _db.localAssetEntity.selectOnly(distinct: true)
+      ..addColumns([checksum])
+      ..where(checksum.isNotNull());
+    return (await query.map((row) => row.read(checksum)!).get()).toSet();
+  }
+
+  /// IDs of those with this name whose content was not read yet
+  Future<List<String>> getUnhashed(String name) {
+    final query = _db.localAssetEntity.selectOnly()
+      ..addColumns([_db.localAssetEntity.id])
+      ..where(_db.localAssetEntity.checksum.isNull() & _db.localAssetEntity.name.equals(name));
+    return query.map((row) => row.read(_db.localAssetEntity.id)!).get();
+  }
+
   Future<int> getHashedCount() {
     return _db.managers.localAssetEntity.filter((e) => e.checksum.isNull().not()).count();
   }

@@ -15,6 +15,7 @@ import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_server.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
+import 'package:immich_mobile/drime/restore_originals.dart';
 import 'package:immich_mobile/drime/smart/smart_brain.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_phone.dart';
@@ -311,6 +312,52 @@ class DrimeService {
 
   /// [remove] go to Drime's trash, after Drime confirmed the copy that stays.
   Future<void> merge(String keep, List<String> remove) => call('duplicates', {'keep': keep, 'remove': remove});
+
+  /// See [RestorePlace.inDrime].
+  Future<({String own, int hidden, List<RestoreItem> items})> originals() async {
+    final reply = await call('originals');
+    return (
+      own: reply['own'] as String,
+      hidden: reply['hidden'] as int,
+      items: [
+        for (final item in reply['items'] as List)
+          (
+            id: item['id'] as String,
+            name: item['name'] as String,
+            device: item['device'] as String,
+            size: item['size'] as int,
+            taken: DateTime.fromMillisecondsSinceEpoch(item['taken'] as int),
+            sha256: item['sha256'] as String?,
+          ),
+      ],
+    );
+  }
+
+  /// Does Drime answer?
+  Future<bool> isReachable() async {
+    try {
+      await call('devices');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// The file as it is in Drime
+  Future<void> download(String asset, File file) async {
+    final client = HttpClient();
+    try {
+      final request = await client.getUrl(site.resolve('/api/assets/$asset/original?edited=false'));
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $secret');
+      final response = await request.close();
+      if (response.statusCode != HttpStatus.ok) {
+        throw DrimeException(response.statusCode, 'Not downloaded.');
+      }
+      await response.timeout(const Duration(minutes: 2)).pipe(file.openWrite());
+    } finally {
+      client.close(force: true);
+    }
+  }
 
   /// Waits while the server looks at pictures, which it does as long as the phone allows it, but at most [minutes].
   Future<void> look(int minutes) => call('look', {'minutes': minutes});

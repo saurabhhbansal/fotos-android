@@ -22,6 +22,35 @@ extension _Duplicates on DrimeServer {
     });
   }
 
+  /// Everything there is, for "Restore Originals". Hidden photos are only counted: they would be seen on the phone.
+  Future<void> _originals(HttpRequest request) async {
+    await library.refresh();
+    var hidden = 0;
+    final originals = <Map<String, Object?>>[];
+    for (final item in library.items) {
+      if (item.isTrashed) {
+        continue;
+      }
+      if (item.isHidden) {
+        hidden += item.isMotion ? 0 : 1;
+        continue;
+      }
+      originals.add({
+        'id': DrimeServer.assetId(item.entry.id),
+        'name': item.entry.name,
+        'device': (item.folder ?? '').split('/').first,
+        'size': item.entry.size,
+        'taken': item.taken.millisecondsSinceEpoch,
+        'sha256': item.entry.fileHash,
+      });
+    }
+    return DrimeServer._reply(request, {
+      'own': DrimeLibrary.folderName(library.device),
+      'hidden': hidden,
+      'items': originals,
+    });
+  }
+
   List<List<DrimeItem>> _copies() {
     final groups = <String, List<DrimeItem>>{};
     for (final item in library.items) {

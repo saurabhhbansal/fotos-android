@@ -856,6 +856,24 @@ void main() {
     });
   });
 
+  test('what can be restored: everything but the trash and hidden photos', () async {
+    final root = drime.folder('Camera uploads');
+    final photo = drime.file('IMG_1.JPG', drime.folder('Camera', drime.folder('iPhone', root)), [1]);
+    drime.file('IMG_2.JPG', drime.folder('iPhone', root), [2]).trashed = true;
+    final hidden = drime.file('IMG_3.JPG', drime.folder('iPhone', root), [3]);
+    await syncNow();
+    await api.assetsApi.updateAssets(
+      AssetBulkUpdateDto(
+        ids: [DrimeServer.assetId(hidden.id)],
+        visibility: const Optional.present(openapi.AssetVisibility.locked),
+      ),
+    );
+    final reply = jsonDecode((await client.post(uri('/api/drime/originals'), body: '{}')).body) as Map;
+    expect((reply['own'], reply['hidden']), ('Galaxy S25', 1));
+    final item = (reply['items'] as List).single as Map;
+    expect((item['id'], item['device'], item['sha256']), (DrimeServer.assetId(photo.id), 'iPhone', photo.sha));
+  });
+
   group('duplicates in Drime', () {
     late FakeFile first;
     late FakeFile second;
