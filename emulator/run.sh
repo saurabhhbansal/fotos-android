@@ -28,8 +28,13 @@ adb reverse tcp:18081 tcp:18081
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put secure immersive_mode_confirmations confirmed
-adb shell mkdir -p /sdcard/DCIM/Camera
-adb push pictures/phone/. /sdcard/DCIM/Camera/ >/dev/null
+# the storage starts a while after the phone, and is swapped once while it does
+timeout 180 bash -c 'until adb shell "mkdir -p /sdcard/DCIM/Camera && touch /sdcard/ready" >/dev/null 2>&1; do sleep 2; done'
+sleep 15
+for try in 1 2 3 4 5; do
+  if adb shell mkdir -p /sdcard/DCIM/Camera && adb push pictures/phone/. /sdcard/DCIM/Camera/ >/dev/null; then break; fi
+  [ "$try" != 5 ] && adb wait-for-device && sleep 10
+done
 adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null
 adb install -g "$apk" >/dev/null
 adb shell appops set dev.saurabhbansal.fotos MANAGE_MEDIA allow
