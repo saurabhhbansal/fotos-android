@@ -19,6 +19,9 @@ abstract class CleanupState with _$CleanupState {
     @Default(0) int totalBytes,
     @Default(false) bool isScanning,
     @Default(false) bool isDeleting,
+
+    /// How many Drime has compared so far
+    @Default(0) int checked,
     @Default(AssetKeepType.none) AssetKeepType keepMediaType,
     @Default(true) bool keepFavorites,
     @Default({}) Set<String> keepAlbumIds,
@@ -139,18 +142,25 @@ class CleanupNotifier extends StateNotifier<CleanupState> {
     }
   }
 
-  Future<int> deleteAssets() async {
+  Future<({int deleted, int kept})> deleteAssets() async {
     if (state.assetsToDelete.isEmpty) {
-      return 0;
+      return (deleted: 0, kept: 0);
     }
 
-    state = state.copyWith(isDeleting: true);
+    state = state.copyWith(isDeleting: true, checked: 0);
     try {
-      final deletedCount = await _cleanupService.deleteLocalAssets(state.assetsToDelete.map((a) => a.id).toList());
+      final result = await _cleanupService.removeStoredInDrime(
+        state.assetsToDelete.map((a) => a.id).toList(),
+        progress: (done, _) {
+          if (mounted) {
+            state = state.copyWith(checked: done);
+          }
+        },
+      );
 
       state = state.copyWith(assetsToDelete: [], isDeleting: false);
 
-      return deletedCount;
+      return result;
     } catch (e) {
       state = state.copyWith(isDeleting: false);
       rethrow;

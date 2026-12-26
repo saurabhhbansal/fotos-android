@@ -261,6 +261,32 @@ class DrimeService {
     return request;
   }
 
+  /// Lets Drime compare files of this phone with its own (`paths`: by item, see [DrimeServer]). Answers as they come.
+  Stream<({String id, bool isProven})> prove(Map<String, String> paths) async* {
+    if (paths.isEmpty) {
+      return;
+    }
+    final client = HttpClient();
+    try {
+      final response = await (await _post(client, 'prove', {'files': paths})).close();
+      if (response.statusCode != HttpStatus.ok) {
+        final json = jsonDecode(await utf8.decodeStream(response)) as Map<String, dynamic>;
+        throw DrimeException(response.statusCode, '${json['message']}');
+      }
+      final lines = response
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .timeout(const Duration(minutes: 2));
+      await for (final line in lines) {
+        if (jsonDecode(line) case {'id': final String id, 'proven': final bool isProven}) {
+          yield (id: id, isProven: isProven);
+        }
+      }
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   /// Sends a file of this phone to Drime. The ID of its item, once Drime holds it. After [cancel] nothing more is sent.
   Future<String> backUp(
     Map<String, Object?> file, {

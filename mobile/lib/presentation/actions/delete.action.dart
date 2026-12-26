@@ -5,6 +5,7 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.dart';
+import 'package:immich_mobile/presentation/actions/remove_from_phone.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/store.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
@@ -38,9 +39,8 @@ final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, 
   }
 
   final trashEnabled = ref.watch(serverInfoProvider.select((state) => state.serverFeatures.trash));
-  // Assets already in the trash or in the locked folder are deleted outright, irrespective of the server setting.
-  final trash =
-      ownedRemote.isEmpty || (trashEnabled && !ownedRemote.every((asset) => asset.isTrashed || asset.isLocked));
+  // Only what is already in the trash is deleted outright. Drime moves everything else there first, the locked folder too.
+  final trash = ownedRemote.isEmpty || (trashEnabled && !ownedRemote.every((asset) => asset.isTrashed));
   final remoteIds = ownedRemote.map((asset) => asset.id).toList(growable: false);
   final isLocalOnly = assets.any((asset) => asset.isLocalOnly);
 
@@ -196,13 +196,22 @@ class CleanupLocalAction extends AssetActionBuilder {
     final clearSelection = ref.read(clearSelectionProvider(source));
 
     try {
-      final count = await _cleanupLocalAssets(context, ref, assetIds);
-      if (count <= 0 || !context.mounted) {
+      if (!await _allowsDeletion(context, ref, requestCustomPrompt: true, isLocalOnly: false) || !context.mounted) {
         return;
       }
 
-      toastService.success(context.t.cleanup_deleted_assets(count: count));
-      clearSelection();
+      final (:deleted, :kept) = await removeFromPhone(context, ref, assetIds);
+      if (!context.mounted) {
+        return;
+      }
+      if (kept > 0) {
+        toastService.error(context.t.cleanup_kept_assets(count: kept));
+      } else if (deleted > 0) {
+        toastService.success(context.t.cleanup_deleted_assets(count: deleted));
+      }
+      if (deleted > 0) {
+        clearSelection();
+      }
     } catch (error, stack) {
       handleError(error, stack: stack, description: "Failed to remove the device copies");
     }

@@ -220,18 +220,18 @@ void main() {
         verifyNever(() => assetService.trash(any()));
       });
 
-      testWidgets('permanently deletes locked folder assets even with trash enabled', (tester) async {
-        final asset = owned(visibility: .locked, localId: 'local');
+      testWidgets('moves locked folder assets to the trash first', (tester) async {
+        final asset = owned(visibility: .locked);
 
         await pumpDelete(tester, {asset});
-        await respondToDialog(tester, confirm: true);
+        await tester.pumpAndSettle();
 
-        verify(() => assetService.delete([asset.id])).called(1);
-        verify(() => cleanupService.deleteLocalAssets(['local'])).called(1);
+        verify(() => assetService.trash([asset.id])).called(1);
+        verifyNever(() => assetService.delete(any()));
       });
 
       testWidgets('does nothing when the confirmation is cancelled', (tester) async {
-        final asset = owned(visibility: .locked, localId: 'local');
+        final asset = owned(deletedAt: DateTime(2024), localId: 'local');
 
         await pumpDelete(tester, {asset});
         await respondToDialog(tester, confirm: false);
@@ -370,6 +370,19 @@ void main() {
   });
 
   group('CleanupLocalAction', () {
+    // Never without Drime's word for each file
+    List<String> removed() =>
+        verify(
+              () => cleanupService.removeStoredInDrime(
+                captureAny(),
+                uploaded: any(named: 'uploaded'),
+                progress: any(named: 'progress'),
+                isCancelled: any(named: 'isCancelled'),
+                trash: any(named: 'trash'),
+              ),
+            ).captured.single
+            as List<String>;
+
     testWidgets('deletes only backed up device copies', (tester) async {
       final backedUp = LocalAssetFactory.create(remoteId: 'remote');
       final localOnly = LocalAssetFactory.create();
@@ -381,7 +394,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      verify(() => cleanupService.deleteLocalAssets([backedUp.id])).called(1);
+      expect(removed(), [backedUp.id]);
+      verifyNever(() => cleanupService.deleteLocalAssets(any()));
     });
 
     testWidgets('is hidden when no backed up assets are selected', (tester) async {
@@ -408,7 +422,8 @@ void main() {
       expect(find.text(StaticTranslations.instance.delete_dialog_alert_local), findsOneWidget);
       await respondToDialog(tester, confirm: true);
 
-      verify(() => cleanupService.deleteLocalAssets([asset.id])).called(1);
+      expect(removed(), [asset.id]);
+      verifyNever(() => cleanupService.deleteLocalAssets(any()));
       debugDefaultTargetPlatformOverride = null;
     });
   });

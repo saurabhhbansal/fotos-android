@@ -196,6 +196,7 @@ class ServiceMocks {
 
   void _stubCleanupService() {
     when(cleanup.deleteLocalAssets).thenAnswer((_) async => 0);
+    when(cleanup.removeStoredInDrime).thenAnswer((_) async => (deleted: 0, kept: 0));
   }
 
   void _stubTagApi() {
@@ -392,6 +393,15 @@ extension type const RemoteAlbumServiceStub(MockRemoteAlbumService service) impl
 extension type const CleanupServiceStub(MockCleanupService service) implements Stub<MockCleanupService> {
   Future<int> Function() get deleteLocalAssets =>
       () => service.deleteLocalAssets(any());
+
+  Future<({int deleted, int kept})> Function() get removeStoredInDrime =>
+      () => service.removeStoredInDrime(
+        any(),
+        uploaded: any(named: 'uploaded'),
+        progress: any(named: 'progress'),
+        isCancelled: any(named: 'isCancelled'),
+        trash: any(named: 'trash'),
+      );
 }
 
 extension type const NativeSyncApiStub(MockNativeSyncApi api) implements Stub<MockNativeSyncApi> {

@@ -15,6 +15,7 @@ import 'package:immich_mobile/providers/haptic_feedback.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/bytes_units.dart';
+import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:intl/intl.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -155,14 +156,21 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
       return;
     }
 
-    final deletedCount = await ref.read(cleanupProvider.notifier).deleteAssets();
+    final int deleted;
+    final int kept;
+    try {
+      (:deleted, :kept) = await ref.read(cleanupProvider.notifier).deleteAssets();
+    } catch (error, stack) {
+      handleError(error, stack: stack, description: "Failed to free up space");
+      return;
+    }
 
-    if (mounted && deletedCount > 0) {
+    if (mounted && (deleted > 0 || kept > 0)) {
       ref.read(hapticFeedbackProvider.notifier).heavyImpact();
 
       await showDialog<void>(
         context: context,
-        builder: (ctx) => _DeleteSuccessDialog(deletedCount: deletedCount),
+        builder: (ctx) => _DeleteSuccessDialog(deletedCount: deleted, keptCount: kept),
       );
 
       if (mounted) {
@@ -654,7 +662,13 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
                                 child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                               )
                             : const Icon(Icons.delete_forever),
-                        label: Text(state.isDeleting ? context.t.cleanup_deleting : context.t.move_to_device_trash),
+                        label: Text(
+                          !state.isDeleting
+                              ? context.t.move_to_device_trash
+                              : state.checked < state.assetsToDelete.length
+                              ? context.t.cleanup_comparing(count: state.checked, total: state.assetsToDelete.length)
+                              : context.t.cleanup_deleting,
+                        ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: context.colorScheme.error,
                           foregroundColor: context.colorScheme.onError,
@@ -711,8 +725,9 @@ class _DeleteConfirmationDialog extends StatelessWidget {
 
 class _DeleteSuccessDialog extends StatelessWidget {
   final int deletedCount;
+  final int keptCount;
 
-  const _DeleteSuccessDialog({required this.deletedCount});
+  const _DeleteSuccessDialog({required this.deletedCount, required this.keptCount});
 
   @override
   Widget build(BuildContext context) {
@@ -727,6 +742,14 @@ class _DeleteSuccessDialog extends StatelessWidget {
             style: context.textTheme.labelLarge?.copyWith(fontSize: 16),
             textAlign: TextAlign.center,
           ),
+          if (keptCount > 0) ...[
+            const SizedBox(height: 16),
+            Text(
+              context.t.cleanup_kept_assets(count: keptCount),
+              style: context.textTheme.labelLarge?.copyWith(fontSize: 16),
+              textAlign: TextAlign.center,
+            ),
+          ],
           const SizedBox(height: 16),
           Text(
             context.t.cleanup_trash_hint,

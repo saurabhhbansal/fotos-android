@@ -112,9 +112,8 @@ enum ActionButtonType {
             context.timelineOrigin == TimelineOrigin.trash,
       ActionButtonType.delete => true,
       ActionButtonType.moveToLockFolder =>
-        context.isOwner && //
-            !context.isInLockedView && //
-            context.asset.hasRemote,
+        !context.isInLockedView && //
+            (context.isOwner || context.asset.storage == AssetState.local),
       ActionButtonType.removeFromLockFolder =>
         context.isOwner && //
             context.isInLockedView && //

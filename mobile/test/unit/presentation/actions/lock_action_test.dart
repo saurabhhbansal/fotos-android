@@ -4,21 +4,25 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
 import 'package:immich_mobile/presentation/actions/lock.action.dart';
+import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_ui/immich_ui.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../service.mocks.dart';
+import '../../factories/local_asset_factory.dart';
 import '../../factories/remote_asset_factory.dart';
 import '../presentation_context.dart';
 
 void main() {
   late PresentationContext context;
   late MockAssetService assetService;
+  late MockCleanupService cleanupService;
 
   setUp(() async {
     context = await PresentationContext.create();
     assetService = context.service.asset.service;
+    cleanupService = context.service.cleanup.service;
   });
 
   tearDown(() async {
@@ -28,8 +32,25 @@ void main() {
   RemoteAsset owned({AssetVisibility visibility = .timeline}) =>
       RemoteAssetFactory.create(ownerId: context.currentUser.id, visibility: visibility);
 
-  Future<void> pumpLock(WidgetTester tester, Set<BaseAsset> selection) =>
-      tester.pumpTestAction(context, const LockAction(source: .timeline), overrides: context.selected(selection));
+  Future<void> pumpLock(WidgetTester tester, Set<BaseAsset> selection) => tester.pumpTestAction(
+    context,
+    const LockAction(source: .timeline),
+    overrides: [
+      ...context.selected(selection),
+      foregroundUploadServiceProvider.overrideWithValue(context.service.upload),
+    ],
+  );
+
+  /// What was asked to leave the phone, and which uploads it was told about
+  VerificationResult removed() => verify(
+    () => cleanupService.removeStoredInDrime(
+      captureAny(),
+      uploaded: captureAny(named: 'uploaded'),
+      progress: any(named: 'progress'),
+      isCancelled: any(named: 'isCancelled'),
+      trash: false,
+    ),
+  );
 
   Future<void> respondToDialog(WidgetTester tester, {required bool confirm}) async {
     await tester.pumpUntilFound(find.byType(ConfirmDialog));
@@ -90,7 +111,54 @@ void main() {
       await pumpLock(tester, {merged, remoteOnly});
       await respondToDialog(tester, confirm: true);
 
-      verify(() => assetService.deleteLocal(['local-1'], trash: false)).called(1);
+      expect(removed().captured, [
+        ['local-1'],
+        const <String, String>{},
+      ]);
+      verifyNever(() => assetService.deleteLocal(any(), trash: any(named: 'trash')));
+    });
+
+    testWidgets('backs up what is only on the phone, then hides and removes it', (tester) async {
+      final asset = LocalAssetFactory.create();
+      when(
+        () => context.service.upload.uploadManual(
+          any(),
+          cancelToken: any(named: 'cancelToken'),
+          callbacks: any(named: 'callbacks'),
+        ),
+      ).thenAnswer((invocation) async {
+        (invocation.namedArguments[#callbacks] as UploadCallbacks).onSuccess?.call(asset.id, 'in-drime');
+      });
+
+      await pumpLock(tester, {asset});
+      await respondToDialog(tester, confirm: true);
+      await tester.pump(const Duration(seconds: 3));
+
+      verify(() => assetService.update(['in-drime'], visibility: const .some(.locked))).called(1);
+      expect(removed().captured, [
+        [asset.id],
+        {asset.id: 'in-drime'},
+      ]);
+    });
+
+    testWidgets('neither hides nor removes what could not be backed up', (tester) async {
+      final asset = LocalAssetFactory.create();
+      when(
+        () => context.service.upload.uploadManual(
+          any(),
+          cancelToken: any(named: 'cancelToken'),
+          callbacks: any(named: 'callbacks'),
+        ),
+      ).thenAnswer((invocation) async {
+        (invocation.namedArguments[#callbacks] as UploadCallbacks).onError?.call(asset.id, 'offline');
+      });
+
+      await pumpLock(tester, {asset});
+      await respondToDialog(tester, confirm: true);
+      await tester.pump(const Duration(seconds: 3));
+
+      verifyNever(() => assetService.update(any(), visibility: any(named: 'visibility')));
+      verifyNever(context.service.cleanup.removeStoredInDrime);
     });
 
     testWidgets('does nothing when the warning is cancelled', (tester) async {
@@ -100,7 +168,7 @@ void main() {
       await respondToDialog(tester, confirm: false);
 
       verifyNever(() => assetService.update(any(), visibility: any(named: 'visibility')));
-      verifyNever(() => assetService.deleteLocal(any(), trash: any(named: 'trash')));
+      verifyNever(context.service.cleanup.removeStoredInDrime);
     });
 
     testWidgets('locks remote-only assets without a warning', (tester) async {
@@ -121,7 +189,7 @@ void main() {
 
       await pumpLock(tester, {merged});
 
-      verifyNever(() => assetService.deleteLocal(any()));
+      verifyNever(context.service.cleanup.removeStoredInDrime);
     });
 
     testWidgets('offers an undo that locks the unlocked assets again', (tester) async {

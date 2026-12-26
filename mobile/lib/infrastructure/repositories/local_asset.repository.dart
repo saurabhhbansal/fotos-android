@@ -156,6 +156,28 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     return result;
   }
 
+  /// Local asset → the item in the library (not in the trash) with the same content
+  Future<Map<String, String>> getRemoteIds(Iterable<String> localIds) async {
+    final found = <String, String>{};
+    for (final slice in localIds.slices(kDriftMaxChunk)) {
+      final query =
+          _db.localAssetEntity.selectOnly().join([
+              innerJoin(
+                _db.remoteAssetEntity,
+                _db.localAssetEntity.checksum.equalsExp(_db.remoteAssetEntity.checksum) &
+                    _db.remoteAssetEntity.deletedAt.isNull(),
+                useColumns: false,
+              ),
+            ])
+            ..addColumns([_db.localAssetEntity.id, _db.remoteAssetEntity.id])
+            ..where(_db.localAssetEntity.id.isIn(slice));
+      for (final row in await query.get()) {
+        found[row.read(_db.localAssetEntity.id)!] = row.read(_db.remoteAssetEntity.id)!;
+      }
+    }
+    return found;
+  }
+
   Future<RemovalCandidatesResult> getRemovalCandidates(
     String userId,
     DateTime cutoffDate, {

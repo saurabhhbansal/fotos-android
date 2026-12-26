@@ -19,6 +19,21 @@ void main() {
     await ctx.dispose();
   });
 
+  test('getRemoteIds finds the same content in the library, not in the trash', () async {
+    final user = await ctx.newUser();
+    final kept = await ctx.newRemoteAsset(ownerId: user.id, checksum: 'kept');
+    await ctx.newRemoteAsset(ownerId: user.id, checksum: 'trashed', deletedAt: DateTime(2024));
+    final first = await ctx.newLocalAsset(checksum: 'kept');
+    final second = await ctx.newLocalAsset(checksum: 'kept');
+    final trashed = await ctx.newLocalAsset(checksum: 'trashed');
+    final other = await ctx.newLocalAsset(checksum: 'other');
+
+    expect(await sut.getRemoteIds([first.id, second.id, trashed.id, other.id]), {
+      first.id: kept.id,
+      second.id: kept.id,
+    });
+  });
+
   group('get', () {
     late String userId;
 

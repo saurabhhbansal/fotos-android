@@ -35,35 +35,45 @@ class UploadAction extends AssetActionBuilder {
 
   Future<void> _upload(BuildContext context, WidgetRef ref, List<LocalAsset> assets) async {
     try {
-      if (!showProgress) {
-        await uploadAssets(context, ref, assets);
-        return;
-      }
-
-      // The dialog is not awaited: it stays up while the upload runs and is
-      // dismissed below, unless the user cancelled it themselves first
-      var isDialogOpen = true;
-      unawaited(
-        showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (_) => const _UploadProgressDialog(),
-        ).whenComplete(() => isDialogOpen = false),
-      );
-
-      await uploadAssets(context, ref, assets);
-
-      if (isDialogOpen && context.mounted) {
-        Navigator.of(context, rootNavigator: true).pop();
-      }
+      await uploadAssets(context, ref, assets, showProgress: showProgress);
     } catch (error, stack) {
       handleError(error, stack: stack, description: "Failed to upload the assets");
     }
   }
 }
 
-@visibleForTesting
-Future<void> uploadAssets(BuildContext context, WidgetRef ref, List<LocalAsset> assets) async {
+/// Backs up [assets] now. The answer: which of them are in Drime, with their ID there.
+Future<Map<String, String>> uploadAssets(
+  BuildContext context,
+  WidgetRef ref,
+  List<LocalAsset> assets, {
+  bool showProgress = false,
+}) async {
+  if (!showProgress) {
+    return _uploadAssets(context, ref, assets);
+  }
+
+  // The dialog is not awaited: it stays up while the upload runs and is
+  // dismissed below, unless the user cancelled it themselves first
+  var isDialogOpen = true;
+  unawaited(
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _UploadProgressDialog(),
+    ).whenComplete(() => isDialogOpen = false),
+  );
+
+  try {
+    return await _uploadAssets(context, ref, assets);
+  } finally {
+    if (isDialogOpen && context.mounted) {
+      Navigator.of(context, rootNavigator: true).pop();
+    }
+  }
+}
+
+Future<Map<String, String>> _uploadAssets(BuildContext context, WidgetRef ref, List<LocalAsset> assets) async {
   final progress = ref.read(assetUploadProgressProvider.notifier);
   final uploads = ref.read(foregroundUploadServiceProvider);
   final toastService = ref.read(toastServiceProvider);
@@ -72,7 +82,7 @@ Future<void> uploadAssets(BuildContext context, WidgetRef ref, List<LocalAsset> 
   final cancelToken = Completer<void>();
   ref.read(manualUploadCancelTokenProvider.notifier).state = cancelToken;
 
-  final uploaded = <String>{};
+  final uploaded = <String, String>{};
   final failed = <String>{};
   for (final asset in assets) {
     progress.setProgress(asset.id, 0.0);
@@ -84,8 +94,8 @@ Future<void> uploadAssets(BuildContext context, WidgetRef ref, List<LocalAsset> 
       cancelToken: cancelToken,
       callbacks: UploadCallbacks(
         onProgress: (id, _, bytes, total) => progress.setProgress(id, total > 0 ? bytes / total : 0.0),
-        onSuccess: (id, _) {
-          uploaded.add(id);
+        onSuccess: (id, remoteId) {
+          uploaded[id] = remoteId;
           progress.remove(id);
         },
         onError: (id, _) {
@@ -98,12 +108,14 @@ Future<void> uploadAssets(BuildContext context, WidgetRef ref, List<LocalAsset> 
     ref.read(manualUploadCancelTokenProvider.notifier).state = null;
   }
 
-  final uploadedCount = uploaded.difference(failed).length;
+  uploaded.removeWhere((id, _) => failed.contains(id));
+  final uploadedCount = uploaded.length;
   if (!cancelToken.isCompleted && (uploadedCount != assets.length || failed.isNotEmpty)) {
     toastService.error(errorMessage);
   }
 
   unawaited(Future.delayed(const Duration(seconds: 2), progress.clear));
+  return uploaded;
 }
 
 class _UploadProgressDialog extends ConsumerWidget {

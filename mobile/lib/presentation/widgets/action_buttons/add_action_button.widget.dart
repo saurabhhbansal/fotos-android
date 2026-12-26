@@ -60,7 +60,7 @@ class _AddActionButtonState extends ConsumerState<AddActionButton> {
         onPressed: () => _handleMenuSelection(AddToMenuItem.album),
       ),
 
-      if (isOwner) ...[
+      if (isOwner || asset is LocalAsset) ...[
         const Divider(),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),

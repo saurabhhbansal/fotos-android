@@ -1,0 +1,78 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/drime/drime_proof.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../infrastructure/repository.mock.dart';
+
+class _MockService extends Mock implements DrimeService {}
+
+void main() {
+  late MockLocalAssetRepository localAssets;
+  late MockStorageRepository storage;
+  late _MockService service;
+  late DrimeProof sut;
+  late Set<String> exact;
+
+  setUp(() {
+    localAssets = MockLocalAssetRepository();
+    storage = MockStorageRepository();
+    DrimeService.instance = service = _MockService();
+    sut = DrimeProof(localAssets, storage);
+    exact = {};
+    when(() => storage.getFileForAsset(any())).thenAnswer((call) async => File('/${call.positionalArguments.first}'));
+    when(() => service.prove(any())).thenAnswer(
+      (call) => Stream.fromIterable([
+        for (final MapEntry(:key, :value)
+            in (call.positionalArguments.first as Map<String, String>).entries.toList().reversed)
+          (id: key, isProven: exact.contains(value)),
+      ]),
+    );
+  });
+
+  void inDrime(Map<String, String> ids) => when(() => localAssets.getRemoteIds(any())).thenAnswer((_) async => ids);
+
+  test('only what Drime confirms, each file for itself', () async {
+    inDrime({'a': 'x', 'b': 'x', 'c': 'y'});
+    exact = {'/a', '/c'};
+    final progress = <int>[];
+
+    final proven = await sut.proven(['a', 'b', 'c', 'd'], progress: (done, _) => progress.add(done));
+
+    expect(proven, ['a', 'c']);
+    expect(progress, [1, 2, 3, 4]);
+  });
+
+  test('what was just backed up counts too, but only if asked for', () async {
+    inDrime({});
+    exact = {'/a', '/b'};
+
+    expect(await sut.proven(['a'], uploaded: {'a': 'x', 'b': 'y'}), ['a']);
+  });
+
+  test('a file that is gone from the phone is not confirmed', () async {
+    inDrime({'a': 'x'});
+    exact = {'/a'};
+    when(() => storage.getFileForAsset('a')).thenAnswer((_) async => null);
+
+    expect(await sut.proven(['a']), isEmpty);
+  });
+
+  test('stopping confirms nothing', () async {
+    inDrime({'a': 'x', 'b': 'y'});
+    exact = {'/a', '/b'};
+
+    expect(await sut.proven(['a', 'b'], isCancelled: () => true), isEmpty);
+  });
+
+  test('more than one part', () async {
+    final ids = [for (var i = 0; i < 250; i++) '$i'];
+    inDrime({for (final id in ids) id: 'r$id'});
+    exact = {for (final id in ids) '/$id'};
+
+    expect(await sut.proven(ids), ids);
+    verify(() => service.prove(any())).called(3);
+  });
+}

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/drime/drime_proof.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/services/cleanup.service.dart';
 import 'package:mocktail/mocktail.dart';
@@ -6,16 +7,61 @@ import 'package:mocktail/mocktail.dart';
 import '../infrastructure/repository.mock.dart';
 import '../repository.mocks.dart';
 
+class _MockProof extends Mock implements DrimeProof {}
+
 void main() {
   late CleanupService sut;
 
   late MockLocalAssetRepository localAssetRepository;
   late MockAssetMediaRepository assetMediaRepository;
 
+  late _MockProof proof;
+
   setUp(() {
+    proof = _MockProof();
     localAssetRepository = MockLocalAssetRepository();
     assetMediaRepository = MockAssetMediaRepository();
-    sut = CleanupService(localAssetRepository, assetMediaRepository);
+    sut = CleanupService(localAssetRepository, assetMediaRepository, proof);
+  });
+
+  group('CleanupService.removeStoredInDrime', () {
+    void answer(List<String> proven) => when(
+      () => proof.proven(
+        any(),
+        uploaded: any(named: 'uploaded'),
+        progress: any(named: 'progress'),
+        isCancelled: any(named: 'isCancelled'),
+      ),
+    ).thenAnswer((_) async => proven);
+
+    setUp(() {
+      when(
+        () => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash')),
+      ).thenAnswer((invocation) async => (invocation.positionalArguments.first as List<String>).toList());
+      when(() => localAssetRepository.deleteAssets(any())).thenAnswer((_) async {});
+    });
+
+    test('removes only what Drime confirmed', () async {
+      answer(['a', 'c']);
+
+      expect(await sut.removeStoredInDrime(['a', 'b', 'c'], trash: false), (deleted: 2, kept: 1));
+      verify(() => assetMediaRepository.deleteAll(['a', 'c'], trash: false)).called(1);
+      verifyNoMoreInteractions(assetMediaRepository);
+    });
+
+    test('removes nothing when nothing is confirmed', () async {
+      answer(const []);
+
+      expect(await sut.removeStoredInDrime(['a']), (deleted: 0, kept: 1));
+      verifyZeroInteractions(assetMediaRepository);
+    });
+
+    test('removes nothing when it is stopped', () async {
+      answer(['a']);
+
+      expect(await sut.removeStoredInDrime(['a'], isCancelled: () => true), (deleted: 0, kept: 0));
+      verifyZeroInteractions(assetMediaRepository);
+    });
   });
 
   group('CleanupService.deleteLocalAssets', () {
@@ -23,14 +69,14 @@ void main() {
       final result = await sut.deleteLocalAssets([]);
 
       expect(result, 0);
-      verifyNever(() => assetMediaRepository.deleteAll(any()));
+      verifyNever(() => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash')));
       verifyNever(() => localAssetRepository.deleteAssets(any()));
     });
 
     test('deletes in a single batch when under limit', () async {
       final ids = List.generate(999, (i) => 'asset-$i');
 
-      when(() => assetMediaRepository.deleteAll(any())).thenAnswer((invocation) async {
+      when(() => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash'))).thenAnswer((invocation) async {
         return (invocation.positionalArguments.first as List<String>).toList();
       });
       when(() => localAssetRepository.deleteAssets(any())).thenAnswer((_) async {});
@@ -47,7 +93,7 @@ void main() {
       final ids = List.generate(batchSize * 2 + 501, (i) => 'asset-$i');
       final capturedBatches = <List<String>>[];
 
-      when(() => assetMediaRepository.deleteAll(any())).thenAnswer((invocation) async {
+      when(() => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash'))).thenAnswer((invocation) async {
         final batch = (invocation.positionalArguments.first as List<String>).toList();
         capturedBatches.add(batch);
         return batch;

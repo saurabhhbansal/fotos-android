@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.dart';
+import 'package:immich_mobile/presentation/actions/remove_from_phone.dart';
+import 'package:immich_mobile/presentation/actions/upload.action.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
 import 'package:immich_mobile/services/toast.service.dart';
@@ -11,23 +14,26 @@ import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:logging/logging.dart';
 
-typedef _State = ({bool shouldLock, List<String> assetIds, List<String> localIds});
+/// `toUpload`: photos that Drime does not have yet. They are backed up first, as the locked folder is in Drime.
+typedef _State = ({bool shouldLock, List<String> assetIds, List<String> localIds, List<LocalAsset> toUpload});
 
 final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, source) {
   final assets = ref.watch(ownedAssetsActionProvider(source));
-  if (assets.isEmpty) {
+  final toUpload = ref.watch(assetsActionProvider(source)).backedUp(isBackedUp: false).local().toList(growable: false);
+  if (assets.isEmpty && toUpload.isEmpty) {
     return null;
   }
 
-  final shouldLock = assets.locked(isLocked: false).isNotEmpty;
+  final shouldLock = toUpload.isNotEmpty || assets.locked(isLocked: false).isNotEmpty;
   final targets = assets.locked(isLocked: !shouldLock);
   return (
     shouldLock: shouldLock,
     assetIds: targets.map((asset) => asset.id).toList(growable: false),
     // Only locking has an on-device copy to clean up; unlocking leaves the device alone.
     localIds: shouldLock ? targets.map((asset) => asset.localId).nonNulls.toList(growable: false) : const [],
+    toUpload: toUpload,
   );
-}, dependencies: [ownedAssetsActionProvider]);
+}, dependencies: [ownedAssetsActionProvider, assetsActionProvider]);
 
 class LockAction extends AssetActionBuilder {
   const LockAction({required super.source});
@@ -54,8 +60,8 @@ class LockAction extends AssetActionBuilder {
       return;
     }
 
-    final (:shouldLock, :assetIds, :localIds) = state;
-    if (shouldLock && localIds.isNotEmpty) {
+    final (:shouldLock, :assetIds, :localIds, :toUpload) = state;
+    if (shouldLock && (localIds.isNotEmpty || toUpload.isNotEmpty)) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (_) => ConfirmDialog(
@@ -76,13 +82,24 @@ class LockAction extends AssetActionBuilder {
     final clearSelection = ref.read(clearSelectionProvider(source));
 
     try {
-      await assetService.update(assetIds, visibility: .some(shouldLock ? .locked : .timeline));
+      final uploaded = toUpload.isEmpty
+          ? const <String, String>{}
+          : await uploadAssets(context, ref, toUpload, showProgress: true);
+      final targets = {...assetIds, ...uploaded.values}.toList(growable: false);
+      if (targets.isEmpty) {
+        return;
+      }
+
+      await assetService.update(targets, visibility: .some(shouldLock ? .locked : .timeline));
       var keptCount = 0;
-      if (localIds.isNotEmpty) {
-        // A locked asset still sits in the device gallery, so offer to remove the local copy.
-        keptCount = localIds.length - await assetService.deleteLocal(localIds, trash: false);
+      final onPhone = [...localIds, ...uploaded.keys];
+      if (onPhone.isNotEmpty && context.mounted) {
+        // A locked asset still sits in the device gallery. Not in the phone's trash either, so only after Drime has
+        // confirmed its copy.
+        final (:deleted, kept: _) = await removeFromPhone(context, ref, onPhone, uploaded: uploaded, trash: false);
+        keptCount = onPhone.length - deleted;
         if (keptCount != 0) {
-          _log.warning('Only deleted ${localIds.length - keptCount} of ${localIds.length} local copies');
+          _log.warning('Only deleted $deleted of ${onPhone.length} local copies');
         }
       }
       if (!context.mounted) {
@@ -90,13 +107,13 @@ class LockAction extends AssetActionBuilder {
       }
       final message = shouldLock
           ? keptCount > 0
-                ? context.t.move_to_lock_folder_partial_prompt(count: assetIds.length)
-                : context.t.move_to_lock_folder_action_prompt(count: assetIds.length)
-          : context.t.remove_from_lock_folder_action_prompt(count: assetIds.length);
+                ? context.t.move_to_lock_folder_partial_prompt(count: targets.length)
+                : context.t.move_to_lock_folder_action_prompt(count: targets.length)
+          : context.t.remove_from_lock_folder_action_prompt(count: targets.length);
       // Unlocking is a sensitive action and requires an elevated session
       final toast = shouldLock
           ? null
-          : ToastOption(onUndo: () => assetService.update(assetIds, visibility: const .some(.locked)));
+          : ToastOption(onUndo: () => assetService.update(targets, visibility: const .some(.locked)));
       toastService.success(message, toast: toast);
       clearSelection();
     } catch (error, stack) {

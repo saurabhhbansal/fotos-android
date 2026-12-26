@@ -884,7 +884,8 @@ class DrimeServer {
 
   // Backup
 
-  /// Which files on this phone Drime holds byte for byte: `files` maps the app's photos to paths. The answer is a line per
+  /// Which files on this phone Drime holds byte for byte: `files` maps the app's photos to paths; what follows a `#`
+  /// tells several files of one photo apart. The answer is a line per
   /// file, `id` and `proven`. Whatever fails counts as not proven.
   Future<void> _prove(HttpRequest request) async {
     final files = ((await _body(request))['files'] as Map? ?? const {}).cast<String, String>().entries.toList();
@@ -899,7 +900,7 @@ class DrimeServer {
         final MapEntry(key: id, value: path) = files[next++];
         var proven = false;
         try {
-          final entry = _entryId(id);
+          final entry = _entryId(id.split('#').first);
           proven = entry != null && await library.proves(entry, File(path));
         } on Exception {
           proven = false;

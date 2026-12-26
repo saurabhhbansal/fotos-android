@@ -190,7 +190,12 @@ Future<void> main() async {
     );
 
     final events = await sync();
-    final assets = events.where((e) => e['type'] == 'AssetV2').map((e) => e['data'] as Map).toList();
+    // the account's trash comes along
+    final assets = events
+        .where((e) => e['type'] == 'AssetV2')
+        .map((e) => e['data'] as Map)
+        .where((asset) => asset['deletedAt'] == null)
+        .toList();
     check('both arrive in the app', assets.length == 2, '${assets.length}');
     check(
       'with the time they were taken',
@@ -199,7 +204,7 @@ Future<void> main() async {
     check('nothing new syncs nothing', (await sync()).where((e) => e['type'] == 'AssetV2').isEmpty);
 
     await library.refresh(force: true);
-    check('a new listing finds the same', library.items.length == 2);
+    check('a new listing finds the same', library.items.where((item) => !item.isTrashed).length == 2);
     check('and changes nothing in the app', (await sync()).where((e) => '${e['type']}'.startsWith('Asset')).isEmpty);
     check('Drime keeps the hashes', library.items.every((i) => i.entry.fileHash != null));
 
