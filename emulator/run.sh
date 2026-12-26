@@ -6,7 +6,9 @@ cd "$(dirname "$0")"
 sdk=${ANDROID_HOME:?}
 image="system-images;android-35;google_apis;x86_64"
 export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
-rm -rf out && mkdir -p out
+# the tools don't agree on where a device lies unless told
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+rm -rf out && mkdir -p out "$ANDROID_AVD_HOME"
 
 python3 pictures.py pictures
 yes 2>/dev/null | sdkmanager --install platform-tools emulator "$image" >/dev/null || true
@@ -16,7 +18,7 @@ emulator -avd fotos -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftsh
 trap 'adb emu kill >/dev/null 2>&1 || true; kill $(jobs -p) 2>/dev/null || true' EXIT
 
 (cd ../mobile && exec dart run test/drime/serve_fake_drime.dart ../emulator/pictures/drime 18080 18081) >out/drime.log 2>&1 &
-timeout 300 adb wait-for-device
+timeout 300 adb wait-for-device || { cat out/emulator.log; exit 1; }
 timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
 timeout 120 bash -c 'until grep -q ready out/drime.log; do sleep 1; done'
 echo "booted"

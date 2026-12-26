@@ -30,7 +30,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: The app, if it was built before
         id: built
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: fotos-emulator.apk
           key: emulator-apk-${{ hashFiles('mobile/lib/**', 'mobile/android/**', 'mobile/pubspec.lock', 'mobile/packages/**', 'mobile/assets/**', 'i18n/en.json', 'native/**', 'scripts/codegen.sh', 'open-api/**') }}
@@ -49,6 +49,12 @@ jobs:
           cd mobile
           flutter build apk --release --target-platform android-x64 --dart-define=DRIME_SITE=http://127.0.0.1:18080
           cp build/app/outputs/flutter-apk/app-release.apk ../fotos-emulator.apk
+      - name: Keep the app for the next run
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: fotos-emulator.apk
+          key: ${{ steps.built.outputs.cache-primary-key }}
       - name: The small Drime
         run: |
           (cd open-api && [ -d ../mobile/openapi/lib ] || bash bin/generate-dart-sdk.sh >/dev/null)
