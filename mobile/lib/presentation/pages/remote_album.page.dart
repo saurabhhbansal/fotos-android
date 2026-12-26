@@ -126,6 +126,22 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
     }
   }
 
+  Future<void> toggleExcludedFromTimeline() async {
+    final isExcluded = !_album.isExcludedFromTimeline;
+    await ref.read(remoteAlbumProvider.notifier).setExcludedFromTimeline(_album.id, isExcluded);
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _album = _album.copyWith(isExcludedFromTimeline: isExcluded);
+    });
+    ImmichToast.show(
+      context: context,
+      msg: isExcluded ? context.t.album_excluded_from_all_photos : context.t.album_included_in_all_photos,
+    );
+  }
+
   Future<void> deleteAlbum(BuildContext context) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -230,6 +246,7 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
             onEditAlbum: canEdit ? () => showEditTitleAndDescription(context) : null,
             onCreateSharedLink: () => unawaited(context.pushRoute(SharedLinkEditRoute(albumId: _album.id))),
             onTogglePinned: isOwner ? () => togglePinned() : null,
+            onToggleExcludedFromTimeline: () => toggleExcludedFromTimeline(),
             onShowOptions: () => context.pushRoute(AlbumOptionsRoute(album: _album)),
           ),
           onEditTitle: canEdit ? () => showEditTitleAndDescription(context) : null,
@@ -400,6 +417,7 @@ class _AlbumKebabMenu extends ConsumerWidget {
   final VoidCallback? onEditAlbum;
   final VoidCallback? onCreateSharedLink;
   final VoidCallback? onTogglePinned;
+  final VoidCallback? onToggleExcludedFromTimeline;
   final VoidCallback? onShowOptions;
 
   const _AlbumKebabMenu({
@@ -411,6 +429,7 @@ class _AlbumKebabMenu extends ConsumerWidget {
     this.onEditAlbum,
     this.onCreateSharedLink,
     this.onTogglePinned,
+    this.onToggleExcludedFromTimeline,
     this.onShowOptions,
   });
 
@@ -456,6 +475,8 @@ class _AlbumKebabMenu extends ConsumerWidget {
       onCreateSharedLink: isOwner ? onCreateSharedLink : null,
       onTogglePinned: isOwner && canPin ? onTogglePinned : null,
       isPinned: album.isPinned,
+      onToggleExcludedFromTimeline: onToggleExcludedFromTimeline,
+      isExcludedFromTimeline: album.isExcludedFromTimeline,
       onShowOptions: onShowOptions,
     );
   }

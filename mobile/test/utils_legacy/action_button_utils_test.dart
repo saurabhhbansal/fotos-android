@@ -679,6 +679,23 @@ void main() {
 
         expect(ActionButtonType.viewInTimeline.shouldShow(context), isTrue);
       });
+
+      test('should not show when an excluded album keeps the asset out of the timeline', () {
+        final context = ActionButtonContext(
+          asset: createRemoteAsset(),
+          isOwner: true,
+          isArchived: false,
+          isInLockedView: false,
+          currentAlbum: null,
+          advancedTroubleshooting: false,
+          isStacked: false,
+          source: ActionSource.viewer,
+          timelineOrigin: TimelineOrigin.remoteAlbum,
+          isExcludedFromTimeline: true,
+        );
+
+        expect(ActionButtonType.viewInTimeline.shouldShow(context), isFalse);
+      });
     });
 
     group('setAlbumCover button', () {

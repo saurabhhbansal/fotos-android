@@ -18,6 +18,9 @@ class LocalAlbumEntity extends Table with DriftDefaultsMixin {
   TextColumn get linkedRemoteAlbumId =>
       text().references(RemoteAlbumEntity, #id, onDelete: KeyAction.setNull).nullable()();
 
+  // Keeps the photos of this album out of the main timeline, they stay everywhere else
+  BoolColumn get isExcludedFromTimeline => boolean().withDefault(const Constant(false))();
+
   // Used for mark & sweep
   BoolColumn get marker_ => boolean().nullable()();
 
@@ -35,6 +38,7 @@ extension LocalAlbumEntityDataHelper on LocalAlbumEntityData {
       backupSelection: backupSelection,
       linkedRemoteAlbumId: linkedRemoteAlbumId,
       isIosSharedAlbum: isIosSharedAlbum,
+      isExcludedFromTimeline: isExcludedFromTimeline,
     );
   }
 }

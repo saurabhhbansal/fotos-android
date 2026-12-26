@@ -37,6 +37,8 @@ class ViewerKebabMenu extends ConsumerWidget {
     final isArchived = asset is RemoteAsset && asset.visibility == AssetVisibility.archive;
     final advancedTroubleshooting = ref.watch(settingsProvider.notifier).get(.advancedTroubleshooting);
 
+    final isExcludedFromTimeline = ref.watch(isExcludedFromTimelineProvider(asset)).valueOrNull ?? false;
+
     final actionContext = ActionButtonContext(
       asset: asset,
       isOwner: isOwner,
@@ -49,6 +51,7 @@ class ViewerKebabMenu extends ConsumerWidget {
       source: ActionSource.viewer,
       isCasting: isCasting,
       timelineOrigin: timelineOrigin,
+      isExcludedFromTimeline: isExcludedFromTimeline,
     );
 
     final menuChildren = ActionButtonBuilder.buildViewerKebabMenu(actionContext, context);

@@ -1,10 +1,13 @@
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/data/db/main/query/timeline_exclusion_filter.dart';
 import 'package:immich_mobile/data/db/main/table/memory/memory.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/memory.model.dart';
 import 'package:immich_mobile/infrastructure/repositories/memory.repository.drift.dart';
+import 'package:stream_transform/stream_transform.dart';
 
 @DriftAccessor()
 class MemoryRepository extends DatabaseAccessor<Drift> with $MemoryRepositoryMixin {
@@ -25,7 +28,8 @@ class MemoryRepository extends DatabaseAccessor<Drift> with $MemoryRepositoryMix
               _db.remoteAssetEntity,
               _db.remoteAssetEntity.id.equalsExp(_db.memoryAssetEntity.assetId) &
                   _db.remoteAssetEntity.deletedAt.isNull() &
-                  _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline),
+                  _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline) &
+                  _db.isRemoteAssetInTimeline(_db.remoteAssetEntity),
             ),
           ])
           ..where(_db.memoryEntity.ownerId.equals(ownerId))
@@ -77,7 +81,8 @@ class MemoryRepository extends DatabaseAccessor<Drift> with $MemoryRepositoryMix
               _db.remoteAssetEntity,
               _db.remoteAssetEntity.id.equalsExp(_db.memoryAssetEntity.assetId) &
                   _db.remoteAssetEntity.deletedAt.isNull() &
-                  _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline),
+                  _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline) &
+                  _db.isRemoteAssetInTimeline(_db.remoteAssetEntity),
             ),
           ])
           ..where(_db.memoryEntity.id.equals(memoryId))
@@ -94,8 +99,15 @@ class MemoryRepository extends DatabaseAccessor<Drift> with $MemoryRepositoryMix
     final assets = <RemoteAsset>[];
 
     for (final row in rows) {
-      final asset = row.readTable(_db.remoteAssetEntity);
-      assets.add(asset.toDto());
+      final asset = row.readTableOrNull(_db.remoteAssetEntity);
+      if (asset != null) {
+        assets.add(asset.toDto());
+      }
+    }
+
+    // Every asset is gone or kept out of the timeline
+    if (assets.isEmpty) {
+      return null;
     }
 
     return memory.toDto().copyWith(assets: assets);
@@ -106,7 +118,18 @@ class MemoryRepository extends DatabaseAccessor<Drift> with $MemoryRepositoryMix
   }
 
   Stream<void> watchChanges() {
-    return _db.tableUpdates(TableUpdateQuery.onAllTables([_db.memoryEntity, _db.memoryAssetEntity]));
+    final excluded = _db.excludedRemoteAsset;
+    final excludedChanges = _db
+        .select(excluded)
+        .map((row) => row.assetId)
+        .watch()
+        .map((ids) => ids.toSet())
+        .distinct(const SetEquality<String>().equals)
+        .skip(1);
+    return _db
+        .tableUpdates(TableUpdateQuery.onAllTables([_db.memoryEntity, _db.memoryAssetEntity]))
+        .map<void>((_) {})
+        .merge(excludedChanges.map<void>((_) {}));
   }
 }
 

@@ -22,5 +22,6 @@ abstract class LocalAlbum with _$LocalAlbum {
     @Default(BackupSelection.none) BackupSelection backupSelection,
     @Default(false) bool isIosSharedAlbum,
     String? linkedRemoteAlbumId,
+    @Default(false) bool isExcludedFromTimeline,
   }) = _LocalAlbum;
 }

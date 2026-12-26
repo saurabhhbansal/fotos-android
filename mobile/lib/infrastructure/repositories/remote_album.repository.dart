@@ -195,9 +195,9 @@ class RemoteAlbumRepository extends DatabaseAccessor<Drift> with $RemoteAlbumRep
   }
 
   Future<void> updateAlbum(RemoteAlbum album) async {
-    await _db.remoteAlbumEntity.update().replace(
+    // Not a replace, which would reset isExcludedFromTimeline: the server does not know it
+    await (_db.remoteAlbumEntity.update()..where((row) => row.id.equals(album.id))).write(
       RemoteAlbumEntityCompanion(
-        id: Value(album.id),
         name: Value(album.name),
         createdAt: Value(album.createdAt),
         updatedAt: Value(album.updatedAt),
@@ -208,6 +208,11 @@ class RemoteAlbumRepository extends DatabaseAccessor<Drift> with $RemoteAlbumRep
         order: Value(album.order),
       ),
     );
+  }
+
+  Future<void> setExcludedFromTimeline(String albumId, bool isExcluded) async {
+    final query = _db.remoteAlbumEntity.update()..where((row) => row.id.equals(albumId));
+    await query.write(RemoteAlbumEntityCompanion(isExcludedFromTimeline: Value(isExcluded)));
   }
 
   Future<void> removeAssets(String albumId, List<String> assetIds) {
@@ -588,6 +593,7 @@ extension on RemoteAlbumEntityData {
       assetCount: assetCount,
       ownerName: ownerName,
       isShared: isShared,
+      isExcludedFromTimeline: isExcludedFromTimeline,
     );
   }
 }

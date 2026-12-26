@@ -10,9 +10,13 @@ import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/providers/timeline/multiselect.provider.dart';
 
 class MesmerizingSliverAppBar extends ConsumerStatefulWidget {
-  const MesmerizingSliverAppBar({super.key, required this.title});
+  const MesmerizingSliverAppBar({super.key, required this.title, this.menuBuilder});
 
   final String title;
+
+  /// Builds the menu at the end of the bar, with an icon that stays readable on the picture behind it
+  final Widget Function(Color? iconColor, List<Shadow> iconShadows)? menuBuilder;
+
   @override
   ConsumerState<MesmerizingSliverAppBar> createState() => _MesmerizingSliverAppBarState();
 }
@@ -41,6 +45,14 @@ class _MesmerizingSliverAppBarState extends ConsumerState<MesmerizingSliverAppBa
       child: AnimatedOpacity(duration: Durations.medium1, opacity: isMultiSelectEnabled ? 0 : 1, child: child),
     );
 
+    final iconColor = Color.lerp(Colors.white, context.primaryColor, _scrollProgress);
+    final iconShadows = [
+      _scrollProgress < 0.95
+          ? Shadow(offset: const Offset(0, 2), blurRadius: 5, color: Colors.black.withValues(alpha: 0.5))
+          : const Shadow(offset: Offset(0, 2), blurRadius: 0, color: Colors.transparent),
+    ];
+    final menuBuilder = widget.menuBuilder;
+
     return SliverAppBar(
       expandedHeight: 300.0,
       floating: false,
@@ -51,18 +63,15 @@ class _MesmerizingSliverAppBarState extends ConsumerState<MesmerizingSliverAppBa
         IconButton(
           icon: Icon(
             Platform.isIOS ? Icons.arrow_back_ios_new_rounded : Icons.arrow_back,
-            color: Color.lerp(Colors.white, context.primaryColor, _scrollProgress),
-            shadows: [
-              _scrollProgress < 0.95
-                  ? Shadow(offset: const Offset(0, 2), blurRadius: 5, color: Colors.black.withValues(alpha: 0.5))
-                  : const Shadow(offset: Offset(0, 2), blurRadius: 0, color: Colors.transparent),
-            ],
+            color: iconColor,
+            shadows: iconShadows,
           ),
           onPressed: () {
             context.pop();
           },
         ),
       ),
+      actions: [if (menuBuilder != null) hideWhenSelecting(menuBuilder(iconColor, iconShadows))],
       flexibleSpace: Builder(
         builder: (context) {
           final settings = context.dependOnInheritedWidgetOfExactType<FlexibleSpaceBarSettings>();

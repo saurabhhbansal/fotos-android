@@ -1,5 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline.state.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
@@ -27,6 +28,11 @@ final timelineFactoryProvider = Provider<TimelineFactory>(
     timelineRepository: ref.watch(driftProvider).timelineRepository,
     settingsRepository: ref.watch(settingsProvider),
   ),
+);
+
+/// Whether an album that is excluded from All Photos keeps the asset out of the main timeline
+final isExcludedFromTimelineProvider = StreamProvider.autoDispose.family<bool, BaseAsset>(
+  (ref, asset) => ref.watch(driftProvider).timelineRepository.watchIsExcluded(asset),
 );
 
 final timelineUsersProvider = StreamProvider<List<String>>((ref) {

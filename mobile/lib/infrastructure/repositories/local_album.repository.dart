@@ -74,7 +74,12 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     await _deleteAssets(assetsToDelete);
 
     await _db.managers.localAlbumEntity
-        .filter((a) => a.id.equals(albumId) & a.backupSelection.equals(BackupSelection.none))
+        .filter(
+          (a) =>
+              a.id.equals(albumId) &
+              a.backupSelection.equals(BackupSelection.none) &
+              a.isExcludedFromTimeline.equals(false),
+        )
         .delete();
   });
 
@@ -190,9 +195,13 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
         await deleteSmt.go();
       }
 
-      // Only remove albums that are not explicitly selected or excluded from backups
+      // Only remove albums that are not explicitly selected or excluded from backups or excluded from the timeline.
+      // Freeing up space can empty an album, and its photos in the cloud must stay out of the timeline then.
       await _db.localAlbumEntity.deleteWhere(
-        (f) => f.marker_.isNotNull() & f.backupSelection.equalsValue(BackupSelection.none),
+        (f) =>
+            f.marker_.isNotNull() &
+            f.backupSelection.equalsValue(BackupSelection.none) &
+            f.isExcludedFromTimeline.equals(false),
       );
     });
   }
@@ -489,6 +498,11 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
 
   Future<int> getCount() {
     return _db.managers.localAlbumEntity.count();
+  }
+
+  Future<void> setExcludedFromTimeline(String albumId, bool isExcluded) async {
+    final query = _db.localAlbumEntity.update()..where((row) => row.id.equals(albumId));
+    await query.write(LocalAlbumEntityCompanion(isExcludedFromTimeline: Value(isExcluded)));
   }
 
   Future<void> unlinkRemoteAlbum(String id) async {

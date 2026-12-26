@@ -14,8 +14,10 @@ class RemoteAlbumOption extends StatelessWidget {
     this.onToggleAlbumOrder,
     this.onEditAlbum,
     this.onTogglePinned,
+    this.onToggleExcludedFromTimeline,
     this.onShowOptions,
     this.isPinned = false,
+    this.isExcludedFromTimeline = false,
     this.iconColor,
     this.iconShadows,
   });
@@ -28,8 +30,10 @@ class RemoteAlbumOption extends StatelessWidget {
   final VoidCallback? onToggleAlbumOrder;
   final VoidCallback? onEditAlbum;
   final VoidCallback? onTogglePinned;
+  final VoidCallback? onToggleExcludedFromTimeline;
   final VoidCallback? onShowOptions;
   final bool isPinned;
+  final bool isExcludedFromTimeline;
   final Color? iconColor;
   final List<Shadow>? iconShadows;
 
@@ -106,6 +110,22 @@ class RemoteAlbumOption extends StatelessWidget {
           iconData: isPinned ? Icons.push_pin : Icons.push_pin_outlined,
           onPressed: onTogglePinned,
           menuItem: true,
+        ),
+      );
+    }
+
+    if (onToggleExcludedFromTimeline != null) {
+      menuChildren.add(
+        MergeSemantics(
+          child: Semantics(
+            checked: isExcludedFromTimeline,
+            child: BaseActionButton(
+              label: context.t.exclude_from_all_photos,
+              iconData: isExcludedFromTimeline ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+              onPressed: onToggleExcludedFromTimeline,
+              menuItem: true,
+            ),
+          ),
         ),
       );
     }

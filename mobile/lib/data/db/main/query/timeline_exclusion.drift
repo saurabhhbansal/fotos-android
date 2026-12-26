@@ -1,0 +1,65 @@
+import '../table/local/album.dart';
+import '../table/local/album_asset.dart';
+import '../table/local/asset.dart';
+import '../table/local/former_album_asset.dart';
+import '../table/remote/album.dart';
+import '../table/remote/album_asset.dart';
+import '../table/remote/asset.dart';
+
+-- Remember the album of a file that leaves the phone
+CREATE TRIGGER remember_album_of_removed_asset BEFORE DELETE ON local_asset_entity
+WHEN OLD.checksum IS NOT NULL
+BEGIN
+	INSERT OR IGNORE INTO former_local_album_asset_entity (album_id, checksum)
+	SELECT laa.album_id, OLD.checksum FROM local_album_asset_entity laa WHERE laa.asset_id = OLD.id;
+END;
+
+-- The same for the earlier version of a file that was edited in place
+CREATE TRIGGER remember_album_of_changed_asset AFTER UPDATE OF checksum ON local_asset_entity
+WHEN OLD.checksum IS NOT NULL AND NEW.checksum IS NOT OLD.checksum
+BEGIN
+	INSERT OR IGNORE INTO former_local_album_asset_entity (album_id, checksum)
+	SELECT laa.album_id, OLD.checksum FROM local_album_asset_entity laa WHERE laa.asset_id = OLD.id;
+END;
+
+-- A file that is (back) on the phone belongs to the album it is in now, for example after it was moved
+CREATE TRIGGER forget_former_album_of_asset AFTER UPDATE OF checksum ON local_asset_entity
+WHEN NEW.checksum IS NOT NULL
+BEGIN
+	DELETE FROM former_local_album_asset_entity WHERE checksum = NEW.checksum;
+END;
+
+-- Cloud assets that are in at least one album excluded from All Photos
+CREATE VIEW excluded_remote_asset AS
+SELECT raa.asset_id AS asset_id
+FROM remote_album_entity ra
+INNER JOIN remote_album_asset_entity raa ON raa.album_id = ra.id
+WHERE ra.is_excluded_from_timeline = 1
+UNION
+SELECT rae.id AS asset_id
+FROM local_album_entity la
+INNER JOIN local_album_asset_entity laa ON laa.album_id = la.id
+INNER JOIN local_asset_entity lae ON lae.id = laa.asset_id
+INNER JOIN remote_asset_entity rae ON rae.checksum = lae.checksum
+WHERE la.is_excluded_from_timeline = 1
+UNION
+SELECT rae.id AS asset_id
+FROM local_album_entity la
+INNER JOIN former_local_album_asset_entity former ON former.album_id = la.id
+INNER JOIN remote_asset_entity rae ON rae.checksum = former.checksum
+WHERE la.is_excluded_from_timeline = 1
+	AND NOT EXISTS (SELECT 1 FROM local_asset_entity lae WHERE lae.checksum = former.checksum);
+
+-- Files on the phone that are in an excluded album, and copies of them in other phone albums
+CREATE VIEW excluded_local_asset AS
+SELECT laa.asset_id AS asset_id
+FROM local_album_entity la
+INNER JOIN local_album_asset_entity laa ON laa.album_id = la.id
+WHERE la.is_excluded_from_timeline = 1
+UNION
+SELECT twin.id AS asset_id
+FROM local_album_entity la
+INNER JOIN local_album_asset_entity laa ON laa.album_id = la.id
+INNER JOIN local_asset_entity lae ON lae.id = laa.asset_id
+INNER JOIN local_asset_entity twin ON twin.checksum = lae.checksum
+WHERE la.is_excluded_from_timeline = 1;

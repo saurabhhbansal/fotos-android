@@ -19,6 +19,7 @@ import 'package:immich_mobile/data/db/main/table/local/album.dart';
 import 'package:immich_mobile/data/db/main/table/local/album_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
+import 'package:immich_mobile/data/db/main/table/local/former_album_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/trashed_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/trashed_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/memory/asset.dart';
@@ -85,8 +86,12 @@ import 'package:sqlite_async/sqlite_async.dart';
     AssetEditEntity,
     SettingsEntity,
     AssetOcrEntity,
+    FormerLocalAlbumAssetEntity,
   ],
-  include: {'package:immich_mobile/data/db/main/query/merged_asset.drift'},
+  include: {
+    'package:immich_mobile/data/db/main/query/merged_asset.drift',
+    'package:immich_mobile/data/db/main/query/timeline_exclusion.drift',
+  },
   daos: [
     AuthUserRepository,
     BackupRepository,
@@ -160,7 +165,7 @@ class Drift extends $Drift {
   }
 
   @override
-  int get schemaVersion => 39;
+  int get schemaVersion => 40;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -391,6 +396,17 @@ class Drift extends $Drift {
               },
               from38To39: (m, v39) async {
                 await m.addColumn(v39.localAssetEntity, v39.localAssetEntity.size);
+              },
+              from39To40: (m, v40) async {
+                await m.addColumn(v40.localAlbumEntity, v40.localAlbumEntity.isExcludedFromTimeline);
+                await m.addColumn(v40.remoteAlbumEntity, v40.remoteAlbumEntity.isExcludedFromTimeline);
+                await m.create(v40.formerLocalAlbumAssetEntity);
+                await m.create(v40.idxFormerLocalAlbumAssetChecksum);
+                await m.create(v40.rememberAlbumOfRemovedAsset);
+                await m.create(v40.rememberAlbumOfChangedAsset);
+                await m.create(v40.forgetFormerAlbumOfAsset);
+                await m.create(v40.excludedRemoteAsset);
+                await m.create(v40.excludedLocalAsset);
               },
             ),
           );

@@ -71,6 +71,37 @@ void main() {
       expect(find.byIcon(Icons.add_a_photo), findsNothing);
     });
 
+    testWidgets('ticks exclude from all photos while the album is excluded', (tester) async {
+      int toggled = 0;
+
+      for (final isExcluded in [false, true]) {
+        await tester.pumpConsumerWidget(
+          RemoteAlbumOption(onToggleExcludedFromTimeline: () => toggled++, isExcludedFromTimeline: isExcluded),
+        );
+
+        await tester.tap(find.byIcon(Icons.more_vert_rounded));
+        await tester.pumpAndSettle();
+
+        expect(find.byIcon(Icons.check_box_rounded), isExcluded ? findsOneWidget : findsNothing);
+        expect(find.byIcon(Icons.check_box_outline_blank_rounded), isExcluded ? findsNothing : findsOneWidget);
+
+        await tester.tap(find.text('Exclude from All Photos'));
+        await tester.pumpAndSettle();
+      }
+
+      expect(toggled, 2);
+    });
+
+    testWidgets('hides exclude from all photos when onToggleExcludedFromTimeline is null', (tester) async {
+      await tester.pumpConsumerWidget(RemoteAlbumOption(onEditAlbum: () {}));
+
+      await tester.tap(find.byIcon(Icons.more_vert_rounded));
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.check_box_rounded), findsNothing);
+      expect(find.byIcon(Icons.check_box_outline_blank_rounded), findsNothing);
+    });
+
     testWidgets('shows add users option when onAddUsers is provided', (tester) async {
       bool addUsersCalled = false;
 

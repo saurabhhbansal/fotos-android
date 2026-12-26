@@ -158,7 +158,12 @@ class RemoteAlbumService {
     // Update the local database
     await _repository.updateAlbum(updatedAlbum);
 
-    return updatedAlbum;
+    final storedAlbum = await _repository.get(albumId);
+    return updatedAlbum.copyWith(isExcludedFromTimeline: storedAlbum?.isExcludedFromTimeline ?? false);
+  }
+
+  Future<void> setExcludedFromTimeline(String albumId, bool isExcluded) {
+    return _repository.setExcludedFromTimeline(albumId, isExcluded);
   }
 
   Stream<(DateTime, DateTime)> watchDateRange(String albumId) {

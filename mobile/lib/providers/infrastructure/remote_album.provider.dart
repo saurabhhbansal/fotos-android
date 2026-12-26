@@ -180,6 +180,15 @@ class RemoteAlbumNotifier extends Notifier<RemoteAlbumState> {
     return updateAlbum(albumId, order: newOrder);
   }
 
+  Future<void> setExcludedFromTimeline(String albumId, bool isExcluded) async {
+    await _remoteAlbumService.setExcludedFromTimeline(albumId, isExcluded);
+
+    final updatedAlbums = state.albums
+        .map((album) => album.id == albumId ? album.copyWith(isExcludedFromTimeline: isExcluded) : album)
+        .toList();
+    state = state.copyWith(albums: updatedAlbums);
+  }
+
   Future<void> deleteAlbum(String albumId) async {
     await _remoteAlbumService.deleteAlbum(albumId);
 

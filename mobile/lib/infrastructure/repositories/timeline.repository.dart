@@ -1,9 +1,10 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/query/merged_asset.drift.dart';
-import 'package:immich_mobile/data/db/main/table/local/asset.dart';
+import 'package:immich_mobile/data/db/main/query/timeline_exclusion_filter.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
@@ -36,19 +37,44 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
         .map((users) => users..add(userId));
   }
 
-  TimelineQuery main(List<String> userIds, GroupAssetsBy groupBy) =>
-      _merged(userIds, groupBy, localFilter: _isInBackupSelection);
+  TimelineQuery main(List<String> userIds, GroupAssetsBy groupBy) => _merged(
+    userIds,
+    groupBy,
+    remoteFilter: (rae, _) => _db.isRemoteAssetInTimeline(rae),
+    localFilter: (lae) => _isInBackupSelection(lae) & _db.isLocalAssetInTimeline(lae),
+  );
 
+  /// Everything, also the photos of albums that are excluded from All Photos
   TimelineQuery mainWithAllLocalAssets(List<String> userIds, GroupAssetsBy groupBy) =>
-      _merged(userIds, groupBy, localFilter: (_) => const Constant(true));
+      _merged(userIds, groupBy, remoteFilter: (_, _) => const Constant(true), localFilter: (_) => const Constant(true));
 
-  TimelineQuery _merged(List<String> userIds, GroupAssetsBy groupBy, {required MergedAsset$localFilter localFilter}) =>
-      (
-        bucketSource: () => _watchMainBucket(userIds, groupBy: groupBy, localFilter: localFilter),
-        assetSource: (offset, count) =>
-            _getMainBucketAssets(userIds, offset: offset, count: count, localFilter: localFilter),
-        origin: .main,
-      );
+  TimelineQuery _merged(
+    List<String> userIds,
+    GroupAssetsBy groupBy, {
+    required MergedAsset$remoteFilter remoteFilter,
+    required MergedAsset$localFilter localFilter,
+  }) => (
+    bucketSource: () =>
+        _watchMainBucket(userIds, groupBy: groupBy, remoteFilter: remoteFilter, localFilter: localFilter),
+    assetSource: (offset, count) => _getMainBucketAssets(
+      userIds,
+      offset: offset,
+      count: count,
+      remoteFilter: remoteFilter,
+      localFilter: localFilter,
+    ),
+    origin: .main,
+  );
+
+  /// Whether an album that is excluded from All Photos keeps [asset] out of the main timeline
+  Stream<bool> watchIsExcluded(BaseAsset asset) {
+    final remoteId = asset.remoteId;
+    final localId = asset.localId;
+    final remote = _db.select(_db.excludedRemoteAsset)..where((row) => row.assetId.equalsNullable(remoteId));
+    final local = _db.select(_db.excludedLocalAsset)..where((row) => row.assetId.equalsNullable(localId));
+    final isExcluded = existsQuery(remote) | existsQuery(local);
+    return _db.selectExpressions([isExcluded]).map((row) => row.read(isExcluded)!).watchSingle().distinct();
+  }
 
   Expression<bool> _isInBackupSelection($LocalAssetEntityTable lae) =>
       existsQuery(_albumMembership(lae, BackupSelection.selected)) &
@@ -70,6 +96,7 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
 
   Stream<List<Bucket>> _watchMainBucket(
     List<String> userIds, {
+    required MergedAsset$remoteFilter remoteFilter,
     required MergedAsset$localFilter localFilter,
     GroupAssetsBy groupBy = GroupAssetsBy.day,
   }) {
@@ -77,64 +104,30 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
       throw UnsupportedError("$groupBy is not supported for watchMainBucket");
     }
 
-    return _db.mergedAssetDrift.mergedBucket(userIds: userIds, groupBy: groupBy.index, localFilter: localFilter).map((
-      row,
-    ) {
-      final date = row.bucketDate!.truncateDate(groupBy);
-      return TimeBucket(date: date, assetCount: row.assetCount);
-    }).watch();
+    return _db.mergedAssetDrift
+        .mergedBucket(userIds: userIds, groupBy: groupBy.index, remoteFilter: remoteFilter, localFilter: localFilter)
+        .map((row) {
+          final date = row.bucketDate!.truncateDate(groupBy);
+          return TimeBucket(date: date, assetCount: row.assetCount);
+        })
+        .watch();
   }
 
   Future<List<BaseAsset>> _getMainBucketAssets(
     List<String> userIds, {
     required int offset,
     required int count,
+    required MergedAsset$remoteFilter remoteFilter,
     required MergedAsset$localFilter localFilter,
   }) {
     return _db.mergedAssetDrift
-        .mergedAsset(userIds: userIds, localFilter: localFilter, limit: (_) => Limit(count, offset))
-        .map(
-          (row) => row.remoteId != null && row.ownerId != null
-              ? RemoteAsset(
-                  id: row.remoteId!,
-                  localId: row.localId,
-                  name: row.name,
-                  ownerId: row.ownerId!,
-                  checksum: row.checksum,
-                  type: row.type,
-                  createdAt: row.createdAt,
-                  updatedAt: row.updatedAt,
-                  uploadedAt: row.uploadedAt,
-                  thumbHash: row.thumbHash,
-                  width: row.width,
-                  height: row.height,
-                  isFavorite: row.isFavorite,
-                  durationMs: row.durationMs,
-                  livePhotoVideoId: row.livePhotoVideoId,
-                  stackId: row.stackId,
-                  isEdited: row.isEdited,
-                )
-              : LocalAsset(
-                  id: row.localId!,
-                  remoteId: row.remoteId,
-                  name: row.name,
-                  checksum: row.checksum,
-                  type: row.type,
-                  createdAt: row.createdAt,
-                  updatedAt: row.updatedAt,
-                  width: row.width,
-                  height: row.height,
-                  isFavorite: row.isFavorite,
-                  durationMs: row.durationMs,
-                  orientation: row.orientation,
-                  playbackStyle: AssetPlaybackStyle.values[row.playbackStyle],
-                  cloudId: row.iCloudId,
-                  latitude: row.latitude,
-                  longitude: row.longitude,
-                  adjustmentTime: row.adjustmentTime,
-                  isEdited: row.isEdited,
-                ),
+        .mergedAsset(
+          userIds: userIds,
+          remoteFilter: remoteFilter,
+          localFilter: localFilter,
+          limit: (_) => Limit(count, offset),
         )
+        .map((row) => row.toDto())
         .get();
   }
 
@@ -145,62 +138,24 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
   );
 
   Stream<List<Bucket>> _watchLocalAlbumBucket(String albumId, {GroupAssetsBy groupBy = GroupAssetsBy.day}) {
-    if (groupBy == GroupAssetsBy.none) {
-      return _db.localAlbumAssetEntity
-          .count(where: (row) => row.albumId.equals(albumId))
-          .map(_generateBuckets)
-          .watchSingle();
+    final isGrouped = groupBy != GroupAssetsBy.none;
+    final query = _db.mergedAssetDrift.localAlbumBucket(
+      albumId: albumId,
+      groupBy: isGrouped ? groupBy.index : GroupAssetsBy.day.index,
+    );
+    if (!isGrouped) {
+      return query.watch().map((rows) => _generateBuckets(rows.map((row) => row.assetCount).sum));
     }
 
-    final assetCountExp = _db.localAssetEntity.id.count();
-    final dateExp = _db.localAssetEntity.createdAt.dateFmt(groupBy, toLocal: true);
-
-    final query =
-        _db.localAssetEntity.selectOnly().join([
-            innerJoin(
-              _db.localAlbumAssetEntity,
-              _db.localAlbumAssetEntity.assetId.equalsExp(_db.localAssetEntity.id),
-              useColumns: false,
-            ),
-          ])
-          ..addColumns([assetCountExp, dateExp])
-          ..where(_db.localAlbumAssetEntity.albumId.equals(albumId))
-          ..groupBy([dateExp])
-          ..orderBy([OrderingTerm.desc(dateExp)]);
-
-    return query.map((row) {
-      final timeline = row.read(dateExp)!.truncateDate(groupBy);
-      final assetCount = row.read(assetCountExp)!;
-      return TimeBucket(date: timeline, assetCount: assetCount);
-    }).watch();
+    return query
+        .map((row) => TimeBucket(date: row.bucketDate!.truncateDate(groupBy), assetCount: row.assetCount))
+        .watch();
   }
 
   Future<List<BaseAsset>> _getLocalAlbumBucketAssets(String albumId, {required int offset, required int count}) {
-    final query =
-        _db.localAssetEntity.select().join([
-            innerJoin(
-              _db.localAlbumAssetEntity,
-              _db.localAlbumAssetEntity.assetId.equalsExp(_db.localAssetEntity.id),
-              useColumns: false,
-            ),
-            leftOuterJoin(
-              _db.remoteAssetEntity,
-              _db.localAssetEntity.checksum.equalsExp(_db.remoteAssetEntity.checksum) &
-                  _db.remoteAssetEntity.ownerId.isInQuery(
-                    _db.selectOnly(_db.authUserEntity)
-                      ..addColumns([_db.authUserEntity.id])
-                      ..limit(1),
-                  ),
-              useColumns: false,
-            ),
-          ])
-          ..addColumns([_db.remoteAssetEntity.id])
-          ..where(_db.localAlbumAssetEntity.albumId.equals(albumId))
-          ..orderBy([OrderingTerm.desc(_db.localAssetEntity.createdAt)])
-          ..limit(count, offset: offset);
-
-    return query
-        .map((row) => row.readTable(_db.localAssetEntity).toDto(remoteId: row.read(_db.remoteAssetEntity.id)))
+    return _db.mergedAssetDrift
+        .localAlbumAsset(albumId: albumId, limit: (_, _) => Limit(count, offset))
+        .map((row) => row.toDto())
         .get();
   }
 
@@ -794,4 +749,47 @@ extension on String {
     };
     return DateFormat(format, 'en').parse(this);
   }
+}
+
+extension on MergedAssetResult {
+  BaseAsset toDto() => remoteId != null && ownerId != null
+      ? RemoteAsset(
+          id: remoteId!,
+          localId: localId,
+          name: name,
+          ownerId: ownerId!,
+          checksum: checksum,
+          type: type,
+          createdAt: createdAt,
+          updatedAt: updatedAt,
+          uploadedAt: uploadedAt,
+          thumbHash: thumbHash,
+          width: width,
+          height: height,
+          isFavorite: isFavorite,
+          durationMs: durationMs,
+          livePhotoVideoId: livePhotoVideoId,
+          stackId: stackId,
+          isEdited: isEdited,
+        )
+      : LocalAsset(
+          id: localId!,
+          remoteId: remoteId,
+          name: name,
+          checksum: checksum,
+          type: type,
+          createdAt: createdAt,
+          updatedAt: updatedAt,
+          width: width,
+          height: height,
+          isFavorite: isFavorite,
+          durationMs: durationMs,
+          orientation: orientation,
+          playbackStyle: AssetPlaybackStyle.values[playbackStyle],
+          cloudId: iCloudId,
+          latitude: latitude,
+          longitude: longitude,
+          adjustmentTime: adjustmentTime,
+          isEdited: isEdited,
+        );
 }

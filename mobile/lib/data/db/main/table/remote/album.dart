@@ -29,6 +29,9 @@ class RemoteAlbumEntity extends Table with DriftDefaultsMixin {
 
   IntColumn get order => intEnum<AlbumAssetOrder>()();
 
+  // Keeps the photos of this album out of the main timeline, they stay everywhere else
+  BoolColumn get isExcludedFromTimeline => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column> get primaryKey => {id};
 }
