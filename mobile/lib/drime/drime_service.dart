@@ -169,6 +169,7 @@ typedef _Start = ({SendPort ready, RootIsolateToken token, String directory});
 class DrimeService {
   static DrimeService? _instance;
   static DrimeService get instance => _instance!;
+  static bool get isRunning => _instance != null;
 
   @visibleForTesting
   static set instance(DrimeService service) => _instance = service;

@@ -14,7 +14,10 @@ enum StoreKey<T> {
   advancedTroubleshooting<bool>._(114),
   enableHapticFeedback<bool>._(126),
 
+  // Immich's switch that also carries deletions over from the server to the phone. Fotos never turns it on: what goes
+  // missing in Drime must not take the copy on the phone along.
   manageLocalMediaAndroid<bool>._(137),
+  deleteWithoutAsking<bool>._(2001),
   // Read-only Mode settings
   readonlyModeEnabled<bool>._(138),
 

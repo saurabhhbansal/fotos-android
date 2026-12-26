@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.dart';
@@ -19,7 +20,9 @@ typedef _State = ({bool shouldLock, List<String> assetIds, List<String> localIds
 
 final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, source) {
   final assets = ref.watch(ownedAssetsActionProvider(source));
-  final toUpload = ref.watch(assetsActionProvider(source)).backedUp(isBackedUp: false).local().toList(growable: false);
+  final toUpload = ref.watch(viewOnlyProvider)
+      ? const <LocalAsset>[]
+      : ref.watch(assetsActionProvider(source)).backedUp(isBackedUp: false).local().toList(growable: false);
   if (assets.isEmpty && toUpload.isEmpty) {
     return null;
   }

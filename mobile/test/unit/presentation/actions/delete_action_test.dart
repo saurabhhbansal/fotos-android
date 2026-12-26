@@ -7,6 +7,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
+import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
 import 'package:immich_mobile/presentation/actions/delete.action.dart';
@@ -19,6 +20,11 @@ import '../../../service.mocks.dart';
 import '../../factories/local_asset_factory.dart';
 import '../../factories/remote_asset_factory.dart';
 import '../presentation_context.dart';
+
+class _ViewOnly extends ViewOnlyNotifier {
+  @override
+  bool build() => true;
+}
 
 void main() {
   late PresentationContext context;
@@ -33,7 +39,7 @@ void main() {
 
   tearDown(() async {
     debugDefaultTargetPlatformOverride = null;
-    await StoreService.I.put(StoreKey.manageLocalMediaAndroid, false);
+    await StoreService.I.put(StoreKey.deleteWithoutAsking, false);
     await context.dispose();
   });
 
@@ -111,7 +117,7 @@ void main() {
 
       testWidgets('does not trash a merged asset when the MANAGE_MEDIA prompt is cancelled', (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
-        await StoreService.I.put(StoreKey.manageLocalMediaAndroid, true);
+        await StoreService.I.put(StoreKey.deleteWithoutAsking, true);
         final asset = owned(localId: 'local');
 
         await pumpDelete(tester, {asset});
@@ -286,7 +292,7 @@ void main() {
 
       testWidgets('local only delete on Android with MANAGE_MEDIA shows the prompt', (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
-        await StoreService.I.put(StoreKey.manageLocalMediaAndroid, true);
+        await StoreService.I.put(StoreKey.deleteWithoutAsking, true);
         final asset = LocalAssetFactory.create();
 
         await pumpDelete(tester, {asset});
@@ -303,7 +309,7 @@ void main() {
 
       testWidgets('local only delete on Android with MANAGE_MEDIA deletes nothing when cancelled', (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
-        await StoreService.I.put(StoreKey.manageLocalMediaAndroid, true);
+        await StoreService.I.put(StoreKey.deleteWithoutAsking, true);
         final asset = LocalAssetFactory.create();
 
         await pumpDelete(tester, {asset});
@@ -366,6 +372,33 @@ void main() {
       );
 
       expect(find.byType(ImmichIconButton), findsNothing);
+    });
+  });
+
+  group('on a phone that only shows the photos', () {
+    List<Override> viewOnly(Set<BaseAsset> selection) => [
+      ...context.selected(selection),
+      viewOnlyProvider.overrideWith(_ViewOnly.new),
+    ];
+
+    testWidgets('photos in Drime can not be deleted', (tester) async {
+      await tester.pumpTestWidget(
+        context,
+        const ActionIconButton(action: DeleteAction(source: .timeline)),
+        overrides: viewOnly({owned(), owned(localId: 'local')}),
+      );
+      expect(find.byType(ImmichIconButton), findsNothing);
+    });
+
+    testWidgets('a photo that is only on the phone can', (tester) async {
+      final asset = LocalAssetFactory.create();
+      await tester.pumpTestAction(
+        context,
+        const DeleteAction(source: .timeline),
+        overrides: viewOnly({asset, owned(localId: 'local')}),
+      );
+      verify(() => cleanupService.deleteLocalAssets([asset.id])).called(1);
+      verifyNever(() => assetService.trash(any()));
     });
   });
 

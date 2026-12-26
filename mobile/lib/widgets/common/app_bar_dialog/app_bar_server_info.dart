@@ -3,14 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart' hide Store;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/drime/app_update.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/locale_provider.dart';
-import 'package:immich_mobile/providers/server_info.provider.dart';
-import 'package:immich_mobile/providers/user.provider.dart';
-import 'package:immich_mobile/widgets/common/app_bar_dialog/server_update_notification.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class AppBarServerInfo extends HookConsumerWidget {
   const AppBarServerInfo({super.key});
@@ -18,8 +17,7 @@ class AppBarServerInfo extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(localeProvider);
-    final user = ref.watch(currentUserProvider);
-    final bool showVersionWarning = ref.watch(versionWarningPresentProvider(user));
+    final update = ref.watch(appUpdateProvider).valueOrNull;
 
     final appInfo = useState({});
 
@@ -41,7 +39,16 @@ class AppBarServerInfo extends HookConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          if (showVersionWarning) ...[const ServerUpdateNotification(), divider],
+          if (update != null) ...[
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.system_update_outlined, color: context.primaryColor),
+              title: Text(context.t.about_open_update(version: update.version)),
+              onTap: () => unawaited(launchUrl(update.page, mode: LaunchMode.externalApplication)),
+            ),
+            divider,
+          ],
           _ServerInfoItem(
             label: context.t.server_info_box_app_version,
             text: "${appInfo.value["version"]} build.${appInfo.value["buildNumber"]}",

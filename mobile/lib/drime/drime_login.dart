@@ -8,6 +8,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
@@ -122,7 +123,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
   }
 
   Future<void> _choose({required bool viewOnly}) async {
-    await _drime.call('mode', {'viewOnly': viewOnly});
+    await ref.read(viewOnlyProvider.notifier).set(viewOnly);
     await _enter();
   }
 
@@ -215,7 +216,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
         enableSuggestions: false,
         decoration: const InputDecoration(
           labelText: 'Access token',
-          helperText: 'On app.drime.cloud under Account settings → Developers',
+          helperText: 'Create one in Drime: Settings → Developers',
           helperMaxLines: 2,
           border: OutlineInputBorder(),
         ),

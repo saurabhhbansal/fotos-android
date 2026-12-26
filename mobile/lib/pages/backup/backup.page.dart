@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
+import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
@@ -78,6 +79,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         .toList();
 
     final error = ref.watch(backupProvider.select((p) => p.error));
+    final isViewOnly = ref.watch(viewOnlyProvider);
 
     final backupNotifier = ref.watch(backupProvider.notifier);
     final backupSyncManager = ref.watch(backgroundSyncProvider);
@@ -131,8 +133,9 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             child: ListView(
               children: [
                 const SizedBox(height: 8),
-                const _BackupAlbumSelectionCard(),
-                if (selectedAlbum.isNotEmpty) ...[
+                const ViewOnlyNotice(),
+                if (!isViewOnly) const _BackupAlbumSelectionCard(),
+                if (!isViewOnly && selectedAlbum.isNotEmpty) ...[
                   const _TotalCard(),
                   const _BackupCard(),
                   const _RemainderCard(),

@@ -229,7 +229,7 @@
     "maintenance_integrity_missing_file_refresh_job": "Berichte über fehlende Dateien aktualisieren",
     "maintenance_integrity_report": "Integritätsbericht",
     "maintenance_integrity_untracked_file": "Nicht getrackte Dateien",
-    "maintenance_integrity_untracked_file_description": "Dateien in Immichs Verzeichnissen, über die Fotos keine Aufzeichnungen hat.",
+    "maintenance_integrity_untracked_file_description": "Dateien in Fotoss Verzeichnissen, über die Fotos keine Aufzeichnungen hat.",
     "maintenance_integrity_untracked_file_job": "Auf nicht verfolgte Dateien prüfen",
     "maintenance_integrity_untracked_file_refresh_job": "Berichte über nicht getrackte Dateien aktualisieren",
     "maintenance_restore_backup": "Sicherungskopie wiederherstellen",

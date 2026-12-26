@@ -1,7 +1,7 @@
 name: Android build
 on:
   push:
-    branches: ["main", "claude/project-thread-b6ilkg"]
+    branches: ["main"]
     # a full build takes long: only for a new version, or when this file changes
     paths: ["mobile/pubspec.yaml", "scripts/codegen.sh", ".github/workflows/android.yml"]
   workflow_dispatch:

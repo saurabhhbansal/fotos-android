@@ -4,6 +4,8 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart' hide Store;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/drime/app_update.dart';
+import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/models/server_info/server_disk_info.model.dart';
@@ -19,8 +21,8 @@ import 'package:immich_mobile/utils/bytes_units.dart';
 import 'package:immich_mobile/widgets/common/app_bar_dialog/app_bar_profile_info.dart';
 import 'package:immich_mobile/widgets/common/app_bar_dialog/app_bar_server_info.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
-import 'package:immich_mobile/widgets/common/immich_logo.dart';
 import 'package:immich_mobile/widgets/common/immich_title_text.dart';
+import 'package:immich_mobile/widgets/settings/about_settings.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -208,9 +210,7 @@ class ImmichAppBarDialog extends HookConsumerWidget {
             InkWell(
               onTap: () {
                 ContextHelper(context).pop();
-                unawaited(
-                  launchUrl(Uri.parse('https://fotos.saurabhbansal.dev/'), mode: LaunchMode.externalApplication),
-                );
+                unawaited(launchUrl(Uri.parse(fotosWebsite), mode: LaunchMode.externalApplication));
               },
               child: Text('Website', style: context.textTheme.bodySmall),
             ),
@@ -218,9 +218,7 @@ class ImmichAppBarDialog extends HookConsumerWidget {
             InkWell(
               onTap: () {
                 ContextHelper(context).pop();
-                unawaited(
-                  launchUrl(Uri.parse('https://github.com/saurabhhbansal/fotos'), mode: LaunchMode.externalApplication),
-                );
+                unawaited(launchUrl(Uri.parse(fotosSource), mode: LaunchMode.externalApplication));
               },
               child: Text(context.t.profile_drawer_github, style: context.textTheme.bodySmall),
             ),
@@ -233,18 +231,7 @@ class ImmichAppBarDialog extends HookConsumerWidget {
                   return;
                 }
 
-                showLicensePage(
-                  context: context,
-                  applicationIcon: const Padding(
-                    padding: EdgeInsetsGeometry.symmetric(vertical: 10),
-                    child: ImmichLogo(size: 40),
-                  ),
-                  applicationName: 'Fotos',
-                  applicationVersion: packageInfo.version,
-                  applicationLegalese:
-                      'Made from Immich’s app (© Immich contributors), changed for Drime. '
-                      'Free software under the GNU Affero General Public License 3.0, without any warranty.',
-                );
+                showFotosLicenses(context, packageInfo.version);
               },
               child: Text(context.t.licenses, style: context.textTheme.bodySmall),
             ),
@@ -309,6 +296,7 @@ class ImmichAppBarDialog extends HookConsumerWidget {
                     ],
                   ),
                 ),
+                const ViewOnlyNotice(),
                 if (isReadonlyModeEnabled) buildReadonlyMessage(),
                 buildAppLogButton(),
                 buildFreeUpSpaceButton(),

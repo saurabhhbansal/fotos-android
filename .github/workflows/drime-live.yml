@@ -1,7 +1,7 @@
 name: Drime live check
 on:
   push:
-    branches: ["main", "claude/project-thread-b6ilkg"]
+    branches: ["main"]
     paths: ["mobile/lib/drime/**", "live_check/**", ".github/workflows/drime-live.yml"]
   workflow_dispatch:
 
