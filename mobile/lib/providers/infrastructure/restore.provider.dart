@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/restore_originals.dart';
+import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
@@ -60,6 +61,7 @@ class _Phone implements RestorePlace {
   final StorageRepository _storage;
   final bool Function() _mayRead;
   final _phone = SmartApi();
+  final _smallCopies = SmallCopies();
   final _connectivity = ConnectivityApi();
 
   _Phone(this._localAssets, this._storage, this._mayRead);
@@ -84,7 +86,10 @@ class _Phone implements RestorePlace {
 
   @override
   Future<String?> save(File file, String name, DateTime taken) =>
-      _phone.save(file.path, name, taken.millisecondsSinceEpoch);
+      _phone.save(file.path, name, taken.millisecondsSinceEpoch, 'Fotos');
+
+  @override
+  Future<void> dropSmallCopy(String name) => _smallCopies.remove(name);
 
   @override
   Future<bool> has(String localId) async => await AssetEntity.fromId(localId) != null;

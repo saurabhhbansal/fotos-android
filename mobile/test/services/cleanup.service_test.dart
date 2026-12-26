@@ -1,13 +1,19 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/drime/drime_proof.dart';
+import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/services/cleanup.service.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../infrastructure/repository.mock.dart';
 import '../repository.mocks.dart';
+import '../unit/factories/local_asset_factory.dart';
 
 class _MockProof extends Mock implements DrimeProof {}
+
+class _MockSmallCopies extends Mock implements SmallCopies {}
 
 void main() {
   late CleanupService sut;
@@ -16,12 +22,14 @@ void main() {
   late MockAssetMediaRepository assetMediaRepository;
 
   late _MockProof proof;
+  late _MockSmallCopies smallCopies;
 
   setUp(() {
     proof = _MockProof();
     localAssetRepository = MockLocalAssetRepository();
     assetMediaRepository = MockAssetMediaRepository();
-    sut = CleanupService(localAssetRepository, assetMediaRepository, proof);
+    smallCopies = _MockSmallCopies();
+    sut = CleanupService(localAssetRepository, assetMediaRepository, proof, smallCopies);
   });
 
   group('CleanupService.removeStoredInDrime', () {
@@ -47,6 +55,31 @@ void main() {
       expect(await sut.removeStoredInDrime(['a', 'b', 'c'], trash: false), (deleted: 2, kept: 1));
       verify(() => assetMediaRepository.deleteAll(['a', 'c'], trash: false)).called(1);
       verifyNoMoreInteractions(assetMediaRepository);
+    });
+
+    test('a small copy takes the place of what went, and only of that', () async {
+      answer(['a', 'b']);
+      SmallCopy copy(String id) => (file: File('/nowhere/$id'), name: SmallCopies.nameOf('$id.HEIC'), taken: DateTime(2026));
+      final assets = {for (final id in ['a', 'b']) id: LocalAssetFactory.create(id: id)};
+      final files = {for (final id in ['a', 'b']) id: copy(id)};
+      for (final id in ['a', 'b']) {
+        when(() => localAssetRepository.getById(id)).thenAnswer((_) async => assets[id]);
+        when(() => smallCopies.make(assets[id]!)).thenAnswer((_) async => files[id]);
+        when(() => smallCopies.keep(files[id]!)).thenAnswer((_) async {});
+        when(() => smallCopies.discard(files[id]!)).thenAnswer((_) async {});
+      }
+      when(
+        () => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash')),
+      ).thenAnswer((_) async => ['a']);
+
+      expect(await sut.removeStoredInDrime(['a', 'b'], smallCopies: true), (deleted: 1, kept: 0));
+      verifyInOrder([
+        () => smallCopies.make(assets['b']!),
+        () => assetMediaRepository.deleteAll(['a', 'b'], trash: true),
+        () => smallCopies.keep(files['a']!),
+        () => smallCopies.discard(files['b']!),
+      ]);
+      expect(files['a']!.name, 'a (Drime preview).jpg');
     });
 
     test('removes nothing when nothing is confirmed', () async {

@@ -76,14 +76,19 @@ abstract class SmartApi {
   @async
   Uint8List? jpeg(PictureSource source, int size, List<double>? part);
 
-  /// Writes the edited photo as a JPEG to [path], with date, place and camera of the original. false: can't be read.
+  /// Writes the edited photo as a JPEG to [path], with date, place and camera of the original; its longer side [edge] at
+  /// most, if given. false: can't be read.
   @async
-  bool edit(PictureSource source, PictureEdit edit, String path);
+  bool edit(PictureSource source, PictureEdit edit, String path, int? edge);
 
-  /// Puts a copy of a file into the phone's photos, in DCIM/Fotos, with its name and the time it was taken. Returns its ID
-  /// there, or null for a kind of file Android does not take as a photo or video.
+  /// Puts a copy of a file into the phone's photos, in the folder [folder] of DCIM, with its name and the time it was
+  /// taken. Returns its ID there, or null for a kind of file Android does not take as a photo or video.
   @async
-  String? save(String path, String name, int taken);
+  String? save(String path, String name, int taken, String folder);
+
+  /// Removes files that this app itself put into [folder] of DCIM under this name.
+  @async
+  void removeOwn(String name, String folder);
 
   /// Space left for photos, in bytes
   int freeSpace();

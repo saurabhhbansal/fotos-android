@@ -62,8 +62,11 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
     private const val SPECIAL_FORMAT_MOTION_PHOTO = 2
     private const val SPECIAL_FORMAT_ANIMATED_WEBP = 3
 
+    /** Small copies this app leaves for photos that are only in Drime (`SmallCopies`) are not photos of their own. */
+    const val NO_SMALL_COPIES =
+      "(${MediaStore.MediaColumns.DISPLAY_NAME} IS NULL OR ${MediaStore.MediaColumns.DISPLAY_NAME} NOT LIKE '% (Drime preview)%')"
     const val MEDIA_SELECTION =
-      "(${MediaStore.Files.FileColumns.MEDIA_TYPE} = ? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE} = ?)"
+      "(${MediaStore.Files.FileColumns.MEDIA_TYPE} = ? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE} = ?) AND $NO_SMALL_COPIES"
     val MEDIA_SELECTION_ARGS = arrayOf(
       MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
       MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()

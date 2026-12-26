@@ -412,6 +412,7 @@ void main() {
                 progress: any(named: 'progress'),
                 isCancelled: any(named: 'isCancelled'),
                 trash: any(named: 'trash'),
+                smallCopies: true,
               ),
             ).captured.single
             as List<String>;

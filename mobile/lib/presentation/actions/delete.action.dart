@@ -8,6 +8,7 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.dart';
 import 'package:immich_mobile/presentation/actions/remove_from_phone.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/store.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
@@ -206,7 +207,12 @@ class CleanupLocalAction extends AssetActionBuilder {
         return;
       }
 
-      final (:deleted, :kept) = await removeFromPhone(context, ref, assetIds);
+      final (:deleted, :kept) = await removeFromPhone(
+        context,
+        ref,
+        assetIds,
+        smallCopies: ref.read(settingsProvider).appConfig.cleanup.smallCopies,
+      );
       if (!context.mounted) {
         return;
       }

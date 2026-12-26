@@ -401,6 +401,7 @@ extension type const CleanupServiceStub(MockCleanupService service) implements S
         progress: any(named: 'progress'),
         isCancelled: any(named: 'isCancelled'),
         trash: any(named: 'trash'),
+        smallCopies: any(named: 'smallCopies'),
       );
 }
 

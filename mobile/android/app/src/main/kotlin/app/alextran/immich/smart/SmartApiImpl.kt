@@ -130,10 +130,10 @@ class SmartApiImpl(context: Context) : SmartApi {
     }
   }
 
-  override fun edit(source: PictureSource, edit: PictureEdit, path: String, callback: (Result<Boolean>) -> Unit) {
+  override fun edit(source: PictureSource, edit: PictureEdit, path: String, edge: Long?, callback: (Result<Boolean>) -> Unit) {
     editor.execute {
       val isDone = try {
-        write(source, edit, path)
+        write(source, edit, path, edge?.toInt())
       } catch (e: Exception) {
         Log.w("Smart", "No edited picture: ${e.javaClass.simpleName}")
         false
@@ -145,9 +145,9 @@ class SmartApiImpl(context: Context) : SmartApi {
     }
   }
 
-  private fun write(source: PictureSource, edit: PictureEdit, path: String): Boolean {
+  private fun write(source: PictureSource, edit: PictureEdit, path: String, edge: Int?): Boolean {
     // Larger ones don't fit into the memory of an app: 48 megapixels are 190 MB. Four sides to three is usual.
-    var picture = decode(source, 8000) ?: return false
+    var picture = decode(source, edge ?: 8000) ?: return false
     val (left, top, right, bottom) = edit.crop
     val x = (left * picture.width).roundToInt().coerceIn(0, picture.width - 1)
     val y = (top * picture.height).roundToInt().coerceIn(0, picture.height - 1)
@@ -166,7 +166,7 @@ class SmartApiImpl(context: Context) : SmartApi {
       Canvas(colored).drawBitmap(picture, 0f, 0f, paint)
       picture = colored
     }
-    FileOutputStream(path).use { picture.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+    FileOutputStream(path).use { picture.compress(Bitmap.CompressFormat.JPEG, if (edge == null) 95 else 82, it) }
     copyDetails(source, path)
     return true
   }
@@ -187,10 +187,10 @@ class SmartApiImpl(context: Context) : SmartApi {
     to.saveAttributes()
   }
 
-  override fun save(path: String, name: String, taken: Long, callback: (Result<String?>) -> Unit) {
+  override fun save(path: String, name: String, taken: Long, folder: String, callback: (Result<String?>) -> Unit) {
     editor.execute {
       val id = try {
-        store(File(path), name, taken)
+        store(File(path), name, taken, folder)
       } catch (e: Exception) {
         Log.w("Smart", "Not saved: ${e.javaClass.simpleName}")
         null
@@ -199,7 +199,7 @@ class SmartApiImpl(context: Context) : SmartApi {
     }
   }
 
-  private fun store(file: File, name: String, taken: Long): String? {
+  private fun store(file: File, name: String, taken: Long, folder: String): String? {
     val extension = name.substringAfterLast('.', "").lowercase()
     val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: return null
     val isVideo = mime.startsWith("video/")
@@ -208,14 +208,14 @@ class SmartApiImpl(context: Context) : SmartApi {
       put(MediaStore.MediaColumns.DISPLAY_NAME, name)
       put(MediaStore.MediaColumns.MIME_TYPE, mime)
     }
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return storeOld(file, name, mime, taken)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return storeOld(file, name, mime, taken, folder)
 
     val all = if (isVideo) {
       MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
     } else {
       MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
     }
-    values.put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/Fotos")
+    values.put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/$folder")
     values.put(MediaStore.MediaColumns.DATE_TAKEN, taken)
     // nobody sees it before it is whole
     values.put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -237,8 +237,8 @@ class SmartApiImpl(context: Context) : SmartApi {
 
   /** Android 8 and 9 */
   @Suppress("DEPRECATION")
-  private fun storeOld(file: File, name: String, mime: String, taken: Long): String? {
-    val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Fotos").apply { mkdirs() }
+  private fun storeOld(file: File, name: String, mime: String, taken: Long, album: String): String? {
+    val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), album).apply { mkdirs() }
     val stem = name.substringBeforeLast('.')
     val extension = name.substringAfterLast('.')
     val stored = generateSequence(0) { it + 1 }
@@ -252,6 +252,24 @@ class SmartApiImpl(context: Context) : SmartApi {
     }
     val uri = found.poll(30, TimeUnit.SECONDS)
     return if (uri == null || uri == Uri.EMPTY) null else ContentUris.parseId(uri).toString()
+  }
+
+  override fun removeOwn(name: String, folder: String, callback: (Result<Unit>) -> Unit) {
+    editor.execute {
+      try {
+        // Android lets an app remove what it made itself; anything else fails here and stays
+        val all = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATA)
+        val found = mutableListOf<Long>()
+        ctx.contentResolver.query(all, columns, "${MediaStore.MediaColumns.DISPLAY_NAME} = ?", arrayOf(name), null)?.use {
+          while (it.moveToNext()) if (it.getString(1)?.endsWith("/$folder/$name") == true) found.add(it.getLong(0))
+        }
+        for (id in found) ctx.contentResolver.delete(ContentUris.withAppendedId(all, id), null, null)
+      } catch (e: Exception) {
+        Log.w("Smart", "Not removed: ${e.javaClass.simpleName}")
+      }
+      handler.post { callback(Result.success(Unit)) }
+    }
   }
 
   override fun freeSpace(): Long = StatFs(Environment.getExternalStorageDirectory().path).availableBytes

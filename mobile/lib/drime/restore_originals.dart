@@ -31,6 +31,9 @@ abstract interface class RestorePlace {
   /// Into the phone's photos. Returns its ID there.
   Future<String?> save(File file, String name, DateTime taken);
 
+  /// The original is back: its small copy goes.
+  Future<void> dropSmallCopy(String name);
+
   /// Is this photo still there?
   Future<bool> has(String localId);
   Future<int> freeSpace();
@@ -386,7 +389,11 @@ class RestoreOriginals {
       }
       // whatever comes next: not a second time
       _state = _state.copyWith(saved: {..._state.saved, item.id: id});
-      return await _place.hash(id) == hash;
+      if (await _place.hash(id) != hash) {
+        return false;
+      }
+      await _place.dropSmallCopy(item.name);
+      return true;
     } finally {
       if (file.existsSync()) {
         await file.delete();

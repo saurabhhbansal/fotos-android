@@ -24,6 +24,7 @@ abstract class CleanupState with _$CleanupState {
     @Default(0) int checked,
     @Default(AssetKeepType.none) AssetKeepType keepMediaType,
     @Default(true) bool keepFavorites,
+    @Default(true) bool smallCopies,
     @Default({}) Set<String> keepAlbumIds,
   }) = _CleanupState;
 }
@@ -55,6 +56,7 @@ class CleanupNotifier extends StateNotifier<CleanupState> {
 
     state = state.copyWith(
       keepFavorites: keepFavorites,
+      smallCopies: cleanup.smallCopies,
       keepMediaType: keepMediaType,
       keepAlbumIds: keepAlbumIds,
       selectedDate: selectedDate,
@@ -77,6 +79,11 @@ class CleanupNotifier extends StateNotifier<CleanupState> {
   void setKeepFavorites(bool keepFavorites) {
     state = state.copyWith(keepFavorites: keepFavorites, assetsToDelete: []);
     unawaited(_settingsRepository.write(.cleanupKeepFavorites, keepFavorites));
+  }
+
+  void setSmallCopies(bool smallCopies) {
+    state = state.copyWith(smallCopies: smallCopies);
+    unawaited(_settingsRepository.write(.cleanupSmallCopies, smallCopies));
   }
 
   void toggleKeepAlbum(String albumId) {
@@ -151,6 +158,7 @@ class CleanupNotifier extends StateNotifier<CleanupState> {
     try {
       final result = await _cleanupService.removeStoredInDrime(
         state.assetsToDelete.map((a) => a.id).toList(),
+        smallCopies: state.smallCopies,
         progress: (done, _) {
           if (mounted) {
             state = state.copyWith(checked: done);

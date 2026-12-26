@@ -66,6 +66,7 @@ class AndroidSmartPhone implements SmartPhone {
           rotation: recipe.rotation,
         ),
         path,
+        null,
       )
       .timeout(const Duration(minutes: 1), onTimeout: () => false);
 

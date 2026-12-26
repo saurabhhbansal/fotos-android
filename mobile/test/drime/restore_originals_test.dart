@@ -15,6 +15,7 @@ class _Place implements RestorePlace {
   /// Photos of the phone the app has not read yet: name → ID
   final notRead = <String, String>{};
   final downloads = <String>[];
+  final dropped = <String>[];
   final damaged = <String>{};
   var free = 100 * RestoreRules.gigabyte;
   var isWifi = true;
@@ -75,6 +76,8 @@ class _Place implements RestorePlace {
   }
 
   @override
+  Future<void> dropSmallCopy(String name) async => dropped.add(name);
+  @override
   Future<bool> has(String localId) async => phone.containsKey(localId);
   @override
   Future<int> freeSpace() async => free;
@@ -122,6 +125,7 @@ void main() {
     await restore.start({'Galaxy S25'});
     expect(place.downloads, [recent, old]);
     expect(place.phone.values, containsAll([[3], [2]]));
+    expect(place.dropped, ['c.jpg', 'b.jpg']);
     expect((restore.state.isActive, restore.state.done, restore.failed), (false, 2, 0));
     expect(Directory('${directory.path}/parts').listSync(), isEmpty);
   });
@@ -131,6 +135,7 @@ void main() {
     await restore.start({'Galaxy S25'});
     expect(place.phone, isEmpty);
     expect((restore.state.done, restore.failed), (0, 1));
+    expect(place.dropped, isEmpty);
   });
 
   test('nothing comes twice, also when the app has not read it yet', () async {

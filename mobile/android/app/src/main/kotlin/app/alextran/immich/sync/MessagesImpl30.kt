@@ -80,7 +80,7 @@ class NativeSyncApiImpl30(context: Context) : NativeSyncApiImplBase(context), Na
       val selection =
         "(+${MediaStore.Files.FileColumns.MEDIA_TYPE} = ${MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE} OR " +
           "+${MediaStore.Files.FileColumns.MEDIA_TYPE} = ${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO}) AND " +
-          "${MediaStore.MediaColumns.GENERATION_MODIFIED} > ?"
+          "$NO_SMALL_COPIES AND ${MediaStore.MediaColumns.GENERATION_MODIFIED} > ?"
       val selectionArgs = arrayOf(storedGen.toString())
 
       getAssets(getCursor(volume, selection, selectionArgs)).forEach {
