@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:immich_mobile/drime/drime_server.dart';
+import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/smart/onnx.dart';
 import 'package:immich_mobile/drime/smart/pixels.dart';
 import 'package:immich_mobile/drime/smart/smart_brain.dart';
@@ -37,6 +39,7 @@ class AndroidSmartPhone implements SmartPhone {
   PictureSource _source(SmartSource source) => PictureSource(
     localId: source.localId,
     isVideo: source.isVideo,
+    path: source.path,
     bytes: source.bytes,
     url: source.video?.toString(),
     headers: source.video == null ? null : headers,
@@ -52,7 +55,21 @@ class AndroidSmartPhone implements SmartPhone {
   Future<Uint8List?> jpeg(SmartSource source, int size, {List<double>? part}) =>
       _api.jpeg(_source(source), size, part).timeout(const Duration(minutes: 1), onTimeout: () => null);
 
-  Future<Uint8List?> videoPicture(Uri video) => jpeg((localId: null, isVideo: true, bytes: null, video: video), 512);
+  /// See [DrimeServer.edit].
+  Future<bool> edit(({String? localId, String? path}) original, EditRecipe recipe, String path) => _api
+      .edit(
+        PictureSource(localId: original.localId, isVideo: false, path: original.path),
+        PictureEdit(
+          crop: [recipe.left, recipe.top, recipe.right, recipe.bottom],
+          colors: EditRecipe.colors(recipe.look, recipe.tones) ?? const [],
+          mirrored: recipe.isMirrored,
+          rotation: recipe.rotation,
+        ),
+        path,
+      )
+      .timeout(const Duration(minutes: 1), onTimeout: () => false);
+
+  Future<Uint8List?> videoPicture(Uri video) => jpeg((localId: null, isVideo: true, path: null, bytes: null, video: video), 512);
 
   @override
   Future<({bool isCharging, bool isSaving, bool isHot})> state() async {

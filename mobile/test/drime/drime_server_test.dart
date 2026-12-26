@@ -18,6 +18,7 @@ import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_server.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
@@ -27,8 +28,8 @@ import 'package:immich_mobile/infrastructure/repositories/sync_api.repository.da
 import 'package:immich_mobile/infrastructure/repositories/sync_stream.repository.dart';
 import 'package:immich_mobile/repositories/album_api_repository.dart';
 import 'package:immich_mobile/services/api.service.dart';
-import 'package:openapi/api.dart' hide AssetVisibility;
 import 'package:openapi/api.dart' as openapi show AssetVisibility;
+import 'package:openapi/api.dart' hide AssetVisibility;
 
 import '../infrastructure/repository.mock.dart';
 import '../medium/repository_context.dart';
@@ -60,6 +61,7 @@ void main() {
   var mayErase = false;
   var isFree = false;
   Future<Uint8List?> Function(Uri video)? videoPicture;
+  Future<bool> Function(({String? localId, String? path}) original, EditRecipe recipe, String path)? edit;
   FakeLooker? looker;
   late FakePhone phone;
   final places = DrimePlaceNames(File('assets/places.bin').readAsBytesSync());
@@ -78,6 +80,7 @@ void main() {
       places: places,
       isFree: () async => isFree,
       videoPicture: (video) async => videoPicture?.call(video),
+      edit: (original, recipe, path) async => edit?.call(original, recipe, path) ?? false,
       smart: looker == null
           ? null
           : (server, account) => SmartIndex(
@@ -103,6 +106,7 @@ void main() {
     HttpOverrides.global = null;
     isFree = false;
     videoPicture = null;
+    edit = null;
     looker = null;
     phone = FakePhone();
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -849,6 +853,75 @@ void main() {
       expect(await call('POST', '/trash/empty'), 403);
       expect(await call('POST', '/albums', {'albumName': 'x'}), 403);
       expect(drime.calls.where((call) => call.startsWith('POST')), isEmpty);
+    });
+  });
+
+  group('the editor', () {
+    late FakeFile photo;
+    late List<({String? localId, List<int>? data})> made;
+    const recipe = EditRecipe(right: 0.5, rotation: 90, look: EditLook.mono);
+
+    setUp(() async {
+      final root = drime.folder('Camera uploads');
+      photo = drime.file('IMG_1.JPG', drime.folder('iPhone', root), bytes(500));
+      made = [];
+      edit = (original, recipe, path) async {
+        final data = original.path == null ? null : await File(original.path!).readAsBytes();
+        made.add((localId: original.localId, data: data));
+        await File(path).writeAsBytes([0xFF, 0xD8, recipe.rotation]);
+        return true;
+      };
+      await syncNow();
+    });
+
+    Future<http.Response> call(Object body) => client.post(uri('/api/drime/edits'), body: jsonEncode(body));
+    String id() => DrimeServer.assetId(photo.id);
+    Future<List<int>> original(String query) async =>
+        (await client.get(uri('/api/assets/${id()}/original$query'))).bodyBytes;
+
+    test('keeps what was done next to the photo, which stays as it is', () async {
+      final before = drime.files.length;
+      final reply = await call({'id': id(), 'recipe': recipe.toJson()});
+      expect(reply.statusCode, 200);
+      expect(EditRecipe.of(jsonDecode(reply.body)['recipe'])!.toJson(), recipe.toJson());
+      expect(made.single.data, photo.data);
+      expect(await original('?edited=true'), [0xFF, 0xD8, 90]);
+      expect(await original('?edited=false'), photo.data);
+      expect(await original(''), photo.data);
+      expect(made, hasLength(1), reason: 'made once');
+      await server.library.share();
+      expect(photo.trashed, isFalse);
+      expect(drime.files.length, before + 1, reason: 'only the notes are new');
+      final notes = drime.named('fotos-android.json').singleWhere((file) => !file.trashed);
+      expect(utf8.decode(notes.data), contains('"look":"mono"'));
+
+      await syncNow();
+      final row = (await appAssets())['IMG_1.JPG'];
+      expect(row.isEdited, isTrue);
+      expect(row.thumbHash, recipe.thumbHash);
+
+      // back to the original
+      expect((await call({'id': id(), 'recipe': const EditRecipe().toJson()})).statusCode, 200);
+      await syncNow();
+      expect((await appAssets())['IMG_1.JPG'].isEdited, isFalse);
+      expect((await appAssets())['IMG_1.JPG'].thumbHash, isNull);
+      expect(await original('?edited=true'), photo.data);
+    });
+
+    test('an edit that can’t be made is not kept', () async {
+      edit = (_, _, _) async => false;
+      expect((await call({'id': id(), 'recipe': recipe.toJson()})).statusCode, 415);
+      expect(jsonDecode((await call({'id': id()})).body)['recipe'], isNull);
+      expect(Directory('${directory.path}/edited').listSync(), isEmpty);
+    });
+
+    test('a hidden photo can’t be reached through it while the folder is closed', () async {
+      await api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(ids: [id()], visibility: const Optional.present(openapi.AssetVisibility.locked)),
+      );
+      expect((await call({'id': id()})).statusCode, 401);
+      expect((await call({'id': id(), 'recipe': recipe.toJson()})).statusCode, 401);
+      expect(made, isEmpty);
     });
   });
 

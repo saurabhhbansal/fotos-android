@@ -100,6 +100,7 @@ dependencies {
   implementation libs.guava
   implementation libs.glide
   implementation libs.onnxruntime
+  implementation libs.exifinterface
   implementation libs.kotlinx.serialization.json
 
   ksp libs.glide.ksp

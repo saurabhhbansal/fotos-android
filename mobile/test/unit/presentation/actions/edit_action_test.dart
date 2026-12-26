@@ -74,17 +74,6 @@ void main() {
 
       expect(find.byType(ImmichIconButton), findsNothing);
     });
-
-    testWidgets('reads the edits and exif for the asset it is about to open', (tester) async {
-      final asset = owned();
-
-      await pumpEditAsset(tester, {asset});
-      await tester.tap(find.byType(ImmichIconButton));
-      await tester.pump();
-
-      verify(() => context.repository.remoteAsset.repo.getAssetEdits(asset.id)).called(1);
-      verify(() => context.repository.remoteAsset.repo.watchExif(asset.id)).called(1);
-    });
   });
 
   group('EditLocationAction', () {

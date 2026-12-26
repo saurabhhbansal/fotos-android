@@ -11,8 +11,8 @@ import 'package:immich_mobile/drime/smart/pixels.dart';
 import 'package:immich_mobile/drime/smart/smart_brain.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
 
-/// Where to get a picture of a file: from this phone, as bytes, or a video at an address
-typedef SmartSource = ({String? localId, bool isVideo, Uint8List? bytes, Uri? video});
+/// Where to get a picture of a file: from this phone, a file of the app, as bytes, or a video at an address
+typedef SmartSource = ({String? localId, bool isVideo, String? path, Uint8List? bytes, Uri? video});
 
 /// What the phone does for it
 abstract interface class SmartPhone {
@@ -201,7 +201,7 @@ class SmartIndex {
   /// The best picture that is at hand: large ones are never loaded from Drime for this.
   Future<SmartSource?> sourceOf(DrimeItem item, String? localId) async {
     if (localId != null) {
-      return (localId: localId, isVideo: item.isVideo, bytes: null, video: null);
+      return (localId: localId, isVideo: item.isVideo, path: null, bytes: null, video: null);
     }
     final path = item.entry.thumbnail;
     if (path != null) {
@@ -224,10 +224,10 @@ class SmartIndex {
         bytes = fresh == null ? null : await load(fresh);
       }
       if (bytes != null) {
-        return (localId: null, isVideo: false, bytes: bytes, video: null);
+        return (localId: null, isVideo: false, path: null, bytes: bytes, video: null);
       }
     }
-    return item.isVideo ? (localId: null, isVideo: true, bytes: null, video: original(item.entry.id)) : null;
+    return item.isVideo ? (localId: null, isVideo: true, path: null, bytes: null, video: original(item.entry.id)) : null;
   }
 
   // People

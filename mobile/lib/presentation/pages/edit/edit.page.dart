@@ -7,21 +7,19 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/aspect_ratios.dart';
-import 'package:immich_mobile/domain/models/asset_edit.model.dart';
+import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/pages/edit/editor.provider.dart';
 import 'package:immich_mobile/providers/theme.provider.dart';
 import 'package:immich_mobile/theme/theme_data.dart';
-import 'package:immich_mobile/utils/editor.utils.dart';
 import 'package:immich_mobile/widgets/common/immich_toast.dart';
 import 'package:immich_ui/immich_ui.dart';
-import 'package:openapi/api.dart' show MirrorAxis, MirrorParameters, RotateParameters;
 
 @RoutePage()
 class EditImagePage extends ConsumerStatefulWidget {
   final Image image;
-  final Future<void> Function(List<AssetEdit> edits) applyEdits;
+  final Future<void> Function(EditRecipe recipe) applyEdits;
 
   const EditImagePage({super.key, required this.image, required this.applyEdits});
 
@@ -30,36 +28,13 @@ class EditImagePage extends ConsumerStatefulWidget {
 }
 
 class _EditImagePageState extends ConsumerState<EditImagePage> with TickerProviderStateMixin {
+  _Tool _tool = _Tool.crop;
+
   Future<void> _saveEditedImage() async {
     ref.read(editorStateProvider.notifier).setIsEditing(true);
 
-    final editorState = ref.read(editorStateProvider);
-    final cropParameters = convertRectToCropParameters(
-      editorState.crop,
-      editorState.originalWidth,
-      editorState.originalHeight,
-    );
-    final edits = <AssetEdit>[];
-
-    if (cropParameters.width != editorState.originalWidth || cropParameters.height != editorState.originalHeight) {
-      edits.add(CropEdit(cropParameters));
-    }
-
-    if (editorState.flipHorizontal) {
-      edits.add(MirrorEdit(MirrorParameters(axis: MirrorAxis.horizontal)));
-    }
-
-    if (editorState.flipVertical) {
-      edits.add(MirrorEdit(MirrorParameters(axis: MirrorAxis.vertical)));
-    }
-
-    final normalizedRotation = (editorState.rotationAngle % 360 + 360) % 360;
-    if (normalizedRotation != 0) {
-      edits.add(RotateEdit(RotateParameters(angle: normalizedRotation)));
-    }
-
     try {
-      await widget.applyEdits(edits);
+      await widget.applyEdits(ref.read(editorStateProvider).recipe);
       if (!mounted) {
         return;
       }
@@ -119,7 +94,10 @@ class _EditImagePageState extends ConsumerState<EditImagePage> with TickerProvid
             backgroundColor: Colors.black,
             title: Text(context.t.edit),
             leading: ImmichCloseButton(onPressed: () => Navigator.of(context).maybePop()),
-            actions: [_SaveEditsButton(onSave: _saveEditedImage)],
+            actions: [
+              const _ResetEditsButton(),
+              _SaveEditsButton(onSave: _saveEditedImage),
+            ],
           ),
           backgroundColor: Colors.black,
           body: SafeArea(
@@ -141,13 +119,37 @@ class _EditImagePageState extends ConsumerState<EditImagePage> with TickerProvid
                         topRight: Radius.circular(20),
                       ),
                     ),
-                    child: const Column(
+                    child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _TransformControls(),
+                        switch (_tool) {
+                          _Tool.crop => const _TransformControls(),
+                          _Tool.adjust => const _ToneControls(),
+                          _Tool.looks => _LookControls(image: widget.image),
+                        },
                         Padding(
-                          padding: EdgeInsets.only(bottom: 36, left: 24, right: 24),
-                          child: Row(children: [Spacer(), _ResetEditsButton()]),
+                          padding: const EdgeInsets.only(bottom: 36, left: 16, right: 16),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                            children: [
+                              for (final tool in _Tool.values)
+                                TextButton(
+                                  onPressed: () => setState(() => _tool = tool),
+                                  child: Text(
+                                    switch (tool) {
+                                      _Tool.crop => context.t.crop,
+                                      _Tool.adjust => context.t.editor_adjust,
+                                      _Tool.looks => context.t.editor_looks,
+                                    },
+                                    style: TextStyle(
+                                      color: tool == _tool
+                                          ? ref.watch(immichThemeProvider).dark.primary
+                                          : ref.watch(immichThemeProvider).dark.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -160,6 +162,128 @@ class _EditImagePageState extends ConsumerState<EditImagePage> with TickerProvid
       ),
     );
   }
+}
+
+enum _Tool { crop, adjust, looks }
+
+class _ToneControls extends ConsumerWidget {
+  const _ToneControls();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tones = ref.watch(editorStateProvider.select((state) => state.tones));
+    final notifier = ref.watch(editorStateProvider.notifier);
+    EditTones change({double? brightness, double? contrast, double? saturation, double? warmth}) => EditTones(
+      brightness: brightness ?? tones.brightness,
+      contrast: contrast ?? tones.contrast,
+      saturation: saturation ?? tones.saturation,
+      warmth: warmth ?? tones.warmth,
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 16, 16, 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (name, value, set) in [
+            (context.t.editor_brightness, tones.brightness, (double to) => change(brightness: to)),
+            (context.t.editor_contrast, tones.contrast, (double to) => change(contrast: to)),
+            (context.t.editor_saturation, tones.saturation, (double to) => change(saturation: to)),
+            (context.t.editor_warmth, tones.warmth, (double to) => change(warmth: to)),
+          ])
+            Row(
+              children: [
+                SizedBox(width: 96, child: Text(name)),
+                Expanded(
+                  child: Slider(
+                    value: value,
+                    min: -1,
+                    // the middle is easy to find again
+                    onChanged: (to) => notifier.setTones(set(to.abs() < 0.04 ? 0 : to)),
+                    semanticFormatterCallback: (to) => '${(to * 100).round()}',
+                  ),
+                ),
+                SizedBox(width: 36, child: Text('${(value * 100).round()}', textAlign: TextAlign.end)),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LookControls extends ConsumerWidget {
+  final Image image;
+
+  const _LookControls({required this.image});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (look, tones) = ref.watch(editorStateProvider.select((state) => (state.look, state.tones)));
+    final primary = ref.watch(immichThemeProvider).dark.primary;
+
+    return SizedBox(
+      height: 132,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        children: [
+          for (final choice in EditLook.values)
+            GestureDetector(
+              onTap: () => ref.read(editorStateProvider.notifier).setLook(choice),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 72,
+                      height: 72,
+                      clipBehavior: Clip.antiAlias,
+                      decoration: const BoxDecoration(borderRadius: BorderRadius.all(Radius.circular(12))),
+                      foregroundDecoration: BoxDecoration(
+                        borderRadius: const BorderRadius.all(Radius.circular(12)),
+                        border: choice == look ? Border.all(color: primary, width: 3) : null,
+                      ),
+                      child: _Colored(
+                        colors: EditRecipe.colors(choice, tones),
+                        child: Image(image: image.image, fit: BoxFit.cover),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(switch (choice) {
+                      EditLook.none => context.t.editor_look_none,
+                      EditLook.vivid => context.t.editor_look_vivid,
+                      EditLook.warm => context.t.editor_look_warm,
+                      EditLook.cool => context.t.editor_look_cool,
+                      EditLook.soft => context.t.editor_look_soft,
+                      EditLook.mono => context.t.editor_look_mono,
+                      EditLook.silver => context.t.editor_look_silver,
+                      EditLook.sepia => context.t.editor_look_sepia,
+                    }, style: TextStyle(color: choice == look ? primary : null)),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Colored extends StatelessWidget {
+  final List<double>? colors;
+  final Widget child;
+
+  const _Colored({required this.colors, required this.child});
+
+  @override
+  Widget build(BuildContext context) => ColorFiltered(
+    // always there, so that the picture is not built anew with the first change
+    colorFilter: colors == null
+        ? const ColorFilter.mode(Colors.transparent, BlendMode.dst)
+        : ColorFilter.matrix(colors!),
+    child: child,
+  );
 }
 
 class _AspectRatioButton extends StatelessWidget {
@@ -440,7 +564,10 @@ class _EditorPreviewState extends ConsumerState<_EditorPreview> with TickerProvi
                 padding: const EdgeInsets.all(10),
                 width: (editorState.rotationAngle % 180 == 0) ? baseWidth : baseHeight,
                 height: (editorState.rotationAngle % 180 == 0) ? baseHeight : baseWidth,
-                child: CropImage(controller: cropController, image: widget.image, gridColor: Colors.white),
+                child: _Colored(
+                  colors: EditRecipe.colors(editorState.look, editorState.tones),
+                  child: CropImage(controller: cropController, image: widget.image, gridColor: Colors.white),
+                ),
               ),
             ),
           ),

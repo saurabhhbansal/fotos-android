@@ -12,10 +12,12 @@ import 'package:immich_mobile/drime/drime_media_details.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_records.dart';
+import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/smart/people.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
 
+part 'drime_server_edits.dart';
 part 'drime_server_library.dart';
 part 'drime_server_smart.dart';
 
@@ -38,6 +40,9 @@ class DrimeServer {
 
   /// Makes a picture of the video at an address of this server, which needs the [secret]
   final Future<Uint8List?> Function(Uri video)? videoPicture;
+
+  /// Writes a photo as the editor left it to a file; `original` is on this phone (its ID there) or a file.
+  final Future<bool> Function(({String? localId, String? path}) original, EditRecipe recipe, String path)? edit;
 
   /// Looks at the pictures of an account; null: this phone can't
   final SmartIndex? Function(DrimeServer server, int account)? smart;
@@ -76,6 +81,7 @@ class DrimeServer {
     required this.directory,
     this.places,
     this.videoPicture,
+    this.edit,
     this.smart,
     Future<bool> Function()? isFree,
     this.heartbeat = const Duration(seconds: 10),
@@ -287,6 +293,8 @@ class DrimeServer {
       case 'POST /api/drime/backup/cancel':
         _cancelled.add('${(await _body(request))['job']}');
         return _reply(request, const <String, Object?>{});
+      case 'POST /api/drime/edits':
+        return _edits(request);
       case 'POST /api/drime/look':
         // the app's background work stays as long as this takes
         final minutes = (await _body(request))['minutes'] as int? ?? 1;
@@ -915,6 +923,11 @@ class DrimeServer {
   Future<void> _thumbnail(HttpRequest request, int id) async {
     final entry = _visible(id);
     final large = request.uri.queryParameters['size'] != 'thumbnail';
+    if (request.uri.queryParameters['edited'] != 'false') {
+      if (_recipe(entry) case final recipe?) {
+        return _editedPicture(request, entry, recipe, isSmall: !large);
+      }
+    }
     if (large && !DrimeMedia.isVideo(entry)) {
       return _original(request, id);
     }
@@ -942,7 +955,9 @@ class DrimeServer {
 
   Directory get _portraits => Directory('${directory.path}/portraits');
   Directory get _pictures => Directory('${directory.path}/video-pictures');
+  Directory get _edited => Directory('${directory.path}/edited');
   final Map<int, Future<File?>> _picturing = {};
+  final Map<String, Future<File>> _editing = {};
 
   /// Making one reads a part of the video: two at a time.
   final List<Completer<void>> _waiting = [];
@@ -1004,6 +1019,10 @@ class DrimeServer {
     await details.clear();
     await _closeSmart();
     _picturing.clear();
+    _editing.clear();
+    if (_edited.existsSync()) {
+      await _edited.delete(recursive: true);
+    }
     if (_pictures.existsSync()) {
       await _pictures.delete(recursive: true);
     }
@@ -1014,6 +1033,11 @@ class DrimeServer {
 
   Future<void> _original(HttpRequest request, int id) async {
     final entry = _visible(id);
+    if (request.uri.queryParameters['edited'] == 'true') {
+      if (_recipe(entry) case final recipe?) {
+        return _editedPicture(request, entry, recipe, isSmall: false);
+      }
+    }
     details.want(entry);
     final reply = await api.download(entry.hash, range: request.headers.value(HttpHeaders.rangeHeader));
     // Drime calls everything application/octet-stream

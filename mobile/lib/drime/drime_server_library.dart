@@ -58,6 +58,11 @@ extension _Photos on DrimeServer {
   Map<String, Object?> _asset(DrimeItem item, String owner, Map<int, String> stackOf) {
     final taken = _taken(item);
     final read = details.of(item.entry);
+    final recipe = _recipe(item.entry);
+    final size = switch (read) {
+      DrimeDetails(:final width?, :final height?) => recipe?.size(width, height) ?? (width: width, height: height),
+      _ => null,
+    };
     return {
       'id': DrimeServer.assetId(item.entry.id),
       'ownerId': owner,
@@ -70,14 +75,14 @@ extension _Photos on DrimeServer {
       'localDateTime': _clock(item).toIso8601String(),
       'deletedAt': item.isTrashed ? (item.entry.deletedAt ?? taken).toIso8601String() : null,
       'duration': read?.duration?.inMilliseconds,
-      'height': read?.height,
-      'width': read?.width,
-      'isEdited': false,
+      'height': size?.height,
+      'width': size?.width,
+      'isEdited': recipe != null,
       'isFavorite': _isFavorite(item),
       'libraryId': null,
       'livePhotoVideoId': item.motionId == null ? null : DrimeServer.assetId(item.motionId!),
       'stackId': stackOf[item.entry.id],
-      'thumbhash': null,
+      'thumbhash': recipe?.thumbHash,
       'visibility': _visibility(item),
     };
   }

@@ -3,9 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/aspect_ratios.dart';
-import 'package:immich_mobile/domain/models/asset_edit.model.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
-import 'package:immich_mobile/utils/editor.utils.dart';
+import 'package:immich_mobile/drime/edit_recipe.dart';
 
 part 'editor.provider.freezed.dart';
 
@@ -21,30 +20,22 @@ class EditorProvider extends Notifier<EditorState> {
     state = const EditorState();
   }
 
-  void init(List<AssetEdit> edits, ExifInfo exifInfo) {
+  void init(EditRecipe recipe, ExifInfo exifInfo) {
     clear();
-
-    final existingCrop = edits.whereType<CropEdit>().firstOrNull;
-
-    final originalWidth = exifInfo.isFlipped ? exifInfo.height : exifInfo.width;
-    final originalHeight = exifInfo.isFlipped ? exifInfo.width : exifInfo.height;
-
-    final Rect crop = existingCrop != null && originalWidth != null && originalHeight != null
-        ? convertCropParametersToRect(existingCrop.parameters, originalWidth, originalHeight)
-        : const Rect.fromLTRB(0, 0, 1, 1);
-
-    final transform = normalizeTransformEdits(edits);
-
     state = state.copyWith(
-      originalWidth: originalWidth ?? state.originalWidth,
-      originalHeight: originalHeight ?? state.originalHeight,
-      crop: crop,
-      flipHorizontal: transform.mirrorHorizontal,
-      flipVertical: transform.mirrorVertical,
+      originalWidth: exifInfo.width ?? state.originalWidth,
+      originalHeight: exifInfo.height ?? state.originalHeight,
+      crop: Rect.fromLTRB(recipe.left, recipe.top, recipe.right, recipe.bottom),
+      flipHorizontal: recipe.isMirrored,
+      look: recipe.look,
+      tones: recipe.tones,
     );
-
-    _animateRotation(transform.rotation, duration: Duration.zero);
+    _animateRotation(recipe.rotation, duration: Duration.zero);
   }
+
+  void setLook(EditLook look) => state = state.copyWith(look: look, hasUnsavedEdits: true);
+
+  void setTones(EditTones tones) => state = state.copyWith(tones: tones, hasUnsavedEdits: true);
 
   void _animateRotation(int angle, {Duration duration = const Duration(milliseconds: 300)}) {
     state = state.copyWith(rotationAngle: angle, animationDuration: duration);
@@ -102,6 +93,8 @@ class EditorProvider extends Notifier<EditorState> {
       flipVertical: false,
       crop: const Rect.fromLTRB(0, 0, 1, 1),
       aspectRatio: CropAspectRatio.free,
+      look: EditLook.none,
+      tones: const EditTones(),
       hasUnsavedEdits: true,
     );
   }
@@ -146,13 +139,25 @@ abstract class EditorState with _$EditorState {
     @Default(false) bool flipVertical,
     @Default(Rect.fromLTRB(0, 0, 1, 1)) Rect crop,
     @Default(CropAspectRatio.free) CropAspectRatio aspectRatio,
+    @Default(EditLook.none) EditLook look,
+    @Default(EditTones()) EditTones tones,
     @Default(0) int originalWidth,
     @Default(0) int originalHeight,
     @Default(Duration.zero) Duration animationDuration,
     @Default(false) bool hasUnsavedEdits,
   }) = _EditorState;
 
-  bool get hasEdits {
-    return rotationAngle != 0 || flipHorizontal || flipVertical || crop != const Rect.fromLTRB(0, 0, 1, 1);
-  }
+  bool get hasEdits => !recipe.isNothing;
+
+  /// Turned upside down and mirrored is the same as mirrored top to bottom.
+  EditRecipe get recipe => EditRecipe(
+    left: crop.left.clamp(0, 1),
+    top: crop.top.clamp(0, 1),
+    right: crop.right.clamp(0, 1),
+    bottom: crop.bottom.clamp(0, 1),
+    isMirrored: flipHorizontal != flipVertical,
+    rotation: (rotationAngle + (flipVertical ? 180 : 0)) % 360,
+    look: look,
+    tones: tones,
+  );
 }

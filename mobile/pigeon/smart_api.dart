@@ -18,15 +18,33 @@ class PixelData {
   final Uint8List bytes;
 }
 
-/// Where a picture is: a photo or video of this phone, a picture file as bytes, or a video at an address
+/// Where a picture is: a photo or video of this phone, a file, a picture file as bytes, or a video at an address
 class PictureSource {
-  const PictureSource({this.localId, this.isVideo = false, this.bytes, this.url, this.headers});
+  const PictureSource({this.localId, this.isVideo = false, this.path, this.bytes, this.url, this.headers});
 
   final String? localId;
   final bool isVideo;
+  final String? path;
   final Uint8List? bytes;
   final String? url;
   final Map<String, String>? headers;
+}
+
+/// What the editor does to a photo, in this order
+class PictureEdit {
+  const PictureEdit({required this.crop, required this.colors, required this.mirrored, required this.rotation});
+
+  /// Left, top, right and bottom of what stays, from 0 to 1
+  final List<double> crop;
+
+  /// A colour matrix as Android and Flutter know it: 4 rows of 5. Empty: the colours stay.
+  final List<double> colors;
+
+  /// Left and right change places
+  final bool mirrored;
+
+  /// Clockwise: 0, 90, 180 or 270
+  final int rotation;
 }
 
 class PhoneState {
@@ -57,6 +75,10 @@ abstract class SmartApi {
   /// A JPEG of it, its longer side [size] at most; of the part [left], [top], [right], [bottom] (from 0 to 1) if given.
   @async
   Uint8List? jpeg(PictureSource source, int size, List<double>? part);
+
+  /// Writes the edited photo as a JPEG to [path], with date, place and camera of the original. false: can't be read.
+  @async
+  bool edit(PictureSource source, PictureEdit edit, String path);
 
   PhoneState phoneState();
 

@@ -14,6 +14,7 @@ import 'package:immich_mobile/drime/drime_library.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_server.dart';
+import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/smart/smart_brain.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_phone.dart';
@@ -245,6 +246,7 @@ class DrimeService {
         directory: directory,
         places: places,
         videoPicture: phone.videoPicture,
+        edit: phone.edit,
         isFree: isFree,
         smart: models == null
             ? null
@@ -288,6 +290,12 @@ class DrimeService {
       client.close(force: true);
     }
   }
+
+  /// What the editor did to a photo; null: nothing
+  Future<EditRecipe?> recipe(String asset) async => EditRecipe.of((await call('edits', {'id': asset}))['recipe']);
+
+  /// Returns once the edited picture is there. With a recipe that does nothing the photo is the original again.
+  Future<void> edit(String asset, EditRecipe recipe) => call('edits', {'id': asset, 'recipe': recipe.toJson()});
 
   /// Waits while the server looks at pictures, which it does as long as the phone allows it, but at most [minutes].
   Future<void> look(int minutes) => call('look', {'minutes': minutes});
