@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
+import 'package:immich_mobile/domain/services/remote_album.service.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/domain/services/sync_stream.service.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
@@ -21,6 +22,7 @@ import 'package:immich_mobile/infrastructure/repositories/network.repository.dar
 import 'package:immich_mobile/infrastructure/repositories/store.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/sync_api.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/sync_stream.repository.dart';
+import 'package:immich_mobile/repositories/album_api_repository.dart';
 import 'package:immich_mobile/services/api.service.dart';
 import 'package:openapi/api.dart' hide AssetVisibility;
 import 'package:openapi/api.dart' as openapi show AssetVisibility;
@@ -28,6 +30,7 @@ import 'package:openapi/api.dart' as openapi show AssetVisibility;
 import '../infrastructure/repository.mock.dart';
 import '../medium/repository_context.dart';
 import '../repository.mocks.dart';
+import '../service.mocks.dart';
 import 'fake_drime.dart';
 import 'memory_store.dart';
 
@@ -730,8 +733,19 @@ void main() {
       final album = (await api.albumsApi.createAlbum(
         CreateAlbumDto(albumName: 'Work', assetIds: Optional.present([id(excluded)])),
       ))!;
-      await call('PATCH', '/albums/${album.id}', {'excluded': true});
+      await RemoteAlbumService(
+        ctx.db.remoteAlbumRepository,
+        AlbumApiRepository(api.albumsApi),
+        MockForegroundUploadService(),
+      ).setExcludedFromTimeline(album.id, true);
       await syncNow();
+      expect((await ctx.db.remoteAlbumRepository.get(album.id))!.isExcludedFromTimeline, isTrue);
+      expect(await ctx.db.select(ctx.db.excludedRemoteAsset).map((row) => row.assetId).get(), [id(excluded)]);
+      // also when everything is fetched anew, as on another phone
+      await ctx.db.delete(ctx.db.remoteAlbumEntity).go();
+      await call('DELETE', '/sync/ack', {});
+      await syncNow();
+      expect(await ctx.db.select(ctx.db.excludedRemoteAsset).map((row) => row.assetId).get(), [id(excluded)]);
       expect(await ctx.db.select(ctx.db.memoryEntity).get(), hasLength(today.month == 2 && today.day == 29 ? 0 : 1));
       final rows = await ctx.db.select(ctx.db.memoryAssetEntity).get();
       expect(rows.map((row) => row.assetId), [id(photo)]);

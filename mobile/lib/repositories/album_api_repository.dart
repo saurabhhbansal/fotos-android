@@ -118,6 +118,10 @@ class AlbumApiRepository extends ApiRepository {
     await _api.removeUserFromAlbum(albumId, userId);
   }
 
+  /// Kept in the album's record in Drime (see `DrimeServer._album`)
+  Future<void> setExcludedFromTimeline(String albumId, bool isExcluded) =>
+      checkNull(_api.updateAlbumInfo(albumId, UpdateAlbumDto(isActivityEnabled: Optional.present(isExcluded))));
+
   Future<bool> setActivityStatus(String albumId, bool isEnabled) async {
     final response = await checkNull(
       _api.updateAlbumInfo(albumId, UpdateAlbumDto(isActivityEnabled: Optional.present(isEnabled))),
@@ -137,7 +141,8 @@ extension on AlbumResponseDto {
       createdAt: createdAt,
       updatedAt: updatedAt,
       thumbnailAssetId: albumThumbnailAssetId,
-      isActivityEnabled: isActivityEnabled,
+      isActivityEnabled: false,
+      isExcludedFromTimeline: isActivityEnabled,
       isPinned: isPinned,
       order: order.orElse(null) == AssetOrder.asc ? AlbumAssetOrder.asc : AlbumAssetOrder.desc,
       assetCount: assetCount,

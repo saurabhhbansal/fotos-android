@@ -165,7 +165,16 @@ void main() {
   });
 
   test('preserves cover quality for extreme aspect ratios', () async {
-    final image = await loadEncoded('assets/immich-logo-inline-light.png', const ui.Size.square(320));
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawColor(const ui.Color(0xFF336699), ui.BlendMode.src);
+    final wide = await recorder.endRecording().toImage(2622, 640);
+    final directory = await Directory.systemTemp.createTemp('wide');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/wide.png');
+    await file.writeAsBytes((await wide.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+    wide.dispose();
+
+    final image = await loadEncoded(file.path, const ui.Size.square(320));
 
     expect(image.width, 1311);
     expect(image.height, 320);

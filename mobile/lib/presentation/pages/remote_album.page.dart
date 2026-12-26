@@ -19,6 +19,7 @@ import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
+import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:immich_mobile/widgets/common/immich_toast.dart';
 import 'package:immich_mobile/widgets/common/remote_album_sliver_app_bar.dart';
 
@@ -128,7 +129,12 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
 
   Future<void> toggleExcludedFromTimeline() async {
     final isExcluded = !_album.isExcludedFromTimeline;
-    await ref.read(remoteAlbumProvider.notifier).setExcludedFromTimeline(_album.id, isExcluded);
+    try {
+      await ref.read(remoteAlbumProvider.notifier).setExcludedFromTimeline(_album.id, isExcluded);
+    } catch (error, stack) {
+      handleError(error, stack: stack, description: "Failed to keep the album out of All Photos");
+      return;
+    }
     if (!mounted) {
       return;
     }

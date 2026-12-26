@@ -549,7 +549,8 @@ class SyncStreamRepository extends DatabaseAccessor<Drift> with $SyncStreamRepos
           final companion = RemoteAlbumEntityCompanion(
             name: Value(album.name),
             description: Value(album.description),
-            isActivityEnabled: Value(album.isActivityEnabled),
+            // What Drime's record of the album says, see `DrimeServer._album`
+            isExcludedFromTimeline: Value(album.isActivityEnabled),
             isPinned: Value(album.isPinned),
             order: Value(album.order.toAlbumAssetOrder()),
             thumbnailAssetId: Value(album.thumbnailAssetId),

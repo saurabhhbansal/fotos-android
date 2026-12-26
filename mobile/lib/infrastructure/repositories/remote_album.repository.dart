@@ -195,7 +195,7 @@ class RemoteAlbumRepository extends DatabaseAccessor<Drift> with $RemoteAlbumRep
   }
 
   Future<void> updateAlbum(RemoteAlbum album) async {
-    // Not a replace, which would reset isExcludedFromTimeline: the server does not know it
+    // Not a replace, which would reset what is not in the companion
     await (_db.remoteAlbumEntity.update()..where((row) => row.id.equals(album.id))).write(
       RemoteAlbumEntityCompanion(
         name: Value(album.name),

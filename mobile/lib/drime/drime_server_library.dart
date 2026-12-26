@@ -153,7 +153,9 @@ extension _Photos on DrimeServer {
     'description': album['description'] ?? '',
     'createdAt': album.created.toIso8601String(),
     'updatedAt': album.changed.toIso8601String(),
-    'isActivityEnabled': false,
+    // Comments on shared albums don't exist here. The field says instead whether the album is kept out of All Photos,
+    // so the choice reaches the app with the album itself.
+    'isActivityEnabled': album['excluded'] == true,
     'isPinned': album['pinned'] == true,
     'order': album['order'] ?? 'desc',
     'thumbnailAssetId': switch (_cover(album, photos)) {
@@ -373,7 +375,7 @@ extension _Photos on DrimeServer {
           if (body['albumThumbnailAssetId'] case final String cover) {
             set('cover', DrimeServer._entryId(cover));
           }
-          if (body['excluded'] case final bool excluded) {
+          if (body['isActivityEnabled'] case final bool excluded) {
             set('excluded', excluded);
           }
         });
