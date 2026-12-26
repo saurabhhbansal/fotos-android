@@ -139,7 +139,9 @@ def sign_in():
     check('the app starts', wait('Sign in with Drime', 90) is not None)
     shot('sign-in')
     tap('Use an access token')
-    tap('Access token', 10)
+    # (a password field tells neither its name nor what is in it)
+    field = next((node for node in nodes() if node[2].get('class') == 'android.widget.EditText'), None)
+    press(field) if field else shell('input tap 540 1310')
     shell('input text access-1')
     time.sleep(1)
     tap('^Connect$')
@@ -206,6 +208,40 @@ def back_up():
     back()
 
 
+def edit():
+    shell('input tap 180 800')
+    time.sleep(3)
+    shot('photo')
+    tap('^Edit$', 10)
+    time.sleep(3)
+    shot('editor')
+    tap('^Adjust$', 10)
+    shot('editor-adjust')
+    tap('^Looks$', 10)
+    tap('^Mono$', 10)
+    shot('editor-looks')
+    shell('input tap 1010 200')
+    notes = lambda: any('"look":"mono"' in f.get('text', '') for f in drime()['files'])
+    check('the edit is kept in Drime, next to the photo', until(notes, 30))
+    time.sleep(4)
+    shot('edited')
+    back()
+
+
+def collections():
+    tap('^Library')
+    for page in ('Trips', 'Duplicates', 'People', 'Places'):
+        node = seek(f'^{page}$', 3)
+        if not check(f'{page} is in the library', node is not None):
+            continue
+        press(node)
+        time.sleep(4)
+        shot(page.lower())
+        back()
+        time.sleep(1)
+    home()
+
+
 def settings():
     account()
     tap('^Settings')
@@ -229,7 +265,7 @@ def run(*steps):
             shell(f'am start -n {APP}/.MainActivity')
 
 
-run(sign_in, only_view, look_around, take_over, back_up, home, look_around, settings)
+run(sign_in, only_view, look_around, take_over, back_up, home, edit, home, collections, settings)
 check('nothing was asked of Drime that it does not know', not drime()['refused'], len(drime()['refused']))
 log = (OUT / 'logcat.txt').read_text(errors='replace')
 check('no crash', 'FATAL EXCEPTION' not in log and f'Fatal signal' not in log)
