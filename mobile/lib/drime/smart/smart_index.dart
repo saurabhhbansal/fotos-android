@@ -227,7 +227,9 @@ class SmartIndex {
         return (localId: null, isVideo: false, path: null, bytes: bytes, video: null);
       }
     }
-    return item.isVideo ? (localId: null, isVideo: true, path: null, bytes: null, video: original(item.entry.id)) : null;
+    return item.isVideo
+        ? (localId: null, isVideo: true, path: null, bytes: null, video: original(item.entry.id))
+        : null;
   }
 
   // People

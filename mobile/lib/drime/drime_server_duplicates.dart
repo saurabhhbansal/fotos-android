@@ -101,8 +101,7 @@ extension _Duplicates on DrimeServer {
     // First what is known about the others: should the app end now, nothing is lost.
     await library.edit((now) {
       void note(String field, Object? value) => _notes.setPhoto(keep.entry, field, value, now);
-      Object? first(String field) =>
-          others.map((item) => _notes.photo(item.entry, field)).nonNulls.firstOrNull;
+      Object? first(String field) => others.map((item) => _notes.photo(item.entry, field)).nonNulls.firstOrNull;
       if (others.any((item) => _notes.photo(item.entry, 'favorite') == true) &&
           _notes.photo(keep.entry, 'favorite') != true) {
         note('favorite', true);

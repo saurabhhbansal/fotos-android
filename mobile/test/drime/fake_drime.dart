@@ -81,6 +81,32 @@ class FakeDrime {
   final delays = <String, Duration>{};
   int _next = 100;
   final _parts = <String, Map<int, Uint8List>>{};
+
+  /// Sharing: folder → who has access besides the owner
+  final people = <int, List<Map<String, Object?>>>{};
+  final links = <int, Map<String, Object?>>{};
+
+  /// Folders of somebody else that this account may see
+  final sharedWithMe = <int>{};
+  final readOnly = <int>{};
+  bool mayDuplicate = true;
+
+  /// Copies land next to the original
+  bool strayCopies = false;
+
+  List<Map<String, Object?>> _users(int folder) => [
+    sharedWithMe.contains(folder)
+        ? {'id': 9, 'email': 'other@example.invalid', 'display_name': 'Other', 'owns_entry': true}
+        : {'id': 7, 'email': 'test@example.invalid', 'display_name': 'Test', 'owns_entry': true},
+    ...?people[folder],
+  ];
+
+  Map<String, Object?> _json(FakeFile file) => {
+    ...file.json,
+    if (file.folder && (people.containsKey(file.id) || sharedWithMe.contains(file.id))) 'users': _users(file.id),
+    if (sharedWithMe.contains(file.id))
+      'permissions': {'files.create': !readOnly.contains(file.id), 'files.download': true},
+  };
   final _objects = <String, Uint8List>{};
 
   String access = 'access-1';
@@ -227,8 +253,12 @@ class FakeDrime {
           if (query['deletedOnly'] == 'true') {
             return file.trashed;
           }
+          if (query['sharedOnly'] == 'true') {
+            return sharedWithMe.contains(file.id);
+          }
           final parent = query['folderId'];
           return !file.trashed &&
+              !sharedWithMe.contains(file.id) &&
               (parent == null || 'f${file.parent}' == parent) &&
               (query['type'] != 'folder' || file.folder) &&
               file.name.contains(query['query'] ?? '');
@@ -236,7 +266,7 @@ class FakeDrime {
         final size = min(int.parse(query['perPage']!), pageSize);
         final page = int.parse(query['page']!);
         return _ok({
-          'data': all.skip((page - 1) * size).take(size).map((file) => file.json).toList(),
+          'data': all.skip((page - 1) * size).take(size).map(_json).toList(),
           'last_page': max(1, (all.length / size).ceil()),
         });
       case 'POST file-entries/delete':
@@ -257,6 +287,28 @@ class FakeDrime {
           files[id]!.trashed = false;
         }
         return _ok({'status': 'success'});
+      case 'POST file-entries/duplicate':
+        final target = files[json['destinationId']]!;
+        if (!mayDuplicate) {
+          return (403, {'message': 'not yours'}, const {});
+        }
+        return _ok({
+          'status': 'success',
+          'entries': [
+            for (final id in (json['entryIds'] as List).cast<int>())
+              if (files[id]! case final file)
+                _put(
+                  FakeFile(
+                    _next++,
+                    file.name,
+                    strayCopies ? file.parent : target.id,
+                    data: file.data,
+                    mime: file.mime,
+                    pictured: file.pictured,
+                  ),
+                ).json,
+          ],
+        });
       case 'POST folders':
         final parent = json['parentId'];
         return _ok({'folder': folder(json['name'] as String, parent == null ? null : files[parent]).json});
@@ -323,9 +375,48 @@ class FakeDrime {
       if (file == null) {
         return _missing;
       }
+      switch ('${request.method} ${parts[2]}') {
+        case 'POST share':
+          for (final email in (json['emails'] as List).cast<String>()) {
+            (people[file.id] ??= []).add({
+              'id': 20 + (people[file.id]?.length ?? 0),
+              'email': email,
+              'display_name': email.split('@').first,
+              'entry_permissions': {'edit': (json['permissions'] as List).contains('edit')},
+            });
+          }
+          return _ok({'status': 'success', 'users': _users(file.id)});
+        case 'PUT change-permissions':
+          people[file.id]!.firstWhere((user) => user['id'] == json['userId'])['entry_permissions'] = {
+            'edit': (json['permissions'] as List).contains('edit'),
+          };
+          return _ok({'status': 'success', 'users': _users(file.id)});
+        case 'POST unshare':
+          if (json['userId'] == 'me') {
+            sharedWithMe.remove(file.id);
+          } else {
+            people[file.id]!.removeWhere((user) => user['id'] == json['userId']);
+          }
+          return _ok({'status': 'success', 'users': _users(file.id)});
+        case 'GET shareable-link':
+          return _ok({'link': links[file.id]});
+        case 'POST shareable-link':
+          links[file.id] = {
+            'hash': 'link${file.id}',
+            'allow_download': json['allow_download'],
+            'expires_at': json['expires_at'],
+          };
+          return _ok({'link': links[file.id]});
+        case 'PUT shareable-link':
+          links[file.id]!.addAll({'allow_download': json['allowDownload'], 'expires_at': json['expiresAt']});
+          return _ok({'link': links[file.id]});
+        case 'DELETE shareable-link':
+          links.remove(file.id);
+          return _ok({'status': 'success'});
+      }
       switch (parts[2]) {
         case 'model':
-          return _ok({'fileEntry': file.json});
+          return _ok({'fileEntry': _json(file)});
         case 'metadata':
           file.metadata = json;
           return _ok({'status': 'success'});
@@ -333,6 +424,11 @@ class FakeDrime {
           final verified = file.sha == json['sha256'] && !broken.contains(file.id);
           return _ok({'verified': verified, 'serverHash': file.sha});
       }
+    }
+    if (parts.length == 2 && request.method == 'PUT' && files[int.tryParse(parts[1])] != null) {
+      final file = files[int.parse(parts[1])]!;
+      files[file.id] = FakeFile(file.id, json['name'] as String, file.parent, folder: file.folder);
+      return _ok({'status': 'success', 'fileEntry': files[file.id]!.json});
     }
     refused.add('${request.method} $path');
     return _missing;

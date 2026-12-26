@@ -210,9 +210,9 @@ void main() {
       await tester.tap(find.byIcon(Icons.more_vert_rounded));
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(Icons.settings), findsOneWidget);
+      expect(find.byIcon(Icons.group_add_rounded), findsOneWidget);
 
-      await tester.tap(find.byIcon(Icons.settings));
+      await tester.tap(find.byIcon(Icons.group_add_rounded));
       await tester.pumpAndSettle();
 
       expect(showOptionsCalled, isTrue);
@@ -224,7 +224,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.more_vert_rounded));
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(Icons.settings), findsNothing);
+      expect(find.byIcon(Icons.group_add_rounded), findsNothing);
     });
 
     testWidgets('shows delete album option when onDeleteAlbum is provided', (tester) async {
@@ -284,7 +284,7 @@ void main() {
       expect(find.byIcon(Icons.person_remove_rounded), findsOneWidget);
       expect(find.byIcon(Icons.swap_vert_rounded), findsOneWidget);
       expect(find.byIcon(Icons.link), findsOneWidget);
-      expect(find.byIcon(Icons.settings), findsOneWidget);
+      expect(find.byIcon(Icons.group_add_rounded), findsOneWidget);
       expect(find.byIcon(Icons.delete), findsOneWidget);
       expect(find.byType(Divider), findsOneWidget);
     });
@@ -301,7 +301,7 @@ void main() {
       expect(find.byIcon(Icons.person_remove_rounded), findsNothing);
       expect(find.byIcon(Icons.swap_vert_rounded), findsNothing);
       expect(find.byIcon(Icons.link), findsNothing);
-      expect(find.byIcon(Icons.settings), findsNothing);
+      expect(find.byIcon(Icons.group_add_rounded), findsNothing);
       expect(find.byIcon(Icons.delete), findsNothing);
     });
 
@@ -377,7 +377,7 @@ void main() {
         // Editor can add photos
         expect(find.byIcon(Icons.add_a_photo), findsOneWidget);
         // Can see options
-        expect(find.byIcon(Icons.settings), findsOneWidget);
+        expect(find.byIcon(Icons.group_add_rounded), findsOneWidget);
         // Can leave album
         expect(find.byIcon(Icons.person_remove_rounded), findsOneWidget);
         // Cannot see owner-only options
@@ -396,7 +396,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Can see options
-        expect(find.byIcon(Icons.settings), findsOneWidget);
+        expect(find.byIcon(Icons.group_add_rounded), findsOneWidget);
         // Can leave album
         expect(find.byIcon(Icons.person_remove_rounded), findsOneWidget);
         // Cannot see any other options

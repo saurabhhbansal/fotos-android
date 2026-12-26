@@ -176,6 +176,64 @@ typedef _Start = ({SendPort ready, RootIsolateToken token, String directory, Str
 /// One of several files with the same content; the folder is below "Camera uploads".
 typedef DrimeFileCopy = ({String id, String folder, int size});
 
+typedef AlbumMember = ({String id, String email, String name, bool? canEdit});
+typedef AlbumLink = ({String? url, bool? download, DateTime? expires, bool? isLocked});
+
+/// Who else can see an album. For one of the library it is about the shared album with its copies.
+class AlbumSharing {
+  /// The shared album; null: there is none yet
+  final String? album;
+  final bool isMine;
+  final bool arePeopleKnown;
+  final List<AlbumMember> people;
+  final AlbumLink? link;
+
+  /// Photos of the album in the library that are not in the shared one, and their size
+  final int missing;
+  final int bytes;
+
+  /// false: Drime took an invitation but does not list the person
+  final bool isListed;
+
+  const AlbumSharing({
+    this.album,
+    this.isMine = true,
+    this.arePeopleKnown = true,
+    this.people = const [],
+    this.link,
+    this.missing = 0,
+    this.bytes = 0,
+    this.isListed = true,
+  });
+
+  factory AlbumSharing.fromJson(Map<String, dynamic> json) => AlbumSharing(
+    album: json['album'] as String?,
+    isMine: json['isMine'] as bool,
+    arePeopleKnown: json['arePeopleKnown'] as bool,
+    people: [
+      for (final person in json['people'] as List)
+        (
+          id: person['id'] as String,
+          email: person['email'] as String,
+          name: person['name'] as String,
+          canEdit: person['canEdit'] as bool?,
+        ),
+    ],
+    link: switch (json['link']) {
+      final Map link => (
+        url: link['url'] as String?,
+        download: link['download'] as bool?,
+        expires: DateTime.tryParse('${link['expires']}')?.toLocal(),
+        isLocked: link['isLocked'] as bool?,
+      ),
+      _ => null,
+    },
+    missing: json['missing'] as int,
+    bytes: json['bytes'] as int,
+    isListed: json['isListed'] as bool? ?? true,
+  );
+}
+
 /// The connection of this engine to the server.
 class DrimeService {
   static DrimeService? _instance;
@@ -300,6 +358,52 @@ class DrimeService {
 
   /// Returns once the edited picture is there. With a recipe that does nothing the photo is the original again.
   Future<void> edit(String asset, EditRecipe recipe) => call('edits', {'id': asset, 'recipe': recipe.toJson()});
+
+  /// What the page for sharing an album shows, after `action` was done (see `DrimeServer`).
+  Future<AlbumSharing> share(String album, [String action = 'show', Map<String, Object?> how = const {}]) async =>
+      AlbumSharing.fromJson(await call('share', {...how, 'album': album, 'action': action}));
+
+  /// Copies what is missing of an album of the library into the shared album that belongs to it. `problem`: why some are
+  /// not in it.
+  Future<({AlbumSharing sharing, String? problem})> copyAlbum(
+    String album, {
+    required bool isPlain,
+    required String job,
+    void Function(int done, int total)? progress,
+  }) async {
+    final client = HttpClient();
+    try {
+      final response = await (await _post(client, 'share', {
+        'album': album,
+        'action': 'copy',
+        'isPlain': isPlain,
+        'job': job,
+      })).close();
+      if (response.statusCode != HttpStatus.ok) {
+        final json = jsonDecode(await utf8.decodeStream(response)) as Map<String, dynamic>;
+        throw DrimeException(response.statusCode, '${json['message']}');
+      }
+      final lines = response
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .timeout(const Duration(minutes: 2));
+      await for (final line in lines) {
+        switch (jsonDecode(line)) {
+          case {'state': final Map<String, dynamic> state, 'error': final Object? error}:
+            return (sharing: AlbumSharing.fromJson(state), problem: '$error');
+          case {'state': final Map<String, dynamic> state}:
+            return (sharing: AlbumSharing.fromJson(state), problem: null);
+          case {'error': final String error, 'status': final int status}:
+            throw DrimeException(status, error);
+          case {'done': final int done, 'total': final int total}:
+            progress?.call(done, total);
+        }
+      }
+      throw const DrimeException(0, 'Drime could not be reached.');
+    } finally {
+      client.close(force: true);
+    }
+  }
 
   /// Files in Drime with the same content; the one to keep comes first.
   Future<List<List<DrimeFileCopy>>> duplicates() async => [

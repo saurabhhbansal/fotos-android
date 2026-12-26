@@ -132,7 +132,12 @@ class RemoteAlbumOption extends StatelessWidget {
 
     if (onShowOptions != null) {
       menuChildren.add(
-        BaseActionButton(label: context.t.options, iconData: Icons.settings, onPressed: onShowOptions, menuItem: true),
+        BaseActionButton(
+          label: context.t.share_album,
+          iconData: Icons.group_add_rounded,
+          onPressed: onShowOptions,
+          menuItem: true,
+        ),
       );
     }
 

@@ -5,6 +5,7 @@ import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
+import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_album.repository.dart';
 import 'package:immich_mobile/models/albums/album_search.model.dart';
 import 'package:immich_mobile/providers/album/album_sort_by_options.provider.dart';
@@ -185,7 +186,10 @@ class RemoteAlbumService {
   Future<({int added, int failed})> addAssets({required String albumId, required List<String> assetIds}) async {
     final album = await _albumApiRepository.addAssets(albumId, assetIds);
 
-    await _repository.addAssets(albumId, album.added);
+    // a shared album gets copies, which come with the next sync
+    if (!SharedAlbums.isId(albumId)) {
+      await _repository.addAssets(albumId, album.added);
+    }
 
     return (added: album.added.length, failed: album.failed.length);
   }
@@ -289,7 +293,9 @@ class RemoteAlbumService {
     }
 
     await _repository.upsertRemoteAssetStub(remoteId: remoteId, ownerId: uploader.id, source: source);
-    await _repository.addAssets(albumId, result.added);
+    if (!SharedAlbums.isId(albumId)) {
+      await _repository.addAssets(albumId, result.added);
+    }
     return result.added.length;
   }
 

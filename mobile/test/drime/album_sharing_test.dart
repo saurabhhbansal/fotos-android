@@ -1,0 +1,106 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/presentation/pages/album_options.page.dart';
+
+import '../unit/factories/remote_album_factory.dart';
+import '../unit/presentation/presentation_context.dart';
+
+class _Drime extends DrimeService {
+  final asked = <(String, String, Map<String, Object?>)>[];
+  AlbumSharing sharing;
+
+  _Drime(this.sharing) : super(Uri.parse('http://127.0.0.1:1'), 'secret');
+
+  @override
+  Future<AlbumSharing> share(String album, [String action = 'show', Map<String, Object?> how = const {}]) async {
+    asked.add((album, action, how));
+    return sharing = switch (action) {
+      'invite' => AlbumSharing(
+        album: sharing.album,
+        people: [(id: 'p', email: how['email']! as String, name: 'Anna', canEdit: how['canEdit'] as bool?)],
+      ),
+      'link' => AlbumSharing(
+        album: sharing.album,
+        link: (url: 'https://dri.me/x', download: how['download'] as bool?, expires: null, isLocked: false),
+      ),
+      'unlink' => AlbumSharing(album: sharing.album),
+      _ => sharing,
+    };
+  }
+
+  @override
+  Future<({String? problem, AlbumSharing sharing})> copyAlbum(
+    String album, {
+    required bool isPlain,
+    required String job,
+    void Function(int done, int total)? progress,
+  }) async {
+    asked.add((album, 'copy', {'isPlain': isPlain}));
+    progress?.call(1, 2);
+    return (sharing: sharing = const AlbumSharing(album: 'shared'), problem: '1 of 2 added.');
+  }
+}
+
+void main() {
+  late PresentationContext context;
+
+  setUp(() async => context = await PresentationContext.create());
+  tearDown(() => context.dispose());
+
+  testWidgets('an album is copied first, then shared with whom the person confirmed', (tester) async {
+    final drime = DrimeService.instance = _Drime(const AlbumSharing(missing: 2, bytes: 2048));
+    final album = RemoteAlbumFactory.create();
+    await tester.pumpTestWidget(context, AlbumOptionsPage(album: album));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2.0 KiB'), findsOneWidget);
+
+    await tester.tap(find.text('Invite People'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'nobody');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share'));
+    await tester.pumpAndSettle();
+    expect(drime.asked.map((call) => call.$2), ['show'], reason: 'this is no address');
+    await tester.enterText(find.byType(TextField), 'anna@example.org');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Drime sends anna@example.org'), findsOneWidget);
+    await tester.tap(find.text('Share'));
+    await tester.pumpAndSettle();
+
+    expect(drime.asked.map((call) => (call.$1, call.$2)).skip(1), [(album.id, 'copy'), ('shared', 'invite')]);
+    expect(drime.asked.last.$3, {'email': 'anna@example.org', 'canEdit': false});
+    expect(find.text('Anna'), findsOneWidget);
+    expect(find.text('1 of 2 added.'), findsOneWidget);
+    expect(tester.takeException(), null);
+  });
+
+  testWidgets('a link is made and turned off', (tester) async {
+    final drime = DrimeService.instance = _Drime(const AlbumSharing(album: 'shared'));
+    await tester.pumpTestWidget(context, AlbumOptionsPage(album: RemoteAlbumFactory.create()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share Link'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create link'));
+    await tester.pumpAndSettle();
+    expect(drime.asked.map((call) => call.$2), ['show', 'link'], reason: 'nothing was missing');
+    expect(drime.asked.last.$3, {'download': true, 'expires': null, 'password': null});
+    expect(find.text('https://dri.me/x'), findsOneWidget);
+
+    await tester.tap(find.text('Turn off link'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(drime.asked.last.$2, 'unlink');
+    expect(find.text('https://dri.me/x'), findsNothing);
+  });
+
+  testWidgets('somebody else’s album can only be left', (tester) async {
+    DrimeService.instance = _Drime(const AlbumSharing(album: 'shared', isMine: false));
+    await tester.pumpTestWidget(context, AlbumOptionsPage(album: RemoteAlbumFactory.create()));
+    await tester.pumpAndSettle();
+    expect(find.text('Invite People'), findsNothing);
+    expect(find.text('Share Link'), findsNothing);
+    expect(find.text('Leave album'), findsOneWidget);
+  });
+}

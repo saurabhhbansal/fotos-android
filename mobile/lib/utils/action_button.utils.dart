@@ -6,6 +6,7 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/events.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/domain/utils/event_stream.dart';
+import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
 import 'package:immich_mobile/presentation/actions/archive.action.dart';
@@ -90,9 +91,8 @@ enum ActionButtonType {
     return switch (this) {
       ActionButtonType.advancedInfo => context.advancedTroubleshooting,
       ActionButtonType.share => true,
-      ActionButtonType.shareLink =>
-        !context.isInLockedView && //
-            context.asset.hasRemote,
+      // Drime makes links to an album, see AlbumOptionsPage
+      ActionButtonType.shareLink => false,
       ActionButtonType.archive =>
         context.isOwner && //
             !context.isInLockedView && //
@@ -133,6 +133,7 @@ enum ActionButtonType {
       ActionButtonType.setAlbumCover =>
         !context.isInLockedView && //
             context.currentAlbum != null && //
+            !SharedAlbums.isId(context.currentAlbum!.id) &&
             context.selectedCount == 1,
       ActionButtonType.unstack =>
         context.isOwner && //

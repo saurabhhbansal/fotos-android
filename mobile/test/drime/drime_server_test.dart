@@ -301,6 +301,15 @@ void main() {
       expect(exif, hasLength(2));
     });
 
+    test('names in every script reach the app', () async {
+      const names = ['तस्वीर 1.jpg', 'été 🎉.jpg', 'ਫੋਟੋ.jpg'];
+      for (final (index, name) in names.indexed) {
+        drime.file(name, iPhone, [index]);
+      }
+      expect(await syncNow(), true);
+      expect((await appAssets()).keys, unorderedEquals(names));
+    });
+
     test('the next sync brings only what changed', () async {
       final gone = drime.file('gone.jpg', iPhone, [1]);
       drime.file('stays.jpg', iPhone, [2]);
@@ -324,11 +333,14 @@ void main() {
       drime.file('a.jpg', iPhone, [1]);
       await syncNow();
       await server.stop();
-      final asked = drime.calls.length;
+      final asked = drime.asked('users/me') + drime.asked('hash/check');
       await startServer();
       expect(server.library.items, hasLength(1));
+      drime.calls.clear();
       await syncNow();
-      expect(drime.calls, hasLength(asked));
+      // the shared albums are looked for, the photos are not listed again
+      expect(drime.asked('users/me') + drime.asked('hash/check'), 0, reason: '$asked');
+      expect(drime.asked('GET drive/file-entries'), lessThan(4));
       expect(await appAssets(), hasLength(1));
     });
 
@@ -910,22 +922,49 @@ void main() {
       ))!;
       expect((await groups()).single.first, startsWith(id(second)), reason: 'the one there is more about');
 
-      expect((await call({'keep': id(first), 'remove': [id(second)]})).statusCode, 200);
+      expect(
+        (await call({
+          'keep': id(first),
+          'remove': [id(second)],
+        })).statusCode,
+        200,
+      );
       expect((first.trashed, second.trashed, other.trashed), (false, true, false));
       await syncNow();
       final kept = (await appAssets())['IMG_1.JPG'];
       expect(kept.isFavorite, isTrue);
-      expect((await api.assetsApi.getAssetInfo(id(first)))!.exifInfo.orElse(null)?.description.orElse(null), 'By the sea');
+      expect(
+        (await api.assetsApi.getAssetInfo(id(first)))!.exifInfo.orElse(null)?.description.orElse(null),
+        'By the sea',
+      );
       expect((await api.albumsApi.getAlbumInfo(album.id))!.assetCount, 1);
       expect(await groups(), isEmpty);
     });
 
     test('nothing goes when it is not the same, or Drime can’t confirm the copy that stays', () async {
-      expect((await call({'keep': id(first), 'remove': [id(other)]})).statusCode, 409);
-      expect((await call({'keep': id(first), 'remove': [id(first)]})).statusCode, 409);
+      expect(
+        (await call({
+          'keep': id(first),
+          'remove': [id(other)],
+        })).statusCode,
+        409,
+      );
+      expect(
+        (await call({
+          'keep': id(first),
+          'remove': [id(first)],
+        })).statusCode,
+        409,
+      );
       expect((await call({'keep': id(first), 'remove': <String>[]})).statusCode, 409);
       drime.broken.add(first.id);
-      expect((await call({'keep': id(first), 'remove': [id(second)]})).statusCode, 409);
+      expect(
+        (await call({
+          'keep': id(first),
+          'remove': [id(second)],
+        })).statusCode,
+        409,
+      );
       expect(drime.files.values.any((file) => file.trashed), isFalse);
     });
 
@@ -934,6 +973,211 @@ void main() {
         AssetBulkUpdateDto(ids: [id(first)], visibility: const Optional.present(openapi.AssetVisibility.locked)),
       );
       expect(await groups(), isEmpty);
+    });
+  });
+
+  group('shared albums', () {
+    late FakeFile phone;
+    final taken = DateTime.utc(2024, 2, 3, 4, 5, 6);
+
+    setUp(() => phone = drime.folder('iPhone', drime.folder('Camera uploads')));
+
+    Future<Map<String, dynamic>> share(String album, String action, [Map<String, Object?> how = const {}]) async {
+      final response = await client.post(
+        uri('/api/drime/share'),
+        body: jsonEncode({...how, 'album': album, 'action': action}),
+      );
+      final last = const LineSplitter().convert(response.body).last;
+      return {...jsonDecode(last) as Map<String, dynamic>, 'status': response.statusCode};
+    }
+
+    Future<String> album(List<FakeFile> photos) async {
+      await syncNow();
+      final made = await api.albumsApi.createAlbum(
+        CreateAlbumDto(
+          albumName: 'Goa',
+          assetIds: Optional.present([for (final photo in photos) DrimeServer.assetId(photo.id)]),
+        ),
+      );
+      return made!.id;
+    }
+
+    Iterable<FakeFile> inFolder(FakeFile folder) =>
+        drime.files.values.where((file) => file.parent == folder.id && !file.trashed);
+
+    Future<List<String>> appAlbum(String id) async {
+      final rows = await (ctx.db.select(ctx.db.remoteAlbumAssetEntity)..where((row) => row.albumId.equals(id))).get();
+      return [for (final row in rows) row.assetId];
+    }
+
+    test('an album of the library is copied by Drime and shared, and is in no timeline', () async {
+      final photo = drime.file('IMG_1.HEIC', phone, [1], mime: 'image/heic', taken: taken);
+      drime.file('IMG_1.MOV', phone, [2], mime: 'video/quicktime', taken: taken);
+      final other = drime.file('b.jpg', phone, [3], taken: taken);
+      final id = await album([photo, other]);
+
+      final before = await share(id, 'show');
+      expect([before['album'], before['missing'], before['bytes']], [null, 2, 3]);
+      expect((await share(id, 'invite', {'email': 'a@b.de'}))['status'], 404, reason: 'there is no copy yet');
+
+      final copied = await share(id, 'copy', {'job': '1', 'isPlain': false});
+      expect(copied['error'], null);
+      final shared = (copied['state'] as Map)['album'] as String;
+      expect((copied['state'] as Map)['missing'], 0);
+      final folder = drime.named('Goa').single;
+      expect(drime.path(folder), 'Fotos/Shared/Goa');
+      expect(
+        inFolder(folder).map((file) => file.name),
+        unorderedEquals(['IMG_1.HEIC', 'b.jpg', 'IMG_1.MOV', 'drime-photos-album-7.json']),
+      );
+      expect(drime.files.values.where((file) => file.parent == phone.id), hasLength(3), reason: 'nothing moved');
+
+      expect((await share(shared, 'invite', {'email': 'no address'}))['status'], 400);
+      final invited = await share(shared, 'invite', {'email': 'Anna@example.org', 'canEdit': true});
+      expect(invited['isListed'], true);
+      expect((invited['people'] as List).single['canEdit'], true);
+
+      await syncNow();
+      final assets = await ctx.db.select(ctx.db.remoteAssetEntity).get();
+      final copies = assets.where((asset) => asset.checksum.startsWith('drime:')).toList();
+      expect(copies.map((copy) => copy.name), unorderedEquals(['IMG_1.HEIC', 'b.jpg']));
+      final motion = copies.firstWhere((copy) => copy.name == 'IMG_1.HEIC').livePhotoVideoId;
+      expect((await client.get(uri('/api/assets/$motion/video/playback'))).bodyBytes, [2]);
+      final me = DrimeServer.userId(7);
+      expect(copies.map((copy) => copy.ownerId), everyElement(isNot(me)));
+      expect(copies.map((copy) => copy.createdAt.toUtc()), everyElement(taken), reason: 'as the notes say');
+      expect(await appAlbum(shared), hasLength(2));
+      final users = await (ctx.db.select(
+        ctx.db.remoteAlbumUserEntity,
+      )..where((row) => row.albumId.equals(shared))).get();
+      expect(users.map((user) => user.userId), containsAll([me, DrimeServer.userId(20)]));
+
+      final picture = await client.get(uri('/api/assets/${copies.first.id}/original'));
+      expect(picture.statusCode, 200);
+
+      // copies are no backup: the same photo is sent again once it is gone from the library
+      other.trashed = true;
+      now = now.add(const Duration(hours: 1));
+      final sent = await backUp(phoneFile('b.jpg', [3]));
+      expect(sent.last['id'], isNot(DrimeServer.assetId(other.id)));
+      final entry = int.parse((sent.last['id'] as String).substring(24), radix: 16);
+      expect(drime.path(drime.files[entry]!), startsWith('Camera uploads/'));
+    });
+
+    test('a link shows only the pictures, and can be changed and turned off', () async {
+      final photo = drime.file('a.jpg', phone, [1], taken: taken);
+      final id = await album([photo]);
+      final shared = ((await share(id, 'copy', {'job': '1', 'isPlain': true}))['state'] as Map)['album'] as String;
+      expect(inFolder(drime.named('Goa').single).map((file) => file.name), ['a.jpg']);
+      final made = await share(shared, 'link', {'download': false, 'password': 'x', 'expires': null});
+      final link = made['link'] as Map;
+      expect(link['url'], startsWith('https://dri.me/link'));
+      expect([link['download'], link['isLocked']], [false, true]);
+      final changed = await share(shared, 'link', {'download': true, 'password': null});
+      expect((changed['link'] as Map)['url'], link['url']);
+      expect((changed['link'] as Map)['isLocked'], false);
+      expect(((await share(id, 'show'))['link'] as Map)['url'], link['url']);
+      expect((await share(shared, 'unlink'))['link'], null);
+    });
+
+    test('people can be changed and removed; deleting the album leaves the library alone', () async {
+      final photo = drime.file('a.jpg', phone, [1], taken: taken);
+      final id = await album([photo]);
+      final shared = ((await share(id, 'copy', {'job': '1'}))['state'] as Map)['album'] as String;
+      final folder = drime.named('Goa').single;
+      await share(shared, 'invite', {'email': 'a@example.org'});
+      await share(shared, 'invite', {'email': 'b@example.org'});
+      final permitted = await share(shared, 'permit', {'person': DrimeServer.userId(20), 'canEdit': true});
+      expect([for (final person in permitted['people'] as List) person['canEdit']], [true, false]);
+      expect((await share(shared, 'remove', {'person': DrimeServer.userId(20)}))['people'], hasLength(1));
+      await syncNow();
+
+      await api.albumsApi.deleteAlbum(shared);
+      expect(folder.trashed, true);
+      expect(drime.people[folder.id], isEmpty);
+      expect(photo.trashed, false);
+      await syncNow();
+      expect((await appAssets()).keys, ['a.jpg']);
+      final albums = await ctx.db.select(ctx.db.remoteAlbumEntity).get();
+      expect(albums.map((album) => album.id), [id]);
+    });
+
+    test('an album of somebody else: what they allow, and leaving it', () async {
+      final own = drime.file('mine.jpg', phone, [1], taken: taken);
+      final folder = drime.folder('Party');
+      drime.sharedWithMe.add(folder.id);
+      final theirs = drime.file('theirs.jpg', folder, [5], taken: taken);
+      await syncNow();
+      await server.shared.refresh(force: true);
+      await syncNow();
+      final id = '00000000-0000-4000-8005-${folder.id.toRadixString(16).padLeft(12, '0')}';
+      expect(await appAlbum(id), [DrimeServer.assetId(theirs.id)]);
+      expect(server.library.items, hasLength(1));
+
+      // Drime does not copy into somebody else's folder: the file itself is sent
+      drime.mayDuplicate = false;
+      final added = await api.albumsApi.addAssetsToAlbum(id, BulkIdsDto(ids: [DrimeServer.assetId(own.id)]));
+      expect(added!.single.success, true);
+      final copy = inFolder(folder).firstWhere((file) => file.name == 'mine.jpg');
+      expect(copy.data, own.data);
+
+      final removed = await api.albumsApi.removeAssetFromAlbum(
+        id,
+        BulkIdsDto(ids: [DrimeServer.assetId(theirs.id), DrimeServer.assetId(copy.id)]),
+      );
+      expect([for (final answer in removed!) answer.success], [false, true]);
+      expect([theirs.trashed, copy.trashed, own.trashed], [false, true, false]);
+
+      // the app treats it as an album of another person
+      final deleted = await client.delete(
+        uri('/api/assets'),
+        body: jsonEncode({
+          'ids': [DrimeServer.assetId(theirs.id)],
+          'force': true,
+        }),
+      );
+      expect(deleted.statusCode, 204);
+      expect(theirs.trashed, false);
+
+      await api.albumsApi.removeUserFromAlbum(id, DrimeServer.userId(7));
+      expect(drime.sharedWithMe, isEmpty);
+      expect(folder.trashed, false);
+      await syncNow();
+      expect((await appAssets()).keys, ['mine.jpg']);
+    });
+
+    test('nothing can be added where the owner does not allow it, or on a phone that only shows', () async {
+      final own = drime.file('mine.jpg', phone, [1], taken: taken);
+      final folder = drime.folder('Party');
+      drime.sharedWithMe.add(folder.id);
+      drime.readOnly.add(folder.id);
+      drime.file('theirs.jpg', folder, [5], taken: taken);
+      await syncNow();
+      await server.shared.refresh(force: true);
+      final id = '00000000-0000-4000-8005-${folder.id.toRadixString(16).padLeft(12, '0')}';
+      final path = uri('/api/albums/$id/assets');
+      final body = jsonEncode({
+        'ids': [DrimeServer.assetId(own.id)],
+      });
+      expect((await client.put(path, body: body)).statusCode, 403);
+      expect(inFolder(folder), hasLength(1));
+
+      await client.post(uri('/api/drime/mode'), body: '{"viewOnly":true}');
+      expect((await client.delete(uri('/api/albums/$id'))).statusCode, 403);
+      expect((await share(id, 'invite', {'email': 'a@b.de'}))['status'], 403);
+      expect(drime.sharedWithMe, isNotEmpty);
+    });
+
+    test('copies that Drime puts elsewhere are taken away again', () async {
+      final photo = drime.file('a.jpg', phone, [1], taken: taken);
+      final id = await album([photo]);
+      drime.strayCopies = true;
+      final copied = await share(id, 'copy', {'job': '1'});
+      expect(copied['error'], isNotNull);
+      final strays = drime.named('a.jpg').where((file) => file.id != photo.id);
+      expect(strays, isNotEmpty);
+      expect(strays.every((file) => file.trashed), true);
+      expect(photo.trashed, false);
     });
   });
 

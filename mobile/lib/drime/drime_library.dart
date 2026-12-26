@@ -197,6 +197,9 @@ class DrimeLibrary {
   /// This phone only looks: nothing the app keeps is written to Drime.
   bool isReadOnly = false;
 
+  /// Whether a file is a copy in a shared album. It is no backup and no photo of the library, also not in the trash.
+  bool Function(DrimeEntry entry)? isShared;
+
   final Map<int, (DrimeEntry, String?)> _files = {};
   final Map<int, (DrimeEntry, String?)> _trash = {};
 
@@ -510,7 +513,7 @@ class DrimeLibrary {
     };
     final trash = <int, (DrimeEntry, String?)>{
       for (final entry in trashed.values)
-        if (!entry.isFolder && DrimeMedia.isMedia(entry))
+        if (!entry.isFolder && DrimeMedia.isMedia(entry) && !(isShared?.call(entry) ?? false))
           entry.id: (
             entry.deletedAt == null
                 ? entry.copyWith({'deleted_at': (_trash[entry.id]?.$1.deletedAt ?? _now().toUtc()).toIso8601String()})
@@ -814,12 +817,22 @@ class DrimeLibrary {
 
   Future<bool> _isAppFile(DrimeEntry entry) async {
     var current = entry;
-    for (var depth = 0; depth < 20; depth++) {
-      final parent = current.parentId ?? (depth == 0 ? (await api.entry(current.id)).parentId : null);
-      if (parent == null) {
-        return depth > 0 && appFolders.contains(current.name);
+    try {
+      for (var depth = 0; depth < 20; depth++) {
+        if (isShared?.call(current) ?? false) {
+          return true;
+        }
+        final parent = current.parentId ?? (depth == 0 ? (await api.entry(current.id)).parentId : null);
+        if (parent == null) {
+          return depth > 0 && appFolders.contains(current.name);
+        }
+        current = await api.entry(parent);
       }
-      current = await api.entry(parent);
+    } on DrimeException catch (error) {
+      // a folder this account can't look into is somebody else's
+      if (error.status != 403 && error.status != 404) {
+        rethrow;
+      }
     }
     return true;
   }

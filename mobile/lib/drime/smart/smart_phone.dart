@@ -70,7 +70,8 @@ class AndroidSmartPhone implements SmartPhone {
       )
       .timeout(const Duration(minutes: 1), onTimeout: () => false);
 
-  Future<Uint8List?> videoPicture(Uri video) => jpeg((localId: null, isVideo: true, path: null, bytes: null, video: video), 512);
+  Future<Uint8List?> videoPicture(Uri video) =>
+      jpeg((localId: null, isVideo: true, path: null, bytes: null, video: video), 512);
 
   @override
   Future<({bool isCharging, bool isSaving, bool isHot})> state() async {

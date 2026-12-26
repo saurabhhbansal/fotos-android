@@ -142,54 +142,19 @@ void main() {
       });
     });
 
-    group('shareLink button', () {
-      test('should show when not in locked view and asset has remote', () {
-        final remoteAsset = createRemoteAsset();
-        final context = ActionButtonContext(
-          asset: remoteAsset,
-          isOwner: true,
-          isArchived: false,
-          isInLockedView: false,
-          currentAlbum: null,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
+    test('shareLink is not offered: Drime makes links to an album', () {
+      final context = ActionButtonContext(
+        asset: createRemoteAsset(),
+        isOwner: true,
+        isArchived: false,
+        isInLockedView: false,
+        currentAlbum: null,
+        advancedTroubleshooting: false,
+        isStacked: false,
+        source: ActionSource.timeline,
+      );
 
-        expect(ActionButtonType.shareLink.shouldShow(context), isTrue);
-      });
-
-      test('should not show when in locked view', () {
-        final remoteAsset = createRemoteAsset();
-        final context = ActionButtonContext(
-          asset: remoteAsset,
-          isOwner: true,
-          isArchived: false,
-          isInLockedView: true,
-          currentAlbum: null,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.shareLink.shouldShow(context), isFalse);
-      });
-
-      test('should not show when asset has no remote', () {
-        final localAsset = createLocalAsset();
-        final context = ActionButtonContext(
-          asset: localAsset,
-          isOwner: true,
-          isArchived: false,
-          isInLockedView: false,
-          currentAlbum: null,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.shareLink.shouldShow(context), isFalse);
-      });
+      expect(ActionButtonType.shareLink.shouldShow(context), isFalse);
     });
 
     group('archive button', () {

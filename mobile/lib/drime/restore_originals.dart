@@ -322,12 +322,7 @@ class RestoreOriginals {
       while (next < list.length && !_isStopping && waitsFor == null) {
         final item = list[next++];
         // one that is too large does not hold up the smaller ones behind it
-        if (!RestoreRules.fits(
-          item.size,
-          free: await _place.freeSpace(),
-          onTheWay: onTheWay,
-          keepGB: _state.keepGB,
-        )) {
+        if (!RestoreRules.fits(item.size, free: await _place.freeSpace(), onTheWay: onTheWay, keepGB: _state.keepGB)) {
           tooLarge++;
           continue;
         }

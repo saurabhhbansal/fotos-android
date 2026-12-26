@@ -1,0 +1,389 @@
+part of 'drime_server.dart';
+
+/// Shared albums as Immich's app wants them: albums of an owner with other people in them. Their photos belong to nobody
+/// who is known to the app, so that they are in no timeline, no count and no backup.
+extension _Shared on DrimeServer {
+  static const _album = 5;
+  static const _stranger = 6;
+  static final _nobody = DrimeServer._id(_stranger, 0);
+
+  static String sharedId(SharedAlbum album) => DrimeServer._id(_album, album.folder);
+
+  static int? _folderOf(String id) => RegExp('^00000000-0000-4000-800$_album-[0-9a-f]{12}\$').hasMatch(id)
+      ? int.parse(id.substring(24), radix: 16)
+      : null;
+
+  static String _personId(int? id, String email) {
+    if (id != null) {
+      return DrimeServer.userId(id);
+    }
+    final bytes = sha256.convert(utf8.encode(email.toLowerCase())).bytes;
+    return DrimeServer._id(_stranger, bytes.take(6).fold<int>(0, (number, byte) => number * 256 + byte));
+  }
+
+  static Map<String, Object?> _user(String id, String email, String? name) => {
+    'id': id,
+    'email': email,
+    'name': name ?? email,
+    'avatarColor': 'primary',
+    'deletedAt': null,
+    'profileChangedAt': DrimeServer._epoch,
+    'hasProfileImage': false,
+  };
+
+  Iterable<Map<String, Object?>> _strangers() sync* {
+    if (shared.albums.isNotEmpty) {
+      yield _user(_nobody, '', 'Fotos');
+    }
+    for (final album in shared.albums) {
+      if (!album.isMine) {
+        yield _user(_ownerOf(album), album.owner?.email ?? '', album.owner?.name ?? 'Drime');
+      }
+      for (final person in album.people) {
+        yield _user(_personId(person.id, person.email), person.email, person.name);
+      }
+    }
+  }
+
+  String _ownerOf(SharedAlbum album) => album.isMine
+      ? DrimeServer.userId(_account!.id)
+      : _personId(album.owner?.id, album.owner?.email ?? 'folder ${album.folder}');
+
+  Map<String, Object?> _sharedAlbum(SharedAlbum album) => {
+    'id': sharedId(album),
+    'name': album.name,
+    'description': '',
+    'createdAt': album.changed.toIso8601String(),
+    'updatedAt': album.changed.toIso8601String(),
+    'isActivityEnabled': false,
+    'isPinned': album.isPinned,
+    'order': album.order,
+    'thumbnailAssetId': album.photos.isEmpty ? null : DrimeServer.assetId(album.photos.last.entry.id),
+  };
+
+  /// The people in it with what they may do, this account included when the album is somebody else's
+  List<(String, String)> _roles(SharedAlbum album) => [
+    (_ownerOf(album), 'owner'),
+    if (!album.isMine) (DrimeServer.userId(_account!.id), album.canAdd == false ? 'viewer' : 'editor'),
+    for (final person in album.people)
+      if (_personId(person.id, person.email) case final id when id != _ownerOf(album))
+        (id, person.canEdit ?? false ? 'editor' : 'viewer'),
+  ];
+
+  Map<String, Object?> _sharedAsset(SharedPhoto photo) {
+    final entry = photo.entry;
+    final taken = photo.taken.toIso8601String();
+    return {
+      'id': DrimeServer.assetId(entry.id),
+      'ownerId': _nobody,
+      'checksum': 'drime:${entry.id}',
+      'originalFileName': SharedText.fileName(entry.name),
+      'type': DrimeMedia.isVideo(entry) ? 'VIDEO' : 'IMAGE',
+      'createdAt': taken,
+      'fileCreatedAt': taken,
+      'fileModifiedAt': taken,
+      'localDateTime': photo.clock.toIso8601String(),
+      'deletedAt': null,
+      'duration': photo.duration?.inMilliseconds,
+      'height': null,
+      'width': null,
+      'isEdited': false,
+      'isFavorite': false,
+      'libraryId': null,
+      'livePhotoVideoId': photo.motion == null ? null : DrimeServer.assetId(photo.motion!.id),
+      'stackId': null,
+      'thumbhash': null,
+      'visibility': _timeline,
+    };
+  }
+
+  Map<String, Object?> _sharedExif(SharedPhoto photo) => {
+    for (final key in _Photos._exifFields) key: null,
+    'assetId': DrimeServer.assetId(photo.entry.id),
+    'dateTimeOriginal': photo.taken.toIso8601String(),
+    'modifyDate': null,
+    'fileSizeInByte': photo.entry.size,
+  };
+
+  Map<String, Object?> _fullShared(SharedAlbum album) {
+    final synced = _sharedAlbum(album);
+    final people = {for (final person in _strangers()) person['id']: person};
+    return {
+      for (final key in ['id', 'description', 'createdAt', 'updatedAt', 'isActivityEnabled', 'isPinned', 'order'])
+        key: synced[key],
+      'albumName': synced['name'],
+      'albumThumbnailAssetId': synced['thumbnailAssetId'],
+      'albumUsers': [
+        for (final (id, role) in _roles(album))
+          {
+            'role': role,
+            'user':
+                id == DrimeServer.userId(_account!.id)
+                      ? _Photos._person(_account!)
+                      : {...?people[id], 'profileImagePath': ''}
+                  ..remove('deletedAt')
+                  ..remove('hasProfileImage'),
+          },
+      ],
+      'assetCount': album.photos.length,
+      'hasSharedLink': album.link != null,
+      'shared': true,
+    };
+  }
+
+  /// Immich's calls about albums, for one that is shared. false: it is about something else
+  Future<bool> _sharedCall(HttpRequest request, String method, List<String> path) async {
+    if (path.length < 2 || path.first != 'albums') {
+      return false;
+    }
+    final folder = _folderOf(path[1]);
+    if (folder == null) {
+      return false;
+    }
+    final album = shared.require(folder);
+    switch ((method, path.skip(2).toList())) {
+      case ('GET', []):
+        await DrimeServer._reply(request, _fullShared(album));
+      case ('PATCH' || 'PUT', []):
+        final body = await DrimeServer._body(request);
+        if (body['albumName'] case final String name when name.trim().isNotEmpty) {
+          await shared.rename(folder, name);
+        }
+        await shared.arrange(folder, isPinned: body['isPinned'] as bool?, order: body['order'] as String?);
+        await DrimeServer._reply(request, _fullShared(shared.require(folder)));
+      case ('DELETE', []):
+        await (album.isMine ? shared.delete(folder) : shared.leave(folder));
+        await DrimeServer._noContent(request);
+      case ('PUT', ['assets']):
+        final ids = ((await DrimeServer._body(request))['ids'] as List? ?? const []).cast<String>();
+        await DrimeServer._reply(request, await _addShared(folder, ids));
+      case ('DELETE', ['assets']):
+        final ids = ((await DrimeServer._body(request))['ids'] as List? ?? const []).cast<String>();
+        final gone = await shared.remove(folder, ids.map(DrimeServer._entryId).nonNulls);
+        await DrimeServer._reply(request, [
+          for (final id in ids)
+            if (gone.contains(DrimeServer._entryId(id)))
+              {'id': id, 'success': true}
+            else
+              {'id': id, 'success': false, 'error': 'no_permission'},
+        ]);
+      case ('DELETE', ['user', final id]):
+        if (id == DrimeServer.userId(_account!.id) || id == 'me') {
+          await shared.leave(folder);
+        } else {
+          await shared.removePerson(folder, _userOf(id));
+        }
+        await DrimeServer._noContent(request);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  static int _userOf(String id) => RegExp(r'^00000000-0000-4000-8001-[0-9a-f]{12}$').hasMatch(id)
+      ? int.parse(id.substring(24), radix: 16)
+      : throw const DrimeException(
+          409,
+          'Drime didn’t say who this person is, so access can’t be changed here. Change it on drime.cloud.',
+        );
+
+  Future<List<Map<String, Object?>>> _addShared(int folder, List<String> ids) async {
+    final items = {
+      for (final id in ids)
+        if (_items([id]).firstOrNull case final item? when _isOpen(item)) id: item,
+    };
+    final album = shared.require(folder);
+    final sources = <String, SharedSource>{};
+    for (final MapEntry(key: id, value: item) in items.entries) {
+      sources[id] = await _source(item);
+    }
+    final before = {for (final photo in album.photos) photo.entry.id};
+    final result = await shared.add(folder, sources.values.toList());
+    if (result.done == 0 && result.reason != null) {
+      throw DrimeException(409, result.reason!);
+    }
+    // which of them failed is not known one by one: only how many
+    final added = shared.require(folder).photos.where((photo) => !before.contains(photo.entry.id)).length;
+    var left = max(result.done, added);
+    return [
+      for (final id in ids)
+        if (sources.containsKey(id) && left-- > 0)
+          {'id': id, 'success': true}
+        else
+          {'id': id, 'success': false, 'error': 'not_found'},
+    ];
+  }
+
+  Future<SharedSource> _source(DrimeItem item) async {
+    final recipe = _recipe(item.entry);
+    final read = details.of(item.entry);
+    final size = switch (read) {
+      DrimeDetails(:final width?, :final height?) => recipe?.size(width, height) ?? (width: width, height: height),
+      _ => null,
+    };
+    final taken = _taken(item);
+    return (
+      main: item.entry,
+      motion: item.motionId == null || recipe != null ? null : library.entry(item.motionId!),
+      // an edited photo is shared as it looks now
+      edited: recipe == null ? null : await _makeEdited(item.entry, recipe),
+      taken: taken,
+      offset: _clock(item).difference(DateTime.fromMillisecondsSinceEpoch(taken.millisecondsSinceEpoch, isUtc: true)),
+      ratio: size == null || size.height == 0 ? null : size.width / size.height,
+      duration: read?.duration,
+    );
+  }
+
+  /// What the page "Share album" asks and does. `album`: one of the library or a shared one
+  Future<void> _share(HttpRequest request) async {
+    final body = await DrimeServer._body(request);
+    final id = '${body['album']}';
+    final action = body['action'] as String? ?? 'show';
+    if (_viewOnly && action != 'show' && action != 'stop') {
+      throw const DrimeException(403, 'This phone only shows your Drime photos. It changes nothing.');
+    }
+    if (action == 'stop') {
+      _cancelled.add('${body['job']}');
+      return DrimeServer._reply(request, const <String, Object?>{});
+    }
+    if (action == 'copy') {
+      return _copyAlbum(request, _albumWith(id), body);
+    }
+    final album = switch (_folderOf(id)) {
+      final folder? => shared.require(folder),
+      null => shared.copyOf(id),
+    };
+    Map<String, Object?> extra = const {};
+    if (action != 'show') {
+      final folder = (album ?? (throw const DrimeException(404, 'This shared album is no longer available.'))).folder;
+      switch (action) {
+        case 'invite':
+          extra = {'isListed': await shared.invite(folder, '${body['email']}', canEdit: body['canEdit'] == true)};
+        case 'permit':
+          await shared.setPermission(folder, _userOf('${body['person']}'), canEdit: body['canEdit'] == true);
+        case 'remove':
+          await shared.removePerson(folder, _userOf('${body['person']}'));
+        case 'end':
+          await shared.stopSharing(folder);
+        case 'link':
+          await shared.setLink(
+            folder,
+            password: body['password'] as String?,
+            expires: DateTime.tryParse('${body['expires'] ?? ''}'),
+            download: body['download'] != false,
+          );
+        case 'unlink':
+          await shared.removeLink(folder);
+        default:
+          throw const DrimeException(400, 'Unknown.');
+      }
+    } else if (album != null && album.isMine) {
+      try {
+        await shared.readLink(album.folder);
+      } on DrimeException {
+        // shows what is known
+      }
+    }
+    return DrimeServer._reply(request, {...extra, ..._shareState(id)});
+  }
+
+  Map<String, Object?> _shareState(String id) {
+    final folder = _folderOf(id);
+    final album = folder == null ? shared.copyOf(id) : shared.album(folder);
+    final missing = folder == null ? _missing(_albumWith(id), album) : const <DrimeItem>[];
+    return {
+      'album': album == null ? null : sharedId(album),
+      'name': album?.name,
+      'isMine': album?.isMine ?? true,
+      'arePeopleKnown': album?.arePeopleKnown ?? true,
+      'people': [
+        for (final person in album?.people ?? const <SharedPerson>[])
+          {
+            'id': _personId(person.id, person.email),
+            'email': person.email,
+            'name': person.name ?? person.email,
+            'canEdit': person.canEdit,
+          },
+      ],
+      'link': album?.link == null
+          ? null
+          : {
+              'url': album!.link!.url,
+              'download': album.link!.download,
+              'expires': album.link!.expires?.toIso8601String(),
+              'isLocked': album.link!.isLocked,
+            },
+      'missing': missing.length,
+      'bytes': missing.expand(_files).fold<int>(0, (sum, file) => sum + file.size),
+    };
+  }
+
+  List<DrimeItem> _missing(DrimeSet album, SharedAlbum? copy) => [
+    for (final item in _in(album))
+      if (!(copy?.copied.contains(item.entry.id) ?? false)) item,
+  ];
+
+  /// Copies what is missing of an album of the library. A line per step: `done` and `total`; at the end the state, or
+  /// `error`. What is copied stays copied: the next try adds only the rest.
+  Future<void> _copyAlbum(HttpRequest request, DrimeSet album, Map<String, dynamic> body) async {
+    final job = '${body['job']}';
+    final isPlain = body['isPlain'] == true;
+    final response = request.response
+      ..statusCode = HttpStatus.ok
+      ..bufferOutput = false
+      ..headers.set(HttpHeaders.contentTypeHeader, 'application/jsonlines+json; charset=utf-8');
+    void line(Map<String, Object?> data) => response.write('${jsonEncode(data)}\n');
+    void check() {
+      if (_cancelled.contains(job)) {
+        throw const DrimeException(499, 'Cancelled.');
+      }
+    }
+
+    line(const {});
+    final waiting = Timer.periodic(heartbeat, (_) => line(const {}));
+    try {
+      // before anything is made: does it fit?
+      final bytes = _missing(
+        album,
+        shared.copyOf(album.id),
+      ).expand(_files).fold<int>(0, (sum, file) => sum + file.size);
+      final usage = await api.usage();
+      if (usage != null && bytes > usage.total - usage.used) {
+        throw const DrimeException(507, 'Your Drime storage is full.');
+      }
+      final copy = await shared.folderFor(album.id, '${album['name'] ?? ''}', isPlain: isPlain);
+      final missing = _missing(album, copy);
+      final sources = <SharedSource>[];
+      for (final item in missing) {
+        check();
+        sources.add(await _source(item));
+      }
+      var error = '';
+      if (sources.isNotEmpty) {
+        final result = await shared.add(
+          copy.folder,
+          sources,
+          isPlain: isPlain,
+          progress: (done) {
+            check();
+            line({'done': done, 'total': sources.length});
+          },
+        );
+        if (result.failed > 0) {
+          error = '${result.done} of ${sources.length} added. ${result.reason ?? ''}'.trim();
+        }
+      }
+      line({'state': _shareState(album.id), if (error.isNotEmpty) 'error': error});
+    } on DrimeException catch (error) {
+      line({'error': SharedAlbums.explain(error), 'status': error.status});
+    } on IOException {
+      line(const {'error': 'The connection to Drime was lost.', 'status': 0});
+    } catch (error) {
+      line({'error': '${error.runtimeType}', 'status': 0});
+    } finally {
+      waiting.cancel();
+      _cancelled.remove(job);
+    }
+    await response.close();
+  }
+}

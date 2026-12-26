@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/album/pending_uploads_banner.widget.dart';
@@ -70,38 +71,6 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
     }
   }
 
-  Future<void> addUsers(BuildContext context) async {
-    final newUsers = await context.pushRoute<List<String>>(UserSelectionRoute(album: _album));
-
-    if (newUsers == null || newUsers.isEmpty) {
-      return;
-    }
-
-    try {
-      if (!context.mounted) {
-        return;
-      }
-
-      await ref.read(remoteAlbumProvider.notifier).addUsers(_album.id, newUsers);
-      ref.invalidate(remoteAlbumSharedUsersProvider(_album.id));
-      if (!context.mounted) {
-        return;
-      }
-
-      ImmichToast.show(
-        context: context,
-        msg: context.t.users_added_to_album_count(count: newUsers.length),
-        toastType: ToastType.success,
-      );
-    } catch (e) {
-      if (!context.mounted) {
-        return;
-      }
-
-      ImmichToast.show(context: context, msg: "Failed to add users to album: $e", toastType: ToastType.error);
-    }
-  }
-
   Future<void> toggleAlbumOrder() async {
     await ref.read(remoteAlbumProvider.notifier).toggleAlbumOrder(_album.id);
 
@@ -159,7 +128,11 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
             children: [
               Text(context.t.album_delete_confirmation(album: _album.name)),
               const SizedBox(height: 8),
-              Text(context.t.album_delete_confirmation_description),
+              Text(
+                SharedAlbums.isId(_album.id)
+                    ? context.t.share_album_delete_description
+                    : context.t.album_delete_confirmation_description,
+              ),
             ],
           ),
           actions: [
@@ -229,6 +202,7 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     final isOwner = user != null ? user.id == _album.ownerId : false;
+    final isShared = SharedAlbums.isId(_album.id);
     final canEdit = ref.watch(canEditAlbumProvider(_album.id)).valueOrNull ?? false;
 
     return ProviderScope(
@@ -246,16 +220,15 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
           kebabMenu: _AlbumKebabMenu(
             album: _album,
             onDeleteAlbum: () => deleteAlbum(context),
-            onAddUsers: () => addUsers(context),
             onAddPhotos: canEdit ? () => addAssets(context) : null,
             onToggleAlbumOrder: () => toggleAlbumOrder(),
-            onEditAlbum: canEdit ? () => showEditTitleAndDescription(context) : null,
-            onCreateSharedLink: () => unawaited(context.pushRoute(SharedLinkEditRoute(albumId: _album.id))),
+            onEditAlbum: isOwner ? () => showEditTitleAndDescription(context) : null,
             onTogglePinned: isOwner ? () => togglePinned() : null,
-            onToggleExcludedFromTimeline: () => toggleExcludedFromTimeline(),
+            // what is shared is never in All Photos
+            onToggleExcludedFromTimeline: isShared ? null : () => toggleExcludedFromTimeline(),
             onShowOptions: () => context.pushRoute(AlbumOptionsRoute(album: _album)),
           ),
-          onEditTitle: canEdit ? () => showEditTitleAndDescription(context) : null,
+          onEditTitle: isOwner ? () => showEditTitleAndDescription(context) : null,
           onActivity: () => showActivity(context),
         ),
         bottomSheet: RemoteAlbumBottomSheet(album: _album),
@@ -378,23 +351,25 @@ class _EditAlbumDialogState extends ConsumerState<_EditAlbumDialog> {
                 ),
                 const SizedBox(height: 18),
 
-                // Description
-                Text(
-                  context.t.description.toUpperCase(),
-                  style: context.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 4),
-                TextFormField(
-                  controller: descriptionController,
-                  maxLines: 4,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: InputDecoration(
-                    border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
-                    filled: true,
-                    fillColor: context.colorScheme.surface,
+                if (!SharedAlbums.isId(widget.album.id)) ...[
+                  // Description
+                  Text(
+                    context.t.description.toUpperCase(),
+                    style: context.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w600),
                   ),
-                ),
-                const SizedBox(height: 24),
+                  const SizedBox(height: 4),
+                  TextFormField(
+                    controller: descriptionController,
+                    maxLines: 4,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
+                      filled: true,
+                      fillColor: context.colorScheme.surface,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                ],
 
                 // Action Buttons
                 Row(
@@ -417,11 +392,9 @@ class _EditAlbumDialogState extends ConsumerState<_EditAlbumDialog> {
 class _AlbumKebabMenu extends ConsumerWidget {
   final RemoteAlbum album;
   final VoidCallback? onDeleteAlbum;
-  final VoidCallback? onAddUsers;
   final VoidCallback? onAddPhotos;
   final VoidCallback? onToggleAlbumOrder;
   final VoidCallback? onEditAlbum;
-  final VoidCallback? onCreateSharedLink;
   final VoidCallback? onTogglePinned;
   final VoidCallback? onToggleExcludedFromTimeline;
   final VoidCallback? onShowOptions;
@@ -429,11 +402,9 @@ class _AlbumKebabMenu extends ConsumerWidget {
   const _AlbumKebabMenu({
     required this.album,
     this.onDeleteAlbum,
-    this.onAddUsers,
     this.onAddPhotos,
     this.onToggleAlbumOrder,
     this.onEditAlbum,
-    this.onCreateSharedLink,
     this.onTogglePinned,
     this.onToggleExcludedFromTimeline,
     this.onShowOptions,
@@ -474,11 +445,9 @@ class _AlbumKebabMenu extends ConsumerWidget {
       iconColor: iconColor,
       iconShadows: iconShadows,
       onDeleteAlbum: isOwner ? onDeleteAlbum : null,
-      onAddUsers: isOwner ? onAddUsers : null,
       onAddPhotos: onAddPhotos,
       onToggleAlbumOrder: isOwner ? onToggleAlbumOrder : null,
       onEditAlbum: onEditAlbum,
-      onCreateSharedLink: isOwner ? onCreateSharedLink : null,
       onTogglePinned: isOwner && canPin ? onTogglePinned : null,
       isPinned: album.isPinned,
       onToggleExcludedFromTimeline: onToggleExcludedFromTimeline,

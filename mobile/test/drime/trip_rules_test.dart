@@ -62,11 +62,7 @@ void main() {
     expect(TripRules.homes([...home, ...delhi]), hasLength(2));
     expect(titles([...home, ...delhi]), isEmpty);
     expect(
-      titles([
-        ...home,
-        ...at(4, 28.65, 77.23, 'Delhi', count: 5),
-        ...at(368, 28.65, 77.23, 'Delhi', count: 5),
-      ]),
+      titles([...home, ...at(4, 28.65, 77.23, 'Delhi', count: 5), ...at(368, 28.65, 77.23, 'Delhi', count: 5)]),
       hasLength(2),
     );
   });
@@ -82,7 +78,8 @@ void main() {
   test('80 000 photos all over the world are no problem', () {
     final many = [
       ...home,
-      for (var i = 0; i < 80000; i++) ...at(i ~/ 40, 10 + (i * 7 % 5000) / 100, (i * 13 % 9000) / 100, 'Town ${i % 900}'),
+      for (var i = 0; i < 80000; i++)
+        ...at(i ~/ 40, 10 + (i * 7 % 5000) / 100, (i * 13 % 9000) / 100, 'Town ${i % 900}'),
     ];
     final watch = Stopwatch()..start();
     TripRules.trips(many);

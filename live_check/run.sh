@@ -4,7 +4,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/lib/drime/smart" "$work/bin"
-cp "$here"/../mobile/lib/drime/drime_{api,details,library,media_details,oauth,place_names,records,server,server_duplicates,server_edits,server_library,server_smart}.dart "$here"/../mobile/lib/drime/edit_recipe.dart "$work/lib/drime/"
+cp "$here"/../mobile/lib/drime/drime_{api,details,library,media_details,oauth,place_names,records,server,server_duplicates,server_edits,server_library,server_shared,server_smart,sharing}.dart "$here"/../mobile/lib/drime/{edit_recipe,shared_albums,shared_notes}.dart "$work/lib/drime/"
 cp "$here"/../mobile/lib/drime/smart/*.dart "$work/lib/drime/smart/"
 rm "$work/lib/drime/smart/smart_phone.dart" # needs a phone
 cp "$here/main.dart" "$work/bin/"

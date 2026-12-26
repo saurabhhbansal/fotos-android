@@ -96,8 +96,11 @@ void main() {
   late _Place place;
   late RestoreOriginals restore;
 
-  RestoreOriginals open() =>
-      RestoreOriginals(place, file: File('${directory.path}/restore.json'), parts: Directory('${directory.path}/parts'));
+  RestoreOriginals open() => RestoreOriginals(
+    place,
+    file: File('${directory.path}/restore.json'),
+    parts: Directory('${directory.path}/parts'),
+  );
 
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('restore');
@@ -124,7 +127,13 @@ void main() {
 
     await restore.start({'Galaxy S25'});
     expect(place.downloads, [recent, old]);
-    expect(place.phone.values, containsAll([[3], [2]]));
+    expect(
+      place.phone.values,
+      containsAll([
+        [3],
+        [2],
+      ]),
+    );
     expect(place.dropped, ['c.jpg', 'b.jpg']);
     expect((restore.state.isActive, restore.state.done, restore.failed), (false, 2, 0));
     expect(Directory('${directory.path}/parts').listSync(), isEmpty);

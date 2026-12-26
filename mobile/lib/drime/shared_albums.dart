@@ -1,0 +1,996 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
+import 'package:immich_mobile/drime/drime_library.dart';
+import 'package:immich_mobile/drime/drime_oauth.dart';
+import 'package:immich_mobile/drime/drime_sharing.dart';
+import 'package:immich_mobile/drime/shared_notes.dart';
+
+/// Somebody a shared album is shared with. `canEdit` null: Drime did not say
+typedef SharedPerson = ({int? id, String email, String? name, bool? canEdit});
+
+class SharedAlbum {
+  final int folder;
+  final String hash;
+  final bool isMine;
+  String name;
+
+  /// null: Drime did not say; it decides when adding is tried
+  bool? canAdd;
+  ({int? id, String email, String? name})? owner;
+  List<SharedPerson> people;
+
+  /// Drime has said who has access: no [people] means nobody then
+  bool arePeopleKnown;
+  List<SharedPhoto> photos;
+
+  /// The album of the library it was made from, and the files of that album that are in it
+  String? source;
+  Set<int> copied;
+  DrimeLink? link;
+
+  // Only on this phone
+  bool isPinned;
+  String order;
+  DateTime changed;
+
+  SharedAlbum({
+    required this.folder,
+    required this.hash,
+    required this.isMine,
+    required this.name,
+    required this.changed,
+    this.canAdd,
+    this.owner,
+    this.people = const [],
+    this.arePeopleKnown = false,
+    this.photos = const [],
+    this.source,
+    Set<int>? copied,
+    this.link,
+    this.isPinned = false,
+    this.order = 'desc',
+  }) : copied = copied ?? {};
+
+  DrimeEntry get entry => DrimeEntry(id: folder, name: name, type: 'folder', hash: hash);
+
+  Map<String, Object?> toJson() => {
+    'folder': folder,
+    'hash': hash,
+    'mine': isMine,
+    'name': name,
+    'canAdd': canAdd,
+    'owner': owner == null ? null : {'id': owner!.id, 'email': owner!.email, 'name': owner!.name},
+    'people': [
+      for (final person in people)
+        {'id': person.id, 'email': person.email, 'name': person.name, 'canEdit': person.canEdit},
+    ],
+    'peopleKnown': arePeopleKnown,
+    'photos': [for (final photo in photos) photo.toJson()],
+    'source': source,
+    'copied': copied.toList(),
+    'link': link?.toJson(),
+    'pinned': isPinned,
+    'order': order,
+    'changed': changed.millisecondsSinceEpoch,
+  };
+
+  factory SharedAlbum.fromJson(Map<String, dynamic> json) => SharedAlbum(
+    folder: json['folder'] as int,
+    hash: json['hash'] as String,
+    isMine: json['mine'] == true,
+    name: json['name'] as String,
+    canAdd: json['canAdd'] as bool?,
+    owner: switch (json['owner']) {
+      final Map owner => (id: owner['id'] as int?, email: owner['email'] as String, name: owner['name'] as String?),
+      _ => null,
+    },
+    people: [
+      for (final person in (json['people'] as List).cast<Map>())
+        (
+          id: person['id'] as int?,
+          email: person['email'] as String,
+          name: person['name'] as String?,
+          canEdit: person['canEdit'] as bool?,
+        ),
+    ],
+    arePeopleKnown: json['peopleKnown'] == true,
+    photos: [for (final photo in (json['photos'] as List).cast<Map<String, dynamic>>()) SharedPhoto.fromJson(photo)],
+    source: json['source'] as String?,
+    copied: (json['copied'] as List? ?? const []).cast<int>().toSet(),
+    link: DrimeLink.fromJson(json['link']),
+    isPinned: json['pinned'] == true,
+    order: json['order'] as String? ?? 'desc',
+    changed: DateTime.fromMillisecondsSinceEpoch(json['changed'] as int, isUtc: true),
+  );
+}
+
+/// A photo of the library to be copied: its file in Drime, or as the editor left it a file on this phone
+typedef SharedSource = ({
+  DrimeEntry main,
+  DrimeEntry? motion,
+  File? edited,
+  DateTime taken,
+  Duration? offset,
+  double? ratio,
+  Duration? duration,
+});
+
+typedef SharedResult = ({int done, int failed, String? reason});
+
+/// Albums shared between people who use this app or the one for the iPhone, on nothing but Drime's own accounts
+/// (`SharedAlbums.swift`): a folder "Shared/(name)" in the app's folder of the owner's Drime, shared with Drime's own
+/// permissions. What is in it are copies made by Drime. The library itself is never moved or shared, and such a copy is
+/// never taken for a backup, because it goes away with the album or when somebody removes it there.
+class SharedAlbums {
+  static const folderName = 'Shared';
+  static const _name = 'Fotos';
+  static const _before = 'HomeRoll Drime';
+  static const _spare = 'Fotos App';
+
+  /// Copied by Drime in one request
+  static const _batch = 20;
+
+  final DrimeApi api;
+  final DrimeLibrary library;
+  final File _file;
+  final DateTime Function() _now;
+
+  /// The folder that holds "Shared" instead of the app's own, for a check
+  final DrimeEntry? home;
+
+  /// Something is shown differently now.
+  void Function()? changed;
+
+  /// Whether this is the ID of a shared album in the app
+  static bool isId(String id) => id.startsWith('00000000-0000-4000-8005-');
+
+  List<SharedAlbum> _albums = [];
+  int? _account;
+  String? _accountName;
+
+  /// Every folder ever seen as a shared album
+  Set<int> _folders = {};
+  final Map<int, SharedNotes?> _notes = {};
+  final Set<int> _withNotes = {};
+  DateTime? _refreshed;
+  Future<void>? _running;
+  int _generation = 0;
+
+  /// Why the last refresh was incomplete
+  String? problem;
+
+  SharedAlbums(this.api, this.library, {required Directory directory, this.home, DateTime Function()? now})
+    : _file = File('${directory.path}/shared-albums.json'),
+      _now = now ?? DateTime.now;
+
+  List<SharedAlbum> get albums => _albums;
+  Map<int, SharedPhoto>? _byId;
+
+  Map<int, SharedPhoto> get _photos => _byId ??= {
+    for (final album in _albums)
+      for (final photo in album.photos) photo.entry.id: photo,
+  };
+
+  SharedAlbum? album(int folder) => _albums.where((album) => album.folder == folder).firstOrNull;
+  SharedAlbum require(int folder) =>
+      album(folder) ?? (throw const DrimeException(404, 'This shared album is no longer available.'));
+  SharedAlbum? copyOf(String source) => _albums.where((album) => album.isMine && album.source == source).firstOrNull;
+
+  /// A file of a shared album, the motion of a Live Photo included
+  DrimeEntry? entry(int id) =>
+      _photos[id]?.entry ?? _photos.values.map((photo) => photo.motion).nonNulls.where((m) => m.id == id).firstOrNull;
+
+  bool holds(DrimeEntry entry) => _folders.contains(entry.parentId);
+
+  // Kept on this phone, so that the albums show at once
+
+  Future<void> load(DrimeAccount? account) async {
+    _account = account?.id;
+    _accountName = account?.name;
+    try {
+      final json = jsonDecode(await _file.readAsString()) as Map<String, dynamic>;
+      if (json['account'] == account?.id) {
+        _albums = [for (final album in json['albums'] as List) SharedAlbum.fromJson(album as Map<String, dynamic>)];
+        _folders = (json['folders'] as List).cast<int>().toSet();
+      }
+    } catch (_) {
+      _albums = [];
+    }
+    _byId = null;
+  }
+
+  Future<void> _saving = Future.value();
+
+  Future<void> _save() {
+    final generation = _generation;
+    return _saving = _saving.then((_) async {
+      if (generation != _generation) {
+        return;
+      }
+      final partial = File('${_file.path}.new');
+      await partial.writeAsString(
+        jsonEncode({
+          'account': _account,
+          'albums': [for (final album in _albums) album.toJson()],
+          'folders': _folders.toList(),
+        }),
+        flush: true,
+      );
+      await partial.rename(_file.path);
+    });
+  }
+
+  Future<void> _publish() async {
+    _byId = null;
+    await _save();
+    changed?.call();
+  }
+
+  /// Another account, or none: nothing of the last one, or of the people in its albums, stays.
+  Future<void> clear(DrimeAccount? next) async {
+    _generation++;
+    await _saving.catchError((_) {});
+    _account = next?.id;
+    _accountName = next?.name;
+    _albums = [];
+    _folders = {};
+    _notes.clear();
+    _withNotes.clear();
+    _byId = null;
+    _refreshed = null;
+    _running = null;
+    problem = null;
+    if (_file.existsSync()) {
+      await _file.delete();
+    }
+  }
+
+  // Reading
+
+  /// At most every ten minutes, unless it is [force]d.
+  Future<void> refresh({bool force = false}) async {
+    if (_running case final running?) {
+      return running;
+    }
+    final last = _refreshed;
+    if (!force && last != null && _now().difference(last) < const Duration(minutes: 10)) {
+      return;
+    }
+    final running = _running = _load();
+    await running.whenComplete(() {
+      if (identical(_running, running)) {
+        _running = null;
+      }
+    });
+  }
+
+  Future<void> _load() async {
+    final me = _account;
+    final generation = _generation;
+    if (me == null) {
+      return;
+    }
+    // also after a failure not again at once
+    _refreshed = _now();
+    String? trouble;
+    try {
+      final known = {for (final album in _albums) album.folder};
+      final own = await _ownFolders();
+      final list = <SharedAlbum>[for (final folder in own) await _read(folder, isMine: true)];
+      try {
+        list.addAll(await _others({for (final folder in own) folder.id}));
+      } on DrimeException catch (error) {
+        trouble = explain(error);
+        list.addAll(_albums.where((album) => !album.isMine));
+      }
+      if (generation != _generation) {
+        return;
+      }
+      // made or left while this was loading
+      final now = {for (final album in _albums) album.folder};
+      final read = {for (final album in list) album.folder};
+      list
+        ..removeWhere((album) => known.contains(album.folder) && !now.contains(album.folder))
+        ..addAll(_albums.where((album) => !known.contains(album.folder) && !read.contains(album.folder)));
+      final before = jsonEncode(_albums);
+      _albums = list;
+      _folders.addAll(list.map((album) => album.folder));
+      if (jsonEncode(list) != before) {
+        await _publish();
+      }
+    } on DrimeException catch (error) {
+      trouble = explain(error);
+    }
+    problem = trouble;
+  }
+
+  Future<List<SharedAlbum>> _others(Set<int> own) async {
+    final found = await api.foldersSharedWithMe();
+    // an answer with own folders in it is not the list that was asked for: none of it counts
+    if (found.any((folder) => own.contains(folder.entry.id))) {
+      throw const DrimeException(0, 'Drime didn’t return the albums shared with you.');
+    }
+    final albums = <SharedAlbum>[];
+    for (final folder in found.take(100)) {
+      if (folder.people?.any((person) => person.isOwner == true && person.id == _account) ?? false) {
+        continue;
+      }
+      _folders.add(folder.entry.id);
+      try {
+        final album = await _read(folder.entry, isMine: false, known: folder.people)
+          ..canAdd = folder.canAdd;
+        // any folder can be shared; only those with photos, or made by this app, are albums
+        if (album.photos.isNotEmpty || _withNotes.contains(folder.entry.id)) {
+          albums.add(album);
+        }
+      } on DrimeException catch (error) {
+        if (error.status != 403 && error.status != 404) {
+          rethrow;
+        }
+      }
+    }
+    return albums;
+  }
+
+  /// The app's own folder at the top of the Drive (`AppFolder.swift`). One somebody made themselves with that name is left
+  /// alone. null: there is none, and it is not to be made
+  Future<DrimeEntry?> _home({required bool create}) async {
+    if (home case final home?) {
+      return home;
+    }
+    if (await api.findFolder(_before, null) case final old?) {
+      return old;
+    }
+    final named = (await api.children(
+      null,
+      type: 'folder',
+      query: _name,
+    )).where((entry) => entry.isFolder && (entry.name == _name || entry.name == _spare)).toList();
+    if (named.isNotEmpty) {
+      final foreign = {for (final folder in await api.foldersSharedWithMe()) folder.entry.id};
+      final own = [
+        for (final entry in named)
+          if (!foreign.contains(entry.id)) (entry: entry, content: await api.children(entry)),
+      ];
+      bool isOurs(DrimeEntry entry) =>
+          const {folderName, 'Synced Albums', 'AI Assistants'}.contains(entry.name) ||
+          entry.name.startsWith('analysis-v');
+      final ours =
+          own.where((folder) => folder.content.any(isOurs)).firstOrNull ??
+          own.where((folder) => folder.content.isEmpty).firstOrNull;
+      if (ours != null) {
+        return ours.entry;
+      }
+    }
+    return create ? api.folder(named.any((entry) => entry.name == _name) ? _spare : _name, null) : null;
+  }
+
+  Future<DrimeEntry?> _root({required bool create}) async {
+    final home = await _home(create: create);
+    if (home == null) {
+      return null;
+    }
+    return create ? api.folder(folderName, home) : api.findFolder(folderName, home);
+  }
+
+  Future<List<DrimeEntry>> _ownFolders() async {
+    final root = await _root(create: false);
+    if (root == null) {
+      return const [];
+    }
+    final folders = (await api.children(root, type: 'folder')).where((entry) => entry.isFolder).toList();
+    _folders.addAll(folders.map((folder) => folder.id));
+    return folders;
+  }
+
+  Future<SharedAlbum> _read(DrimeEntry folder, {required bool isMine, List<DrimePerson>? known}) async {
+    final files = await api.children(folder);
+    if (files.any((file) => SharedNotes.isFile(file.name))) {
+      _withNotes.add(folder.id);
+    }
+    final photos = SharedPhoto.build(files, SharedNotes.merge(await _readNotes(files)));
+    final before = album(folder.id);
+    List<DrimePerson>? people = known;
+    if (people == null) {
+      try {
+        people = (await api.sharedFolder(folder.id)).people;
+      } on DrimeException {
+        people = null;
+      }
+    }
+    final owner = people?.where((person) => person.isOwner == true).firstOrNull;
+    return SharedAlbum(
+      folder: folder.id,
+      hash: folder.hash,
+      isMine: isMine,
+      name: SharedText.title(folder.name, 'Shared Album'),
+      canAdd: isMine ? true : before?.canAdd,
+      owner: isMine
+          ? null
+          : owner == null
+          ? before?.owner
+          : (id: owner.id, email: owner.email, name: _label(owner)),
+      people: people == null ? before?.people ?? const [] : _withoutUs(people, before?.people ?? const []),
+      arePeopleKnown: people != null || (before?.arePeopleKnown ?? false),
+      photos: photos,
+      source: before?.source,
+      copied: before?.copied,
+      link: before?.link,
+      isPinned: before?.isPinned ?? false,
+      order: before?.order ?? 'desc',
+      changed: folder.createdAt ?? before?.changed ?? _now().toUtc(),
+    );
+  }
+
+  static String? _label(DrimePerson person) {
+    final name = SharedText.title(person.name ?? person.email, '');
+    return name.isEmpty ? null : name;
+  }
+
+  /// Everybody but the owner and this account. What Drime leaves out about a permission stays as last set here.
+  List<SharedPerson> _withoutUs(List<DrimePerson> people, List<SharedPerson> known) => [
+    for (final person in people.where((person) => person.isOwner != true && person.id != _account).take(200))
+      if (known
+              .where(
+                (old) => old.id != null && old.id == person.id || old.email.toLowerCase() == person.email.toLowerCase(),
+              )
+              .firstOrNull
+          case final old)
+        (
+          id: person.id ?? old?.id,
+          email: SharedText.title(person.email, ''),
+          name: _label(person),
+          canEdit: person.canEdit ?? old?.canEdit,
+        ),
+  ];
+
+  Future<SharedNotes?> _note(DrimeEntry file) async {
+    if (!_notes.containsKey(file.id)) {
+      final response = await api.download(file.hash);
+      final bytes = <int>[];
+      await for (final part in response) {
+        bytes.addAll(part);
+        if (bytes.length > SharedNotes.maxBytes) {
+          break;
+        }
+      }
+      _notes[file.id] = SharedNotes.read(bytes);
+    }
+    return _notes[file.id];
+  }
+
+  static Iterable<DrimeEntry> _noteFiles(List<DrimeEntry> files) => files.where(
+    (file) => !file.isFolder && SharedNotes.isFile(file.name) && file.size > 0 && file.size <= SharedNotes.maxBytes,
+  );
+
+  static List<T> _last<T>(List<T> list, int count) => list.length <= count ? list : list.sublist(list.length - count);
+
+  /// The newest of each writer. One that can't be read only costs what it says.
+  Future<List<SharedNotes>> _readNotes(List<DrimeEntry> files) async {
+    final newest = <String, DrimeEntry>{};
+    for (final file in _noteFiles(files)) {
+      final writer = SharedNotes.writerOf(file.name);
+      if ((newest[writer]?.id ?? 0) < file.id) {
+        newest[writer] = file;
+      }
+    }
+    final notes = <SharedNotes>[];
+    for (final file in _last(newest.values.toList()..sort((a, b) => a.id - b.id), SharedNotes.maxFiles)) {
+      try {
+        if (await _note(file) case final note?) {
+          notes.add(note);
+        }
+      } on DrimeException {
+        continue;
+      } on IOException {
+        continue;
+      }
+    }
+    return notes;
+  }
+
+  // The albums of this account
+
+  SharedAlbum _own(int folder) {
+    final album = require(folder);
+    if (!album.isMine) {
+      throw const DrimeException(403, 'Only the owner of this album can do this.');
+    }
+    return album;
+  }
+
+  int get _me => _account ?? (throw const DrimeException.notConnected());
+
+  /// [isPlain]: for a link. Its visitors see every file, so the app's notes stay out.
+  Future<SharedAlbum> create(String rawName, {bool isPlain = false}) async {
+    final me = _me;
+    final root = (await _root(create: true))!;
+    final taken = {for (final folder in await api.children(root, type: 'folder')) folder.name.toLowerCase()};
+    final base = SharedText.folderName(rawName, 'Shared Album');
+    var name = base;
+    for (var number = 2; taken.contains(name.toLowerCase()); number++) {
+      name = '$base $number';
+    }
+    final folder = await api.folder(name, root);
+    if (!folder.isFolder || folder.hash.isEmpty) {
+      throw const DrimeException.unexpected();
+    }
+    _folders.add(folder.id);
+    final album = SharedAlbum(
+      folder: folder.id,
+      hash: folder.hash,
+      isMine: true,
+      name: name,
+      canAdd: true,
+      arePeopleKnown: true,
+      changed: _now().toUtc(),
+    );
+    _albums = [..._albums, album];
+    if (!isPlain) {
+      // marks the folder as an album of this app for those it is shared with, even while it is empty
+      try {
+        await _write(SharedNotes(writer: me, writerName: _myName), album.entry, me, const []);
+      } on DrimeException {
+        // only a mark
+      }
+    }
+    await _publish();
+    return album;
+  }
+
+  /// The shared album with the copies of an album of the library, made once
+  Future<SharedAlbum> folderFor(String source, String name, {required bool isPlain}) async {
+    final there = {for (final folder in await _ownFolders()) folder.id};
+    if (copyOf(source) case final known? when there.contains(known.folder)) {
+      return known;
+    }
+    final album = await create(name, isPlain: isPlain)
+      ..source = source;
+    await _save();
+    return album;
+  }
+
+  String? get _myName => switch (SharedText.title(_accountName ?? '', '')) {
+    '' => null,
+    final name => name,
+  };
+
+  /// Asks Drime, which may have been told something else in the meantime.
+  Future<DrimeLink?> readLink(int folder) async {
+    final album = _own(folder);
+    final before = album.link;
+    var link = await api.link(folder);
+    if (link != null && link.isLocked == null && link.hash == before?.hash) {
+      link = DrimeLink(hash: link.hash, download: link.download, expires: link.expires, isLocked: before?.isLocked);
+    }
+    require(folder).link = link;
+    await _save();
+    return link;
+  }
+
+  Future<DrimeLink> setLink(int folder, {String? password, DateTime? expires, required bool download}) async {
+    _own(folder);
+    final exists = await api.link(folder) != null;
+    final link = await api.setLink(folder, exists: exists, password: password, expires: expires, download: download);
+    require(folder).link = link;
+    await _save();
+    return link;
+  }
+
+  Future<void> removeLink(int folder) async {
+    _own(folder);
+    await api.removeLink(folder);
+    album(folder)?.link = null;
+    await _save();
+  }
+
+  Future<void> rename(int folder, String rawName) async {
+    final album = _own(folder);
+    final name = SharedText.folderName(rawName, album.name);
+    if (name != album.name) {
+      await api.rename(folder, name);
+      require(folder).name = name;
+      await _publish();
+    }
+  }
+
+  /// Order and pin are only for this phone.
+  Future<void> arrange(int folder, {bool? isPinned, String? order}) async {
+    final album = require(folder);
+    album
+      ..isPinned = isPinned ?? album.isPinned
+      ..order = order ?? album.order;
+    await _publish();
+  }
+
+  // People
+
+  Future<void> _setPeople(int folder, List<DrimePerson> people, {SharedPerson? Function(SharedPerson person)? fix}) {
+    final album = require(folder);
+    album
+      ..people = [for (final person in _withoutUs(people, album.people)) fix?.call(person) ?? person]
+      ..arePeopleKnown = true;
+    return _publish();
+  }
+
+  static SharedPerson _may(SharedPerson person, bool canEdit) =>
+      (id: person.id, email: person.email, name: person.name, canEdit: canEdit);
+
+  /// Only after the person confirmed the address and what the other may do. false: Drime took the invitation, but does
+  /// not list the person (yet)
+  Future<bool> invite(int folder, String rawEmail, {required bool canEdit}) async {
+    _own(folder);
+    final email = SharedText.email(rawEmail) ?? (throw const DrimeException(400, 'Enter one complete e-mail address.'));
+    final people = await api.share(folder, email, canEdit: canEdit);
+    bool isIt(String other) => other.toLowerCase() == email.toLowerCase();
+    await _setPeople(folder, people, fix: (person) => isIt(person.email) ? _may(person, canEdit) : null);
+    return people.any((person) => isIt(person.email));
+  }
+
+  Future<void> setPermission(int folder, int user, {required bool canEdit}) async {
+    _own(folder);
+    final people = await api.changePermission(folder, user, canEdit: canEdit);
+    await _setPeople(folder, people, fix: (person) => person.id == user ? _may(person, canEdit) : null);
+  }
+
+  Future<void> removePerson(int folder, int user) async {
+    _own(folder);
+    final people = await api.unshare(folder, user);
+    await _setPeople(folder, people);
+    if (people.any((person) => person.id == user)) {
+      throw const DrimeException(0, 'This person still has access. Please try again.');
+    }
+  }
+
+  /// Takes everybody's access away; the album stays.
+  Future<void> stopSharing(int folder) async {
+    if (!_own(folder).arePeopleKnown) {
+      throw const DrimeException(
+        409,
+        'Drime didn’t say who has access, so sharing can’t be stopped here. Stop it on drime.cloud, or delete the album.',
+      );
+    }
+    for (var steps = 0; _own(folder).people.isNotEmpty && steps < 300; steps++) {
+      final id =
+          _own(folder).people.first.id ??
+          (throw const DrimeException(
+            409,
+            'Drime didn’t say who this person is, so access can’t be changed here. Change it on drime.cloud.',
+          ));
+      await removePerson(folder, id);
+    }
+  }
+
+  /// The folder with the copies goes to Drime's trash. The library is not touched.
+  Future<void> delete(int folder) async {
+    final album = _own(folder);
+    if ((await _ownFolders()).every((entry) => entry.id != folder)) {
+      throw const DrimeException(404, 'This shared album is no longer available.');
+    }
+    if ((await api.children(album.entry)).any((entry) => library.entry(entry.id) != null)) {
+      throw const DrimeException(
+        409,
+        'Your backup relies on a file in this album, so the album was not deleted. You can stop sharing it.',
+      );
+    }
+    // in the trash nobody else reaches it; the access goes first where Drime said who has it
+    if (album.arePeopleKnown) {
+      try {
+        await stopSharing(folder);
+      } on DrimeException {
+        // the trash ends it
+      }
+    }
+    if (album.link != null) {
+      try {
+        await api.removeLink(folder);
+      } on DrimeException {
+        // as above
+      }
+    }
+    await api.trash([folder]);
+    _albums = _albums.where((album) => album.folder != folder).toList();
+    await _publish();
+  }
+
+  /// Gives up access to somebody else's album.
+  Future<void> leave(int folder) async {
+    if (require(folder).isMine) {
+      throw const DrimeException(409, 'This is your own album.');
+    }
+    await api.leaveShare(folder);
+    _albums = _albums.where((album) => album.folder != folder).toList();
+    await _publish();
+  }
+
+  // Photos
+
+  static bool _stops(DrimeException error) => const {0, 401, 429, 499, 504, 507}.contains(error.status);
+  static bool _isRefused(DrimeException error) => const {403, 404, 409, 422}.contains(error.status);
+  static const _elsewhere = DrimeException(409, 'Drime didn’t copy this item into the shared album.');
+
+  static String explain(DrimeException error) => switch (error.status) {
+    403 => 'Drime didn’t allow this.',
+    404 => 'Drime can’t find this album, or it is no longer shared with you.',
+    _ => error.message,
+  };
+
+  /// Adds photos of the library as copies made by Drime. [isPlain]: only the pictures and videos, for the visitors of a
+  /// link. `progress`: how many are done; it may throw to stop.
+  Future<SharedResult> add(
+    int folder,
+    List<SharedSource> sources, {
+    bool isPlain = false,
+    void Function(int done)? progress,
+  }) async {
+    final me = _me;
+    final album = require(folder);
+    if (!album.isMine && album.canAdd == false) {
+      throw const DrimeException(403, 'You may only look at this album.');
+    }
+    final before = await api.children(album.entry);
+    final own = isPlain ? null : await _ownNotes(before, me);
+    final notes = <SharedNote>[];
+    final done = <int>{};
+    var count = 0;
+    String? reason;
+    for (var at = 0; at < sources.length; at += _batch) {
+      final part = sources.skip(at).take(_batch).toList();
+      try {
+        progress?.call(at);
+        final placed = await _placeAll(part, album, isPlain: isPlain, notes: notes, done: done);
+        count = placed.count + count;
+        if (placed.error case final error?) {
+          reason = explain(error);
+          if (_stops(error)) {
+            break;
+          }
+        }
+      } on DrimeException catch (error) {
+        reason = explain(error);
+        if (_stops(error)) {
+          break;
+        }
+      } finally {
+        if (album.source != null && done.isNotEmpty) {
+          require(folder).copied.addAll(done);
+          await _save();
+        }
+      }
+    }
+    if (count > 0) {
+      if (own != null && notes.isNotEmpty) {
+        try {
+          final present = {for (final file in before) file.id};
+          await _write(own.notes.updated(notes, present), album.entry, me, own.files);
+        } on DrimeException {
+          // without the capture times the photos are still in the album
+        }
+      }
+      await _reload(folder);
+    }
+    return (done: count, failed: sources.length - count, reason: reason);
+  }
+
+  /// Several with as few requests as possible; one by one where Drime does not take them together.
+  Future<({int count, DrimeException? error})> _placeAll(
+    List<SharedSource> sources,
+    SharedAlbum album, {
+    required bool isPlain,
+    required List<SharedNote> notes,
+    required Set<int> done,
+  }) async {
+    var count = 0;
+    var rest = sources;
+    final together = sources.where((source) => source.edited == null).toList();
+    if (album.isMine && together.length > 1) {
+      try {
+        final copies = await _copies([for (final source in together) source.main], album);
+        final motions = isPlain ? const <DrimeEntry>[] : together.map((source) => source.motion).nonNulls.toList();
+        var moving = const <int, int>{};
+        if (motions.isNotEmpty) {
+          try {
+            moving = await _copies(motions, album);
+          } on DrimeException {
+            moving = const {};
+          }
+        }
+        for (final source in together) {
+          done.add(source.main.id);
+          if (copies[source.main.id] case final copy?) {
+            notes.add(_noteOf(source, copy, moving[source.motion?.id]));
+          }
+        }
+        count = together.length;
+        rest = sources.where((source) => source.edited != null).toList();
+      } on DrimeException catch (error) {
+        if (!_isRefused(error)) {
+          rethrow;
+        }
+        // nothing was copied
+      }
+    }
+    DrimeException? problem;
+    for (final source in rest) {
+      try {
+        notes.add(await _place(source, album, isPlain: isPlain));
+        done.add(source.main.id);
+        count++;
+      } on DrimeException catch (error) {
+        problem = error;
+        if (_stops(error)) {
+          break;
+        }
+      }
+    }
+    return (count: count, error: problem);
+  }
+
+  SharedNote _noteOf(SharedSource source, int copy, int? motion) => (
+    entry: copy,
+    added: sharedSeconds(_now()),
+    taken: sharedSeconds(source.taken),
+    offset: source.offset?.inSeconds,
+    ratio: source.ratio,
+    durationMs: source.duration?.inMilliseconds,
+    live: motion,
+    writer: _account,
+  );
+
+  /// Copies several files at once: original → copy, as far as that is certain. Drime answers in the order it was asked. A
+  /// size that does not fit shows that it did not; then the copies are there without a note.
+  Future<Map<int, int>> _copies(List<DrimeEntry> originals, SharedAlbum album) async {
+    final ids = [for (final original in originals) original.id];
+    final made = <DrimeEntry>[
+      for (final copy in await api.duplicate(ids, album.folder))
+        copy.parentId == null ? await api.entry(copy.id) : copy,
+    ];
+    final checked = SharedSafety.check(ids.toSet(), made, album.folder);
+    if (!checked.isRight) {
+      // a copy that landed somewhere else, maybe next to the original, goes away again
+      await api.trash(checked.stray.where((id) => library.entry(id) == null));
+      throw _elsewhere;
+    }
+    final fits =
+        ids.length == 1 ||
+        [
+          for (final (index, original) in originals.indexed)
+            original.size == 0 || made[index].size == 0 || original.size == made[index].size,
+        ].every((fits) => fits);
+    return fits ? {for (final (index, id) in ids.indexed) id: made[index].id} : const {};
+  }
+
+  Future<SharedNote> _place(SharedSource source, SharedAlbum album, {required bool isPlain}) async {
+    if (source.edited case final edited?) {
+      final dot = source.main.name.lastIndexOf('.');
+      final stem = dot <= 0 ? source.main.name : source.main.name.substring(0, dot);
+      final sent = await _send(edited, '$stem.jpg', source.taken, album.entry);
+      return _noteOf(source, sent.id, null);
+    }
+    try {
+      final copy = (await _copies([source.main], album)).values.firstOrNull ?? (throw _elsewhere);
+      int? motion;
+      if (source.motion != null && !isPlain) {
+        try {
+          motion = (await _copies([source.motion!], album)).values.firstOrNull;
+        } on DrimeException {
+          motion = null;
+        }
+      }
+      return _noteOf(source, copy, motion);
+    } on DrimeException catch (error) {
+      if (album.isMine || !_isRefused(error)) {
+        rethrow;
+      }
+    }
+    // somebody else's folder: Drime may not copy across accounts, so the file itself is sent
+    final file = File('${Directory.systemTemp.path}/fotos-shared-${DrimeOAuth.random(9)}');
+    try {
+      await (await api.download(source.main.hash)).pipe(file.openWrite());
+      if (await file.length() != source.main.size) {
+        throw const DrimeException(0, 'The connection to Drime was lost.');
+      }
+      final sent = await _send(file, source.main.name, source.taken, album.entry);
+      return _noteOf(source, sent.id, null);
+    } finally {
+      if (file.existsSync()) {
+        await file.delete();
+      }
+    }
+  }
+
+  Future<DrimeEntry> _send(File file, String name, DateTime modified, DrimeEntry folder) async => api.upload((
+    file: file,
+    name: name,
+    size: await file.length(),
+    mime: name.endsWith('.json') ? 'application/json' : DrimeMedia.mime(name),
+    parentId: folder.id,
+    sha256: (await sha256.bind(file.openRead()).first).toString(),
+    lastModified: modified,
+  ));
+
+  /// What may be taken out: everything in an own album, in others what this account added
+  bool mayRemove(SharedAlbum album, int id) => album.photos.any(
+    (photo) => photo.entry.id == id && (album.isMine || photo.writer != null && photo.writer == _account),
+  );
+
+  /// Copies in the album go to Drime's trash, never a file of the library, never one outside the folder.
+  Future<Set<int>> remove(int folder, Iterable<int> ids) async {
+    final me = _me;
+    final album = require(folder);
+    final chosen = ids.where((id) => mayRemove(album, id)).toSet();
+    final wanted = {
+      for (final photo in album.photos)
+        if (chosen.contains(photo.entry.id)) ...[photo.entry.id, ?photo.motion?.id],
+    };
+    final now = await api.children(album.entry);
+    final present = {for (final file in now) file.id};
+    final gone = SharedSafety.removable(wanted, present, (id) => library.entry(id) != null);
+    await api.trash(gone);
+    try {
+      final own = await _ownNotes(now, me);
+      if (own.files.isNotEmpty) {
+        await _write(own.notes.updated(const [], present.difference(gone.toSet())), album.entry, me, own.files);
+      }
+    } on DrimeException {
+      // notes about files that are gone are ignored
+    }
+    await _reload(folder);
+    return chosen.where((id) => gone.contains(id) || !present.contains(id)).toSet();
+  }
+
+  // Notes
+
+  /// This account's notes in the folder, all versions as one: two phones may have written at once.
+  Future<({SharedNotes notes, List<int> files})> _ownNotes(List<DrimeEntry> files, int me) async {
+    final own = _noteFiles(files).where((file) => SharedNotes.writerOf(file.name) == '$me').toList()
+      ..sort((a, b) => a.id - b.id);
+    final read = [for (final file in _last(own, SharedNotes.maxFiles)) ?await _note(file)];
+    if (read.any((notes) => notes.fileVersion > SharedNotes.version)) {
+      throw const DrimeException(
+        409,
+        'This album was changed by a newer version of the app. Update the app to add photos.',
+      );
+    }
+    final items = SharedNotes.merge(read).values.toList()..sort((a, b) => a.entry - b.entry);
+    return (
+      notes: SharedNotes(writer: me, writerName: _myName, items: items),
+      files: [for (final file in own) file.id],
+    );
+  }
+
+  /// Sends the new notes; then those they replace go to the trash, exactly the ones that were read.
+  Future<void> _write(SharedNotes notes, DrimeEntry folder, int me, List<int> replaced) async {
+    final file = File('${Directory.systemTemp.path}/fotos-${DrimeOAuth.random(9)}.json');
+    try {
+      await file.writeAsString(jsonEncode(notes.toJson()), flush: true);
+      final entry = await _send(file, SharedNotes.fileName(me), _now(), folder);
+      _notes[entry.id] = notes;
+      _withNotes.add(folder.id);
+      await api.trash(replaced.where((id) => id != entry.id));
+    } finally {
+      if (file.existsSync()) {
+        await file.delete();
+      }
+    }
+  }
+
+  Future<void> _reload(int folder) async {
+    final album = this.album(folder);
+    if (album == null) {
+      return;
+    }
+    try {
+      final fresh = await _read(album.entry, isMine: album.isMine);
+      fresh.changed = _now().toUtc();
+      _albums = [for (final other in _albums) other.folder == folder ? fresh : other];
+    } on DrimeException {
+      _refreshed = null;
+    }
+    await _publish();
+  }
+}

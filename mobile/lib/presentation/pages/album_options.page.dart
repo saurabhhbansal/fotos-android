@@ -1,253 +1,544 @@
 import 'dart:async';
 
 import 'package:auto_route/auto_route.dart';
-import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
-import 'package:fluttertoast/fluttertoast.dart';
+import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
-import 'package:immich_mobile/domain/models/user.model.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
+import 'package:immich_mobile/drime/drime_oauth.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/shared_notes.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
-import 'package:immich_mobile/presentation/pages/user_selection.page.dart';
-import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/current_album.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/remote_album.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
-import 'package:immich_mobile/widgets/common/immich_toast.dart';
-import 'package:immich_mobile/widgets/common/user_circle_avatar.dart';
+import 'package:immich_mobile/utils/bytes_units.dart';
+import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
+import 'package:intl/intl.dart';
+import 'package:logging/logging.dart';
+import 'package:share_plus/share_plus.dart';
 
+/// Shares an album through Drime: with a link anybody can open in a browser, or with people who have a Drime account. An
+/// album of the library is copied for that by Drime; the library itself is never shared.
 @RoutePage()
-class AlbumOptionsPage extends HookConsumerWidget {
+class AlbumOptionsPage extends ConsumerStatefulWidget {
   final RemoteAlbum album;
   const AlbumOptionsPage({super.key, required this.album});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final sharedUsersAsync = ref.watch(remoteAlbumSharedUsersProvider(album.id));
-    final userId = ref.watch(authProvider).userId;
-    final activityEnabled = useState(album.isActivityEnabled);
-    final isOwner = album.ownerId == userId;
-    final owner = isOwner ? ref.watch(currentUserProvider) : null;
-    final allUsers = isOwner ? null : ref.watch(usersProvider);
+  ConsumerState<AlbumOptionsPage> createState() => _AlbumOptionsPageState();
+}
 
-    void showErrorMessage() {
-      ContextHelper(context).pop();
-      ImmichToast.show(
+class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
+  static final _log = Logger('AlbumOptionsPage');
+
+  AlbumSharing? _sharing;
+  String? _problem;
+  bool _isBusy = false;
+
+  /// The copying that is going on
+  String? _job;
+  (int, int)? _progress;
+
+  DrimeService get _drime => DrimeService.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_do(() => _drime.share(widget.album.id)));
+  }
+
+  /// Does one step after the other and shows what came of it.
+  Future<bool> _do(Future<AlbumSharing> Function() work) async {
+    if (_isBusy) {
+      return false;
+    }
+    setState(() {
+      _isBusy = true;
+      _problem = null;
+    });
+    String? problem;
+    AlbumSharing? sharing;
+    try {
+      sharing = await work();
+    } on DrimeException catch (error) {
+      problem = error.status == DrimeService.cancelled ? null : error.message;
+    } catch (error, stack) {
+      _log.warning('Sharing did not work', error, stack);
+      problem = mounted ? context.t.share_album_error : null;
+    }
+    if (!mounted) {
+      return false;
+    }
+    setState(() {
+      _isBusy = false;
+      _job = null;
+      _progress = null;
+      _sharing = sharing ?? _sharing;
+      _problem = problem ?? _problem;
+    });
+    return sharing != null;
+  }
+
+  Future<AlbumSharing> _act(String action, [Map<String, Object?> how = const {}]) =>
+      _drime.share(_sharing?.album ?? widget.album.id, action, how);
+
+  /// An album of the library needs its copies in Drime first.
+  Future<void> _copy({required bool isPlain}) async {
+    final sharing = _sharing!;
+    if (sharing.missing == 0 && sharing.album != null) {
+      return;
+    }
+    final job = DrimeOAuth.random();
+    setState(() => _job = job);
+    final copied = await _drime.copyAlbum(
+      widget.album.id,
+      isPlain: isPlain,
+      job: job,
+      progress: (done, total) {
+        if (mounted) {
+          setState(() => _progress = (done, total));
+        }
+      },
+    );
+    if (mounted) {
+      setState(() {
+        _job = null;
+        _sharing = copied.sharing;
+        _problem = copied.problem;
+      });
+    }
+  }
+
+  /// What was done to the shared album, with what the page is about
+  AlbumSharing _with(AlbumSharing done) => AlbumSharing(
+    album: done.album,
+    isMine: done.isMine,
+    arePeopleKnown: done.arePeopleKnown,
+    people: done.people,
+    link: done.link,
+    missing: _sharing?.missing ?? 0,
+    bytes: _sharing?.bytes ?? 0,
+    isListed: done.isListed,
+  );
+
+  Future<bool> _confirm(String title, String content) async =>
+      await showDialog<bool>(
         context: context,
-        msg: context.t.shared_album_section_people_action_error,
-        toastType: ToastType.error,
-        gravity: ToastGravity.BOTTOM,
-      );
+        builder: (_) => ConfirmDialog(title: title, content: content, ok: context.t.confirm),
+      ) ??
+      false;
+
+  Future<void> _invite() async {
+    final invitation = await showDialog<({String email, bool canEdit})>(
+      context: context,
+      builder: (_) => const _InviteDialog(),
+    );
+    if (invitation == null || !mounted) {
+      return;
     }
+    final isDone = await _do(() async {
+      await _copy(isPlain: false);
+      return _with(await _act('invite', {'email': invitation.email, 'canEdit': invitation.canEdit}));
+    });
+    if (isDone && mounted && !_sharing!.isListed) {
+      setState(() => _problem = context.t.share_album_not_listed);
+    }
+  }
 
-    Future<void> leaveAlbum() async {
-      try {
-        await ref.read(remoteAlbumProvider.notifier).leaveAlbum(album.id, userId: userId);
-        if (!context.mounted) {
-          return;
-        }
-
-        unawaited(context.navigateTo(const AlbumsRoute()));
-      } catch (_) {
-        showErrorMessage();
+  Future<void> _link() async {
+    final link = await showDialog<Map<String, Object?>>(
+      context: context,
+      builder: (_) => _LinkDialog(link: _sharing?.link),
+    );
+    if (link == null || !mounted) {
+      return;
+    }
+    final isNew = _sharing?.link == null;
+    await _do(() async {
+      if (isNew) {
+        await _copy(isPlain: true);
       }
+      return _with(await _act('link', link));
+    });
+  }
+
+  Future<void> _unlink() async {
+    if (await _confirm(context.t.share_album_link_off, context.t.share_album_link_off_confirm)) {
+      await _do(() async => _with(await _act('unlink')));
     }
+  }
 
-    Future<void> removeUserFromAlbum(UserDto user) async {
-      try {
-        await ref.read(remoteAlbumProvider.notifier).removeUser(album.id, user.id);
-        ref.invalidate(remoteAlbumSharedUsersProvider(album.id));
-      } catch (_) {
-        showErrorMessage();
-      }
-
-      ContextHelper(context).pop();
+  Future<void> _stop() async {
+    if (await _confirm(context.t.share_album_stop, context.t.share_album_stop_confirm)) {
+      await _do(() async => _with(await _act('end')));
     }
+  }
 
-    Future<void> addUsers() async {
-      final newUsers = await context.pushRoute<List<String>>(UserSelectionRoute(album: album));
-
-      if (newUsers == null || newUsers.isEmpty) {
-        return;
-      }
-
-      try {
-        if (!context.mounted) {
-          return;
-        }
-
-        await ref.read(remoteAlbumProvider.notifier).addUsers(album.id, newUsers);
-        ref.invalidate(remoteAlbumSharedUsersProvider(album.id));
-        if (!context.mounted) {
-          return;
-        }
-
-        ImmichToast.show(
-          context: context,
-          msg: context.t.users_added_to_album_count(count: newUsers.length),
-          toastType: ToastType.success,
-        );
-      } catch (e) {
-        if (!context.mounted) {
-          return;
-        }
-
-        ImmichToast.show(context: context, msg: "Failed to add users to album: $e", toastType: ToastType.error);
-      }
+  Future<void> _leave() async {
+    if (!await _confirm(context.t.leave_album, context.t.share_album_leave_confirm) || !mounted) {
+      return;
     }
-
-    void handleUserClick(UserDto user) {
-      var actions = [];
-
-      if (user.id == userId) {
-        actions = [
-          ListTile(
-            leading: const Icon(Icons.exit_to_app_rounded),
-            title: Text(context.t.leave_album),
-            onTap: leaveAlbum,
-          ),
-        ];
-      }
-
-      if (isOwner) {
-        actions = [
-          ListTile(
-            leading: const Icon(Icons.person_remove_rounded),
-            title: Text(context.t.remove_user),
-            onTap: () => removeUserFromAlbum(user),
-          ),
-        ];
-      }
-
-      unawaited(
-        showModalBottomSheet(
-          backgroundColor: context.colorScheme.surfaceContainer,
-          isScrollControlled: false,
-          context: context,
-          builder: (context) {
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 24.0),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [...actions]),
-              ),
-            );
-          },
-        ),
-      );
+    final user = ref.read(currentUserProvider);
+    final isDone = await _do(() async {
+      await ref.read(remoteAlbumProvider.notifier).leaveAlbum(widget.album.id, userId: user!.id);
+      return _sharing!;
+    });
+    if (isDone && mounted) {
+      unawaited(context.navigateTo(const AlbumsRoute()));
     }
+  }
 
-    Widget buildOwnerInfo() {
-      if (isOwner) {
-        return ListTile(
-          leading: owner != null ? UserCircleAvatar(user: owner) : const SizedBox(),
-          title: Text(album.ownerName, style: const TextStyle(fontWeight: FontWeight.w500)),
-          subtitle: Text(owner?.email ?? "", style: TextStyle(color: context.colorScheme.onSurfaceSecondary)),
-          trailing: Text(context.t.owner, style: context.textTheme.labelLarge),
-        );
-      } else {
-        if (allUsers == null) {
-          return const SizedBox();
-        }
-
-        return allUsers.maybeWhen(
-          data: (users) {
-            final user = users.firstWhereOrNull((u) => u.id == album.ownerId);
-
-            if (user == null) {
-              return const SizedBox();
-            }
-
-            return ListTile(
-              leading: UserCircleAvatar(user: user),
-              title: Text(user.name, style: const TextStyle(fontWeight: FontWeight.w500)),
-              subtitle: Text(user.email, style: TextStyle(color: context.colorScheme.onSurfaceSecondary)),
-              trailing: Text(context.t.owner, style: context.textTheme.labelLarge),
-            );
-          },
-          orElse: () => const SizedBox(),
-        );
-      }
-    }
-
-    Widget buildSharedUsersList() {
-      return sharedUsersAsync.maybeWhen(
-        data: (sharedUsers) => ListView.builder(
-          primary: false,
-          shrinkWrap: true,
-          itemCount: sharedUsers.length,
-          itemBuilder: (context, index) {
-            final user = sharedUsers[index];
-            return ListTile(
-              leading: UserCircleAvatar(user: user),
-              title: Text(user.name, style: const TextStyle(fontWeight: FontWeight.w500)),
-              subtitle: Text(user.email, style: TextStyle(color: context.colorScheme.onSurfaceSecondary)),
-              trailing: userId == user.id || isOwner ? const Icon(Icons.more_horiz_rounded) : const SizedBox(),
-              onTap: userId == user.id || isOwner ? () => handleUserClick(user) : null,
-            );
-          },
-        ),
-        orElse: () => const Center(child: CircularProgressIndicator()),
-      );
-    }
-
-    Padding buildSectionTitle(String text) {
-      return Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Text(text, style: context.textTheme.bodySmall),
-      );
-    }
-
-    return ProviderScope(
-      overrides: [currentRemoteAlbumScopedProvider.overrideWithValue(album)],
-      child: Scaffold(
-        appBar: AppBar(
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_new_rounded),
-            onPressed: () => context.maybePop(null),
-          ),
-          centerTitle: true,
-          title: Text(context.t.options),
-        ),
-        body: ListView(
-          children: [
-            const SizedBox(height: 8),
-            if (isOwner)
-              SwitchListTile.adaptive(
-                value: activityEnabled.value,
-                onChanged: (bool value) async {
-                  activityEnabled.value = value;
-                  await ref.read(remoteAlbumProvider.notifier).setActivityStatus(album.id, value);
-                },
-                activeThumbColor: activityEnabled.value ? context.primaryColor : context.themeData.disabledColor,
-                dense: true,
-                title: Text(
-                  context.t.comments_and_likes,
-                  style: context.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500),
-                ),
-                subtitle: Text(
-                  context.t.let_others_respond,
-                  style: context.textTheme.labelLarge?.copyWith(color: context.colorScheme.onSurfaceSecondary),
-                ),
-              ),
-            buildSectionTitle(context.t.shared_album_section_people_title),
-            if (isOwner) ...[
+  @override
+  Widget build(BuildContext context) {
+    final sharing = _sharing;
+    return Scaffold(
+      appBar: AppBar(title: Text(context.t.share_album), centerTitle: true),
+      body: ListView(
+        children: [
+          SizedBox(height: 4, child: _isBusy && _job == null ? const LinearProgressIndicator() : null),
+          if (_problem case final problem?)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(problem, style: TextStyle(color: context.colorScheme.error)),
+            ),
+          if (_job != null) _buildCopying(context),
+          if (sharing != null) ...[
+            if (sharing.isMine) ...[
+              if (sharing.missing > 0) _buildMissing(context, sharing),
+              ..._buildLink(context, sharing.link),
+              const Divider(),
+            ] else
               ListTile(
-                leading: const Icon(Icons.person_add_rounded),
-                title: Text(context.t.invite_people),
-                onTap: () async => addUsers(),
+                leading: const Icon(Icons.person_outline_rounded),
+                title: Text(context.t.shared_by_user(user: widget.album.ownerName)),
               ),
-              const Divider(indent: 16),
-            ],
-            buildOwnerInfo(),
-            buildSharedUsersList(),
+            ..._buildPeople(context, sharing),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCopying(BuildContext context) {
+    final progress = _progress;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Text(
+            progress == null
+                ? context.t.share_dialog_preparing
+                : context.t.share_album_copying(done: progress.$1, total: progress.$2),
+          ),
+          LinearProgressIndicator(value: progress == null ? null : progress.$1 / progress.$2),
+          TextButton(
+            onPressed: () => unawaited(_drime.call('share', {'action': 'stop', 'job': _job})),
+            child: Text(context.t.cancel),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMissing(BuildContext context, AlbumSharing sharing) => ListTile(
+    title: Text(
+      context.t.share_album_about(space: formatBytes(sharing.bytes)),
+      style: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.onSurfaceSecondary),
+    ),
+    subtitle: sharing.album == null
+        ? null
+        : Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.add_rounded),
+              label: Text(context.t.share_album_add_missing(count: sharing.missing)),
+              onPressed: _isBusy
+                  ? null
+                  : () => unawaited(
+                      _do(() async {
+                        await _copy(isPlain: sharing.link != null && sharing.people.isEmpty);
+                        return _sharing!;
+                      }),
+                    ),
+            ),
+          ),
+  );
+
+  List<Widget> _buildLink(BuildContext context, AlbumLink? link) {
+    final url = link?.url;
+    if (link == null || url == null) {
+      return [
+        ListTile(
+          leading: const Icon(Icons.link_rounded),
+          title: Text(context.t.share_link),
+          subtitle: Text(context.t.share_album_link_about),
+          enabled: !_isBusy,
+          onTap: _link,
+        ),
+      ];
+    }
+    final expires = link.expires;
+    return [
+      ListTile(
+        leading: const Icon(Icons.link_rounded),
+        title: SelectableText(url),
+        subtitle: Text(
+          [
+            link.download ?? true ? context.t.share_album_link_downloads : context.t.share_album_link_view_only,
+            if (link.isLocked ?? false) context.t.share_album_link_locked,
+            expires == null
+                ? context.t.share_album_link_unlimited
+                : context.t.share_album_link_ends(date: DateFormat.yMMMd().add_jm().format(expires)),
+          ].join(' • '),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Wrap(
+          spacing: 8,
+          children: [
+            FilledButton.tonalIcon(
+              icon: const Icon(Icons.share_rounded),
+              label: Text(context.t.share),
+              onPressed: () => unawaited(Share.shareUri(Uri.parse(url))),
+            ),
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: url));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text(context.t.shared_link_clipboard_copied_massage)));
+                }
+              },
+              child: Text(context.t.copy_link),
+            ),
+            TextButton(onPressed: _isBusy ? null : _link, child: Text(context.t.share_album_link_settings)),
+            TextButton(
+              onPressed: _isBusy ? null : _unlink,
+              child: Text(context.t.share_album_link_off, style: TextStyle(color: context.colorScheme.error)),
+            ),
           ],
         ),
       ),
+    ];
+  }
+
+  List<Widget> _buildPeople(BuildContext context, AlbumSharing sharing) => [
+    if (sharing.isMine)
+      ListTile(
+        leading: const Icon(Icons.person_add_rounded),
+        title: Text(context.t.invite_people),
+        subtitle: sharing.people.isEmpty ? Text(context.t.share_album_invite_first) : null,
+        enabled: !_isBusy,
+        onTap: _invite,
+      ),
+    for (final person in sharing.people)
+      ListTile(
+        leading: CircleAvatar(child: Text(person.name.isEmpty ? '?' : person.name.characters.first.toUpperCase())),
+        title: Text(person.name),
+        subtitle: Text(
+          [
+            if (person.email != person.name) person.email,
+            if (person.canEdit case final canEdit?)
+              canEdit ? context.t.share_album_can_add : context.t.share_album_link_view_only,
+          ].join('\n'),
+        ),
+        trailing: sharing.isMine ? _buildPersonMenu(context, person) : null,
+      ),
+    if (sharing.isMine && sharing.people.isNotEmpty)
+      ListTile(
+        leading: Icon(Icons.block_rounded, color: context.colorScheme.error),
+        title: Text(context.t.share_album_stop),
+        enabled: !_isBusy,
+        onTap: _stop,
+      ),
+    if (!sharing.isMine)
+      ListTile(
+        leading: Icon(Icons.exit_to_app_rounded, color: context.colorScheme.error),
+        title: Text(context.t.leave_album),
+        enabled: !_isBusy,
+        onTap: _leave,
+      ),
+  ];
+
+  Widget _buildPersonMenu(BuildContext context, AlbumMember person) => PopupMenuButton<VoidCallback>(
+    enabled: !_isBusy,
+    onSelected: (action) => action(),
+    itemBuilder: (_) => [
+      CheckedPopupMenuItem(
+        checked: person.canEdit ?? false,
+        value: () => unawaited(
+          _do(() async => _with(await _act('permit', {'person': person.id, 'canEdit': !(person.canEdit ?? false)}))),
+        ),
+        child: Text(context.t.share_album_can_add),
+      ),
+      PopupMenuItem(
+        value: () => unawaited(_do(() async => _with(await _act('remove', {'person': person.id})))),
+        child: Text(context.t.remove_user),
+      ),
+    ],
+  );
+}
+
+class _InviteDialog extends StatefulWidget {
+  const _InviteDialog();
+
+  @override
+  State<_InviteDialog> createState() => _InviteDialogState();
+}
+
+class _InviteDialogState extends State<_InviteDialog> {
+  final _email = TextEditingController();
+  bool _canEdit = false;
+
+  @override
+  void dispose() {
+    _email.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final email = SharedText.email(_email.text);
+    return AlertDialog(
+      title: Text(context.t.invite_people),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _email,
+              autofocus: true,
+              keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              decoration: InputDecoration(labelText: context.t.share_album_email),
+              onChanged: (_) => setState(() {}),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(context.t.share_album_can_add),
+              value: _canEdit,
+              onChanged: (value) => setState(() => _canEdit = value),
+            ),
+            if (email != null) Text(context.t.share_album_confirm_invite(email: email)),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.t.cancel)),
+        TextButton(
+          onPressed: email == null ? null : () => Navigator.of(context).pop((email: email, canEdit: _canEdit)),
+          child: Text(context.t.share),
+        ),
+      ],
+    );
+  }
+}
+
+/// Drime sets everything anew when a link is changed, and never tells the password it has.
+class _LinkDialog extends StatefulWidget {
+  final AlbumLink? link;
+  const _LinkDialog({required this.link});
+
+  @override
+  State<_LinkDialog> createState() => _LinkDialogState();
+}
+
+class _LinkDialogState extends State<_LinkDialog> {
+  final _password = TextEditingController();
+  late bool _download = widget.link?.download ?? true;
+  late bool _isLocked = widget.link?.isLocked ?? false;
+  late DateTime? _expires = widget.link?.expires;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick() async {
+    final now = DateTime.now();
+    final first = DateTime(now.year, now.month, now.day + 1);
+    final expires = _expires;
+    final day = await showDatePicker(
+      context: context,
+      firstDate: first,
+      lastDate: DateTime(now.year + 5),
+      initialDate: expires != null && expires.isAfter(first) ? expires : now.add(const Duration(days: 30)),
+    );
+    if (day != null && mounted) {
+      // to the end of that day
+      setState(() => _expires = DateTime(day.year, day.month, day.day, 23, 59));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final expires = _expires;
+    return AlertDialog(
+      title: Text(context.t.share_link),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(context.t.share_album_link_downloads),
+              value: _download,
+              onChanged: (value) => setState(() => _download = value),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                expires == null
+                    ? context.t.share_album_link_unlimited
+                    : context.t.share_album_link_ends(date: DateFormat.yMMMd().format(expires)),
+              ),
+              trailing: expires == null
+                  ? const Icon(Icons.calendar_today_rounded)
+                  : IconButton(
+                      icon: const Icon(Icons.clear_rounded),
+                      tooltip: context.t.share_album_link_unlimited,
+                      onPressed: () => setState(() => _expires = null),
+                    ),
+              onTap: _pick,
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(context.t.require_password),
+              value: _isLocked,
+              onChanged: (value) => setState(() => _isLocked = value),
+            ),
+            if (_isLocked)
+              TextField(
+                controller: _password,
+                obscureText: true,
+                decoration: InputDecoration(labelText: context.t.share_album_new_password),
+                onChanged: (_) => setState(() {}),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.t.cancel)),
+        TextButton(
+          onPressed: _isLocked && _password.text.isEmpty
+              ? null
+              : () => Navigator.of(context).pop(<String, Object?>{
+                  'download': _download,
+                  'expires': expires?.toUtc().toIso8601String(),
+                  'password': _isLocked ? _password.text : null,
+                }),
+          child: Text(widget.link == null ? context.t.share_album_link_create : context.t.save),
+        ),
+      ],
     );
   }
 }

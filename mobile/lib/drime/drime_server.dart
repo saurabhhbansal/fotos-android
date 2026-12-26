@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart' show mergeSort;
@@ -13,6 +14,8 @@ import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_records.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
+import 'package:immich_mobile/drime/shared_albums.dart';
+import 'package:immich_mobile/drime/shared_notes.dart';
 import 'package:immich_mobile/drime/smart/people.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
@@ -20,6 +23,7 @@ import 'package:immich_mobile/drime/smart/smart_store.dart';
 part 'drime_server_duplicates.dart';
 part 'drime_server_edits.dart';
 part 'drime_server_library.dart';
+part 'drime_server_shared.dart';
 part 'drime_server_smart.dart';
 
 /// Answers the calls the app makes to an Immich server from Drime, on 127.0.0.1 inside the app. The iPhone app does the
@@ -35,6 +39,7 @@ class DrimeServer {
   final DrimeApi api;
   final DrimeLibrary library;
   final DrimeDetailsStore details;
+  final SharedAlbums shared;
 
   /// null: places have no names
   final DrimePlaceNames? places;
@@ -86,7 +91,8 @@ class DrimeServer {
     this.smart,
     Future<bool> Function()? isFree,
     this.heartbeat = const Duration(seconds: 10),
-  }) : details = DrimeDetailsStore(api, library, directory: directory, isFree: isFree ?? () async => false);
+  }) : details = DrimeDetailsStore(api, library, directory: directory, isFree: isFree ?? () async => false),
+       shared = SharedAlbums(api, library, directory: directory);
 
   int get port => _server!.port;
 
@@ -102,12 +108,15 @@ class DrimeServer {
     await directory.create(recursive: true);
     await _load();
     await library.load();
+    await shared.load(_account);
     await details.load();
     _server = server;
     details.changed = _tellChange;
     library
       ..changed = _libraryChanged
+      ..isShared = shared.holds
       ..isReadOnly = _viewOnly;
+    shared.changed = _tellChange;
     _openSmart();
     if (_account != null) {
       unawaited(_read());
@@ -298,6 +307,8 @@ class DrimeServer {
         return _originals(request);
       case 'POST /api/drime/duplicates':
         return _duplicates(request);
+      case 'POST /api/drime/share':
+        return _share(request);
       case 'POST /api/drime/edits':
         return _edits(request);
       case 'POST /api/drime/look':
@@ -360,6 +371,9 @@ class DrimeServer {
       }
     }
     if ((parts.first == 'people' || parts.skip(1).firstOrNull == 'people') && await _peopleCall(request, parts)) {
+      return;
+    }
+    if (await _sharedCall(request, request.method, parts)) {
       return;
     }
     if (isPhotoCall && await _photoCall(request, request.method, parts)) {
@@ -591,6 +605,7 @@ class DrimeServer {
     _synced = null;
     _offered.clear();
     await library.clear();
+    await shared.clear(account);
     await _clearRead();
     _account = account;
     await _save();
@@ -612,6 +627,7 @@ class DrimeServer {
     _isUnlocked = false;
     _seen.clear();
     await library.clear();
+    await shared.clear(null);
     await _clearRead();
     await _save();
   }
@@ -638,6 +654,7 @@ class DrimeServer {
       return known;
     }
     final account = _account = await api.me();
+    await shared.load(account);
     await _save();
     _openSmart();
     return account;
@@ -740,7 +757,7 @@ class DrimeServer {
     final response = request.response
       ..statusCode = HttpStatus.ok
       ..bufferOutput = false
-      ..headers.set(HttpHeaders.contentTypeHeader, 'application/jsonlines+json')
+      ..headers.set(HttpHeaders.contentTypeHeader, 'application/jsonlines+json; charset=utf-8')
       ..headers.set(HttpHeaders.cacheControlHeader, 'no-store');
 
     void line(String type, Map<String, Object?> data, String ack) =>
@@ -772,9 +789,16 @@ class DrimeServer {
       'pinCode': null,
     }, '$auth|');
     line('UserV1', person, 'UserV1|');
+    // reads them now and then; what is new comes with the next sync
+    unawaited(shared.refresh().catchError((_) {}));
+    final strangers = {for (final stranger in _strangers()) stranger['id']! as String: stranger}..remove(owner);
+    // before the photos and albums that belong to them
+    for (final stranger in strangers.values) {
+      line('UserV1', stranger, 'UserV1|');
+    }
 
     final now = <String, String>{};
-    final changed = <(DrimeItem, Map<String, Object?>, Map<String, Object?>)>[];
+    final changed = <(bool, Map<String, Object?>, Map<String, Object?>)>[];
     final stackOf = _stackOf();
     final present = <String>{};
     for (final item in library.items) {
@@ -788,7 +812,25 @@ class DrimeServer {
       present.add(id);
       now[id] = _fingerprint([asset, exif]);
       if (synced[id] != now[id]) {
-        changed.add((item, asset, exif));
+        changed.add((item.isTrashed, asset, exif));
+      }
+    }
+    for (final id in strangers.keys) {
+      now['user $id'] = '';
+    }
+    for (final album in shared.albums) {
+      for (final photo in album.photos) {
+        // the app drops what is in no album, so the motion of a Live Photo is only named with its picture
+        final asset = _sharedAsset(photo);
+        final exif = _sharedExif(photo);
+        final id = asset['id']! as String;
+        if (now.containsKey(id)) {
+          continue;
+        }
+        now[id] = _fingerprint([asset, exif]);
+        if (synced[id] != now[id]) {
+          changed.add((false, asset, exif));
+        }
       }
     }
 
@@ -823,6 +865,17 @@ class DrimeServer {
         add('in $id $asset', 'AlbumToAssetV1', {'albumId': id, 'assetId': asset});
       }
     }
+    for (final album in shared.albums) {
+      final id = _Shared.sharedId(album);
+      add('album $id', 'AlbumV3', _sharedAlbum(album));
+      for (final (person, role) in _roles(album)) {
+        add('with $id $person', 'AlbumUserV1', {'albumId': id, 'userId': person, 'role': role});
+      }
+      for (final photo in album.photos) {
+        final asset = assetId(photo.entry.id);
+        add('in $id $asset', 'AlbumToAssetV1', {'albumId': id, 'assetId': asset});
+      }
+    }
     for (final MapEntry(key: id, value: memory) in _memories(owner).entries) {
       add('memory $id', 'MemoryV2', memory.json);
       for (final asset in memory.photos) {
@@ -843,6 +896,8 @@ class DrimeServer {
           line('AlbumToAssetDeleteV1', {'albumId': album, 'assetId': asset}, 'AlbumToAssetDeleteV1|');
         case ['of', final memory, final asset] when now.containsKey('memory $memory'):
           line('MemoryToAssetDeleteV1', {'memoryId': memory, 'assetId': asset}, 'MemoryToAssetDeleteV1|');
+        case ['with', final album, final person] when now.containsKey('album $album'):
+          line('AlbumUserDeleteV1', {'albumId': album, 'userId': person}, 'AlbumUserDeleteV1|');
         case ['album', final album]:
           line('AlbumDeleteV1', {'albumId': album}, 'AlbumDeleteV1|');
         case ['memory', final memory]:
@@ -871,10 +926,16 @@ class DrimeServer {
       line('AssetDeleteV1', {'assetId': id}, 'AssetDeleteV1|');
     }
     // in the same way one that went to the trash gives its checksum back before another file takes it
-    changed.sort((a, b) => (a.$1.isTrashed ? 0 : 1).compareTo(b.$1.isTrashed ? 0 : 1));
+    changed.sort((a, b) => (a.$1 ? 0 : 1).compareTo(b.$1 ? 0 : 1));
     await _inPortions(response, changed, (item) => line('AssetV2', item.$2, 'AssetV2|'));
     await _inPortions(response, changed, (item) => line('AssetExifV1', item.$3, 'AssetExifV1|'));
     await _inPortions(response, rest, (item) => line(item.$1, item.$2, '${item.$1}|'));
+    // last, as everything of theirs has gone
+    for (final parts in gone) {
+      if (parts case ['user', final person] when person != owner) {
+        line('UserDeleteV1', {'userId': person}, 'UserDeleteV1|');
+      }
+    }
 
     final stream = '${DateTime.now().microsecondsSinceEpoch}-${_streams++}';
     _offered[stream] = now;
@@ -916,6 +977,9 @@ class DrimeServer {
   DrimeEntry _visible(int id) {
     final item = library.item(id);
     if (item == null) {
+      if (shared.entry(id) case final entry?) {
+        return entry;
+      }
       throw const DrimeException(404, 'Not in the library.');
     }
     if (item.isHidden && !_isUnlocked) {
@@ -1043,7 +1107,9 @@ class DrimeServer {
         return _editedPicture(request, entry, recipe, isSmall: false);
       }
     }
-    details.want(entry);
+    if (library.entry(id) != null) {
+      details.want(entry);
+    }
     final reply = await api.download(entry.hash, range: request.headers.value(HttpHeaders.rangeHeader));
     // Drime calls everything application/octet-stream
     return _pass(request, reply, cache: true, type: entry.mime ?? DrimeMedia.mime(entry.name));
@@ -1080,7 +1146,7 @@ class DrimeServer {
     final response = request.response
       ..statusCode = HttpStatus.ok
       ..bufferOutput = false
-      ..headers.set(HttpHeaders.contentTypeHeader, 'application/jsonlines+json');
+      ..headers.set(HttpHeaders.contentTypeHeader, 'application/jsonlines+json; charset=utf-8');
     final waiting = Timer.periodic(heartbeat, (_) => response.write('{}\n'));
     var next = 0;
     Future<void> worker() async {
@@ -1115,7 +1181,7 @@ class DrimeServer {
     final response = request.response
       ..statusCode = HttpStatus.ok
       ..bufferOutput = false
-      ..headers.set(HttpHeaders.contentTypeHeader, 'application/jsonlines+json');
+      ..headers.set(HttpHeaders.contentTypeHeader, 'application/jsonlines+json; charset=utf-8');
     void line(Map<String, Object?> data) => response.write('${jsonEncode(data)}\n');
     final job = '${body['job']}';
     line(const {});
