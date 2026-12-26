@@ -5,8 +5,11 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
+import 'package:immich_mobile/drime/drime_details.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
+import 'package:immich_mobile/drime/drime_media_details.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
+import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_records.dart';
 
 part 'drime_server_library.dart';
@@ -23,6 +26,13 @@ class DrimeServer {
   final Duration heartbeat;
   final DrimeApi api;
   final DrimeLibrary library;
+  final DrimeDetailsStore details;
+
+  /// null: places have no names
+  final DrimePlaceNames? places;
+
+  /// Makes a picture of the video at an address of this server, which needs the [secret]
+  final Future<Uint8List?> Function(Uri video)? videoPicture;
   final String secret;
   final Directory directory;
 
@@ -55,8 +65,11 @@ class DrimeServer {
     required this.library,
     required this.secret,
     required this.directory,
+    this.places,
+    this.videoPicture,
+    Future<bool> Function()? isFree,
     this.heartbeat = const Duration(seconds: 10),
-  });
+  }) : details = DrimeDetailsStore(api, library, directory: directory, isFree: isFree ?? () async => false);
 
   int get port => _server!.port;
 
@@ -70,10 +83,15 @@ class DrimeServer {
     await directory.create(recursive: true);
     await _load();
     await library.load();
+    await details.load();
     _server = server;
+    details.changed = _tellChange;
     library
-      ..changed = _tellChange
+      ..changed = _libraryChanged
       ..isReadOnly = _viewOnly;
+    if (_account != null) {
+      unawaited(details.run());
+    }
     server.listen((request) => unawaited(_serve(request)));
   }
 
@@ -83,6 +101,8 @@ class DrimeServer {
       await socket.close();
     }
     await _server?.close(force: true);
+    _reading?.cancel();
+    await details.close();
     await library.close();
     api.close();
   }
@@ -259,6 +279,7 @@ class DrimeServer {
           'trash': true,
           'search': true,
           'map': true,
+          'reverseGeocoding': places != null,
         });
       case 'GET /api/server/config':
         return _reply(request, _config);
@@ -387,6 +408,16 @@ class DrimeServer {
       _sockets.remove(socket);
       await socket.close();
     }
+  }
+
+  Timer? _reading;
+
+  void _libraryChanged() {
+    _tellChange();
+    _reading ??= Timer(const Duration(seconds: 5), () {
+      _reading = null;
+      unawaited(details.run());
+    });
   }
 
   void _tellChange() => _telling ??= Timer(_collect, () {
@@ -518,6 +549,7 @@ class DrimeServer {
     _synced = null;
     _offered.clear();
     await library.clear();
+    await _clearRead();
     _account = account;
     await _save();
     return _reply(request, {'accessToken': secret});
@@ -537,6 +569,7 @@ class DrimeServer {
     _isUnlocked = false;
     _seen.clear();
     await library.clear();
+    await _clearRead();
     await _save();
   }
 
@@ -609,7 +642,6 @@ class DrimeServer {
     'ocr',
     'passwordLogin',
     'realtimeTranscoding',
-    'reverseGeocoding',
     'sidecar',
     'smartSearch',
   ];
@@ -849,13 +881,84 @@ class DrimeServer {
       }
     }
     if (DrimeMedia.isVideo(entry)) {
-      return _fail(request, HttpStatus.notFound, 'Drime has no picture of this video.');
+      return _videoPicture(request, entry);
     }
     return _original(request, id);
   }
 
+  // Drime makes no pictures of videos
+
+  Directory get _pictures => Directory('${directory.path}/video-pictures');
+  final Map<int, Future<File?>> _picturing = {};
+
+  /// Making one reads a part of the video: two at a time.
+  final List<Completer<void>> _waiting = [];
+  int _atWork = 0;
+
+  Future<void> _videoPicture(HttpRequest request, DrimeEntry entry) async {
+    final file = await (_picturing[entry.id] ??= _makePicture(entry));
+    if (file == null || !file.existsSync()) {
+      return _fail(request, HttpStatus.notFound, 'There is no picture of this video.');
+    }
+    request.response.headers
+      ..set(HttpHeaders.contentTypeHeader, 'image/jpeg')
+      ..set(HttpHeaders.cacheControlHeader, 'private, max-age=31536000, immutable')
+      ..contentLength = await file.length();
+    await request.response.addStream(file.openRead());
+    await request.response.close();
+  }
+
+  /// Fails only once per start of the app, so that a video nothing can be made of is not read again and again.
+  Future<File?> _makePicture(DrimeEntry entry) async {
+    final file = File('${_pictures.path}/${entry.id}-${entry.size}.jpg');
+    if (file.existsSync()) {
+      return file;
+    }
+    final make = videoPicture;
+    if (make == null) {
+      return null;
+    }
+    if (_atWork >= 2) {
+      final turn = Completer<void>();
+      // the one asked for last is the one on the screen
+      _waiting.add(turn);
+      await turn.future;
+    } else {
+      _atWork++;
+    }
+    try {
+      final video = Uri.parse('http://127.0.0.1:$port/api/assets/${assetId(entry.id)}/original');
+      final picture = await make(video).timeout(const Duration(seconds: 40));
+      if (picture == null || picture.isEmpty) {
+        return null;
+      }
+      await _pictures.create(recursive: true);
+      final partial = File('${file.path}.new');
+      await partial.writeAsBytes(picture, flush: true);
+      return await partial.rename(file.path);
+    } catch (_) {
+      return null;
+    } finally {
+      if (_waiting.isEmpty) {
+        _atWork--;
+      } else {
+        _waiting.removeLast().complete();
+      }
+    }
+  }
+
+  /// What was read from the files of the account
+  Future<void> _clearRead() async {
+    await details.clear();
+    _picturing.clear();
+    if (_pictures.existsSync()) {
+      await _pictures.delete(recursive: true);
+    }
+  }
+
   Future<void> _original(HttpRequest request, int id) async {
     final entry = _visible(id);
+    details.want(entry);
     final reply = await api.download(entry.hash, range: request.headers.value(HttpHeaders.rangeHeader));
     // Drime calls everything application/octet-stream
     return _pass(request, reply, cache: true, type: entry.mime ?? DrimeMedia.mime(entry.name));
@@ -952,6 +1055,7 @@ class DrimeServer {
           line({'sent': sent, 'total': total});
         },
       );
+      await details.readFrom(file, entry).catchError((_) {});
       line({'id': assetId(entry.id)});
     } on DrimeException catch (error) {
       line({'error': error.message, 'status': error.status});

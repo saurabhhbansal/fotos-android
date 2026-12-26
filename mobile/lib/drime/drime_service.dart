@@ -12,9 +12,12 @@ import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
+import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_server.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
+import 'package:immich_mobile/platform/connectivity_api.g.dart';
+import 'package:immich_mobile/platform/video_picture_api.g.dart';
 import 'package:immich_mobile/services/api.service.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -163,7 +166,7 @@ class DrimeKeeper {
   }
 }
 
-typedef _Start = ({SendPort ready, RootIsolateToken token, String directory});
+typedef _Start = ({SendPort ready, RootIsolateToken token, String directory, Uint8List places});
 
 /// The connection of this engine to the server.
 class DrimeService {
@@ -193,10 +196,16 @@ class DrimeService {
     final support = await getApplicationSupportDirectory();
     final directory = Directory('${support.path}/drime');
     final installation = await DrimeInstallation.open(directory, _deviceName);
+    final places = await rootBundle.load('assets/places.bin');
     final ready = ReceivePort();
     await Isolate.spawn<_Start>(
       _serve,
-      (ready: ready.sendPort, token: RootIsolateToken.instance!, directory: directory.path),
+      (
+        ready: ready.sendPort,
+        token: RootIsolateToken.instance!,
+        directory: directory.path,
+        places: Uint8List.sublistView(places),
+      ),
       debugName: 'drime',
       errorsAreFatal: false,
     );
@@ -215,6 +224,10 @@ class DrimeService {
     DartPluginRegistrant.ensureInitialized();
     final directory = Directory(start.directory);
     final installation = await DrimeInstallation.open(directory, () async => throw StateError('already named'));
+    final places = DrimePlaceNames(start.places);
+    final connectivity = ConnectivityApi();
+    final pictures = VideoPictureApi();
+    final headers = {HttpHeaders.authorizationHeader: 'Bearer ${installation.secret}'};
     final keeper = DrimeKeeper(installation, () {
       final api = DrimeApi(const DrimeSecureStore());
       return DrimeServer(
@@ -222,6 +235,9 @@ class DrimeService {
         library: DrimeLibrary(api, device: installation.device, directory: directory),
         secret: installation.secret,
         directory: directory,
+        places: places,
+        videoPicture: (video) => pictures.picture('$video', headers, 512),
+        isFree: () async => (await connectivity.getCapabilities()).contains(NetworkCapability.unmetered),
       );
     });
     await keeper.run(start.ready.send);

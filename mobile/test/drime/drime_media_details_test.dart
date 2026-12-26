@@ -1,0 +1,100 @@
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/drime/drime_media_details.dart';
+import 'package:immich_mobile/drime/drime_place_names.dart';
+
+void main() {
+  Future<(DrimeDetails, int)> read(Uint8List bytes) async {
+    var sent = 0;
+    final details = await DrimeMediaReader(bytes.length, (from, length) async {
+      final part = Uint8List.sublistView(bytes, from, min(from + length, bytes.length));
+      sent += part.length;
+      return part;
+    }).read();
+    return (details, sent);
+  }
+
+  Future<DrimeDetails> fixture(String name) async =>
+      (await read(File('test/drime/fixtures/$name').readAsBytesSync())).$1;
+
+  for (final name in ['photo.jpg', 'photo.webp', 'photo.png', 'photo.heic']) {
+    test('$name: camera, place and the size as shown', () async {
+      final details = await fixture(name);
+      expect((details.make, details.model, details.lens), ('Samsung', 'Galaxy S25', 'Main lens'));
+      expect((details.iso, details.aperture, details.exposureText), (50, 1.8, '1/125'));
+      expect(details.focalLength, closeTo(6.3, 0.001));
+      expect(details.latitude, closeTo(30.7046, 0.0001));
+      expect(details.longitude, closeTo(76.7179, 0.0001));
+      expect({details.width, details.height}, {80, 120});
+      if (name != 'photo.heic') {
+        expect(details.width, 80, reason: 'Exif says that it is turned');
+      }
+      expect(DrimeDetails.fromJson(details.toJson()).toJson(), details.toJson());
+    });
+  }
+
+  test('a picture without Exif still has a size', () async {
+    final details = await fixture('plain.jpg');
+    expect((details.width, details.height, details.make, details.latitude), (120, 80, null, null));
+  });
+
+  test('videos: length, size and place, as Android and Apple write them', () async {
+    final android = await fixture('video.mp4');
+    expect((android.width, android.height, android.duration), (64, 48, const Duration(milliseconds: 2500)));
+    expect(android.latitude, closeTo(30.7046, 0.0001));
+    expect(android.longitude, closeTo(76.7179, 0.0001));
+    final other = await fixture('xyz.mov');
+    expect((other.latitude, other.longitude), (48.8584, 2.2945));
+    final apple = await fixture('iphone.mov');
+    expect((apple.make, apple.model), ('Apple', 'iPhone 17'));
+    expect((apple.latitude, apple.longitude), (-33.8688, 151.2093));
+  });
+
+  test('of a large video only the beginning and the table at the end are read', () async {
+    final video = File('test/drime/fixtures/video.mp4').readAsBytesSync();
+    final data = ByteData.sublistView(video);
+    // the content (mdat) grows by 20 MB
+    var at = 0;
+    while (String.fromCharCodes(video, at + 4, at + 8) != 'mdat') {
+      at += data.getUint32(at);
+    }
+    final length = data.getUint32(at);
+    final large = BytesBuilder()
+      ..add(Uint8List.sublistView(video, 0, at))
+      ..add((ByteData(4)..setUint32(0, length + 20000000)).buffer.asUint8List())
+      ..add(Uint8List.sublistView(video, at + 4, at + length))
+      ..add(Uint8List(20000000))
+      ..add(Uint8List.sublistView(video, at + length));
+    final (details, sent) = await read(large.takeBytes());
+    expect(details.duration, const Duration(milliseconds: 2500));
+    expect(sent, lessThan(200000));
+  });
+
+  test('damaged and unknown files give nothing instead of an error', () async {
+    final random = Random(7);
+    for (final name in ['photo.jpg', 'photo.heic', 'photo.png', 'photo.webp', 'video.mp4', 'iphone.mov']) {
+      final bytes = File('test/drime/fixtures/$name').readAsBytesSync();
+      for (var i = 0; i < 300; i++) {
+        final damaged = Uint8List.fromList(bytes.sublist(0, 16 + random.nextInt(bytes.length - 16)));
+        for (var n = 0; n < 6; n++) {
+          damaged[random.nextInt(damaged.length)] = random.nextInt(256);
+        }
+        await read(damaged);
+      }
+    }
+    expect((await read(Uint8List(3))).$1.toJson(), isEmpty);
+    expect((await read(Uint8List(300))).$1.toJson(), isEmpty);
+  });
+
+  test('towns and countries', () {
+    final names = DrimePlaceNames(File('assets/places.bin').readAsBytesSync());
+    expect(names.find(30.7333, 76.7794), (city: 'Chandigarh', country: 'India'));
+    expect(names.find(48.8584, 2.2945), (city: 'Paris', country: 'France'));
+    expect(names.find(-33.8688, 151.2093), (city: 'Sydney', country: 'Australia'));
+    expect(names.find(0, -140), isNull);
+    expect(names.find(23, 12)?.city, isNull);
+  });
+}

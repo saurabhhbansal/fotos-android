@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
+import 'package:immich_mobile/drime/drime_details.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_server.dart';
@@ -158,6 +159,28 @@ Future<void> main() async {
           '${items.where((i) => i.entry.thumbnail == null).length} without a small picture, '
           '${items.where((i) => i.entry.capturedAt == null).length} without a capture time, ${watch.elapsed.inSeconds} s',
     );
+    // what the files say about themselves: of some of the newest, only counted
+    final read = DrimeDetailsStore(api, real, directory: Directory('${directory.path}/real'), isFree: () async => true);
+    final open = items.where((i) => !i.isTrashed && !i.isHidden).toList()..sort((a, b) => b.taken.compareTo(a.taken));
+    for (final (kind, some) in [
+      ('photos', open.where((i) => !i.isVideo).take(40).toList()),
+      ('videos', open.where((i) => i.isVideo).take(20).toList()),
+    ]) {
+      watch.reset();
+      for (final item in some) {
+        await read.read(item.entry);
+      }
+      final found = [for (final item in some) read.of(item.entry)!];
+      final sized = found.where((d) => (d.width ?? 0) > 0 && (d.height ?? 0) > 0).length;
+      check(
+        'the details of $kind are read',
+        some.isEmpty || sized * 10 >= some.length * 8,
+        '${some.length} read, $sized with a size, ${found.where((d) => d.make != null).length} with a camera, '
+            '${found.where((d) => d.latitude != null).length} with a place, '
+            '${found.where((d) => d.duration != null).length} with a length, ${watch.elapsed.inSeconds} s',
+      );
+    }
+    await read.close();
     await real.close();
 
     check('an empty library syncs', (await sync()).where((e) => e['type'] == 'AssetV2').isEmpty);

@@ -39,9 +39,13 @@ extension _Photos on DrimeServer {
     return DateTime.utc(there.year, there.month, there.day, there.hour, there.minute, there.second, there.millisecond);
   }
 
+  /// As the person said, else as the file says
   ({double latitude, double longitude})? _place(DrimeItem item) => switch (_notes.photo(item.entry, 'place')) {
     [final num latitude, final num longitude] => (latitude: latitude.toDouble(), longitude: longitude.toDouble()),
-    _ => null,
+    _ => switch (details.of(item.entry)) {
+      DrimeDetails(:final latitude?, :final longitude?) => (latitude: latitude, longitude: longitude),
+      _ => null,
+    },
   };
 
   bool _isFavorite(DrimeItem item) => _notes.photo(item.entry, 'favorite') == true;
@@ -53,6 +57,7 @@ extension _Photos on DrimeServer {
 
   Map<String, Object?> _asset(DrimeItem item, String owner, Map<int, String> stackOf) {
     final taken = _taken(item);
+    final read = details.of(item.entry);
     return {
       'id': DrimeServer.assetId(item.entry.id),
       'ownerId': owner,
@@ -64,9 +69,9 @@ extension _Photos on DrimeServer {
       'fileModifiedAt': (item.entry.lastModified ?? taken).toIso8601String(),
       'localDateTime': _clock(item).toIso8601String(),
       'deletedAt': item.isTrashed ? (item.entry.deletedAt ?? taken).toIso8601String() : null,
-      'duration': null,
-      'height': null,
-      'width': null,
+      'duration': read?.duration?.inMilliseconds,
+      'height': read?.height,
+      'width': read?.width,
       'isEdited': false,
       'isFavorite': _isFavorite(item),
       'libraryId': null,
@@ -103,6 +108,8 @@ extension _Photos on DrimeServer {
 
   Map<String, Object?> _exif(DrimeItem item) {
     final place = _place(item);
+    final read = details.of(item.entry);
+    final name = place == null ? null : places?.find(place.latitude, place.longitude);
     return {
       for (final key in _exifFields) key: null,
       'assetId': DrimeServer.assetId(item.entry.id),
@@ -113,6 +120,17 @@ extension _Photos on DrimeServer {
       'rating': _notes.photo(item.entry, 'rating'),
       'latitude': place?.latitude,
       'longitude': place?.longitude,
+      'city': name?.city,
+      'country': name?.country,
+      'exifImageHeight': read?.height,
+      'exifImageWidth': read?.width,
+      'make': read?.make,
+      'model': read?.model,
+      'lensModel': read?.lens,
+      'fNumber': read?.aperture,
+      'exposureTime': read?.exposureText,
+      'focalLength': read?.focalLength,
+      'iso': read?.iso,
     };
   }
 
@@ -453,6 +471,8 @@ extension _Photos on DrimeServer {
         ]);
       case ('POST', ['search', 'metadata']):
         await _search(request);
+      case ('GET', ['search', 'suggestions']):
+        await DrimeServer._reply(request, _suggest(request.uri.queryParameters));
       default:
         return false;
     }
@@ -499,6 +519,29 @@ extension _Photos on DrimeServer {
 
   // Search
 
+  /// The countries, towns and cameras there are photos of, narrowed by those already chosen
+  List<String> _suggest(Map<String, String> query) {
+    final field = switch (query['type']) {
+      'camera-make' => 'make',
+      'camera-model' => 'model',
+      'camera-lens-model' => 'lensModel',
+      final type => type,
+    };
+    final names = <String>{};
+    for (final item in library.items) {
+      if (!_isOpen(item)) {
+        continue;
+      }
+      final exif = _exif(item);
+      if (['country', 'state', 'make', 'model'].every((key) => query[key] == null || query[key] == exif[key])) {
+        if (exif[field] case final String name) {
+          names.add(name);
+        }
+      }
+    }
+    return names.toList()..sort();
+  }
+
   /// By what is known without looking at the pictures. Newest first.
   Future<void> _search(HttpRequest request) async {
     final body = await DrimeServer._body(request);
@@ -513,8 +556,20 @@ extension _Photos on DrimeServer {
 
     // asked for something that is not known of any photo
     final unknown =
-        ['country', 'state', 'city', 'make', 'model', 'lensModel', 'ocr'].any((key) => body[key] != null) ||
-        ['personIds', 'tagIds'].any((key) => (body[key] as List?)?.isNotEmpty ?? false);
+        body['ocr'] != null || ['personIds', 'tagIds'].any((key) => (body[key] as List?)?.isNotEmpty ?? false);
+    // these are chosen from what `_suggest` offers
+    final chosen = {
+      for (final key in ['country', 'state', 'city', 'make', 'model', 'lensModel'])
+        if (body[key] != null) key: body[key],
+    };
+    bool isChosen(DrimeItem item) {
+      if (chosen.isEmpty) {
+        return true;
+      }
+      final exif = _exif(item);
+      return chosen.entries.every((field) => exif[field.key] == field.value);
+    }
+
     final found = [
       if (!unknown)
         for (final item in library.items)
@@ -527,7 +582,8 @@ extension _Photos on DrimeServer {
               (body['isNotInAlbum'] != true || !inAlbum.contains(item.entry.id)) &&
               (body['rating'] == null || body['rating'] == _notes.photo(item.entry, 'rating')) &&
               (after == null || !_clock(item).isBefore(after)) &&
-              (before == null || !_clock(item).isAfter(before)))
+              (before == null || !_clock(item).isAfter(before)) &&
+              isChosen(item))
             item,
     ]..sort((a, b) => _taken(b).compareTo(_taken(a)));
     final size = (body['size'] as num? ?? 250).toInt();

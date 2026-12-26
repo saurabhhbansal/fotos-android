@@ -15,6 +15,7 @@ import 'package:immich_mobile/domain/services/sync_stream.service.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
+import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_server.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
@@ -54,6 +55,9 @@ void main() {
   late ApiService api;
   late DateTime now;
   var mayErase = false;
+  var isFree = false;
+  Future<Uint8List?> Function(Uri video)? videoPicture;
+  final places = DrimePlaceNames(File('assets/places.bin').readAsBytesSync());
   final client = _SignedInClient();
 
   Uri uri(String path) => Uri.parse('http://127.0.0.1:${server.port}$path');
@@ -66,6 +70,9 @@ void main() {
       secret: 'secret',
       directory: directory,
       heartbeat: heartbeat,
+      places: places,
+      isFree: () async => isFree,
+      videoPicture: (video) async => videoPicture?.call(video),
     );
     await server.start(0);
     await Store.put(StoreKey.serverEndpoint, uri('/api').toString());
@@ -76,6 +83,8 @@ void main() {
 
   setUp(() async {
     HttpOverrides.global = null;
+    isFree = false;
+    videoPicture = null;
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     now = DateTime.utc(2026, 12, 26, 12);
     drime = FakeDrime();
@@ -968,6 +977,139 @@ void main() {
       await startServer();
       expect(await attempt(), 403);
       expect(drime.named('a.jpg'), isEmpty);
+    });
+  });
+
+  group('what the files say', () {
+    List<int> fixture(String name) => File('test/drime/fixtures/$name').readAsBytesSync();
+
+    late FakeFile photo;
+    late FakeFile video;
+
+    setUp(() {
+      final phone = drime.folder('iPhone', drime.folder('Camera uploads'));
+      photo = drime.file('a.jpg', phone, fixture('photo.jpg'), taken: DateTime.utc(2026, 5, 2));
+      video = drime.file('b.mov', phone, fixture('iphone.mov'), mime: 'video/quicktime', taken: DateTime.utc(2026, 5));
+      drime.file('c.jpg', phone, bytes(500), taken: DateTime.utc(2026, 4));
+    });
+
+    int read() => drime.calls.where((call) => call.contains('download')).length;
+
+    test('is not read while data costs something', () async {
+      await syncNow();
+      await server.details.run();
+      expect(read(), 0);
+      expect((await appAssets())['a.jpg'].width, isNull);
+    });
+
+    test('reaches the app: camera, size, length, town and country', () async {
+      isFree = true;
+      await syncNow();
+      await server.details.run();
+      await syncNow();
+      final assets = await appAssets();
+      expect((assets['a.jpg'].width, assets['a.jpg'].height), (80, 120));
+      expect((assets['b.mov'].width, assets['b.mov'].durationMs), (64, 1000));
+      final exif = {for (final row in await ctx.db.select(ctx.db.remoteExifEntity).get()) row.assetId: row};
+      final a = exif[assets['a.jpg'].id]!;
+      expect((a.make, a.model, a.iso, a.exposureTime, a.country), ('Samsung', 'Galaxy S25', 50, '1/125', 'India'));
+      expect(a.city, isNotNull);
+      expect((exif[assets['b.mov'].id]!.city, exif[assets['b.mov'].id]!.country), ('Sydney', 'Australia'));
+
+      // nothing is read twice, also after a restart
+      final before = read();
+      await server.stop();
+      await startServer();
+      await syncNow();
+      await server.details.run();
+      expect(read(), before);
+      expect(server.details.of(server.library.items.first.entry), isNotNull);
+
+      Future<List<String>> find(Map<String, Object?> what) async {
+        final response = await client.post(uri('/api/search/metadata'), body: jsonEncode(what));
+        return [for (final item in jsonDecode(response.body)['assets']['items'] as List) item['originalFileName']];
+      }
+
+      expect(await find({'country': 'Australia'}), ['b.mov']);
+      expect(await find({'make': 'Samsung'}), ['a.jpg']);
+      expect(await find({'make': 'Nobody'}), isEmpty);
+      final countries = await client.get(uri('/api/search/suggestions?type=country'));
+      expect(jsonDecode(countries.body), ['Australia', 'India']);
+      final cities = await client.get(uri('/api/search/suggestions?type=city&country=Australia'));
+      expect(jsonDecode(cities.body), ['Sydney']);
+    });
+
+    test('one that is opened is read at once', () async {
+      await syncNow();
+      final id = DrimeServer.assetId(photo.id);
+      await client.get(uri('/api/assets/$id/original'));
+      final entry = server.library.entry(photo.id)!;
+      while (server.details.of(entry) == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(server.details.of(entry)!.model, 'Galaxy S25');
+    });
+
+    test('a new version of a file is read again, a place the person set stays', () async {
+      isFree = true;
+      await syncNow();
+      await server.details.run();
+      await client.patch(
+        uri('/api/assets/${DrimeServer.assetId(photo.id)}'),
+        body: jsonEncode({'latitude': 48.8584, 'longitude': 2.2945}),
+      );
+      await syncNow();
+      final exif = await ctx.db.select(ctx.db.remoteExifEntity).get();
+      final a = exif.singleWhere((row) => row.assetId == DrimeServer.assetId(photo.id));
+      expect((a.city, a.country), ('Paris', 'France'));
+      photo.data = Uint8List.fromList(fixture('plain.jpg'));
+      await server.library.refresh(force: true);
+      await server.details.run();
+      expect(server.details.of(server.library.entry(photo.id)!)!.model, isNull);
+    });
+
+    test('goes with the account', () async {
+      isFree = true;
+      await syncNow();
+      await server.details.run();
+      final entry = server.library.entry(photo.id)!;
+      expect(server.details.of(entry), isNotNull);
+      await client.post(uri('/api/auth/logout'));
+      expect(server.details.of(entry), isNull);
+      expect(File('${directory.path}/details.json').existsSync(), isFalse);
+      expect(Directory('${directory.path}/video-pictures').existsSync(), isFalse);
+    });
+
+    test('a video gets a picture of its own, made once', () async {
+      await syncNow();
+      final address = uri('/api/assets/${DrimeServer.assetId(video.id)}/thumbnail?size=thumbnail');
+      expect((await client.get(address)).statusCode, 404, reason: 'nothing can make one');
+      await server.stop();
+      final asked = <Uri>[];
+      videoPicture = (address) async {
+        asked.add(address);
+        final part = await client.get(address, headers: {'range': 'bytes=0-15'});
+        expect((part.statusCode, part.bodyBytes.length), (206, 16));
+        return Uint8List.fromList([1, 2, 3]);
+      };
+      await startServer();
+      await syncNow();
+      final again = uri('/api/assets/${DrimeServer.assetId(video.id)}/thumbnail?size=thumbnail');
+      final both = await Future.wait([client.get(again), client.get(again)]);
+      for (final picture in both) {
+        expect(picture.statusCode, 200);
+        expect(picture.bodyBytes, [1, 2, 3]);
+      }
+      expect(asked, hasLength(1));
+      // hidden: not without the PIN
+      await client.put(
+        uri('/api/assets'),
+        body: jsonEncode({
+          'ids': [DrimeServer.assetId(video.id)],
+          'visibility': 'locked',
+        }),
+      );
+      expect((await client.get(again)).statusCode, 401);
     });
   });
 
