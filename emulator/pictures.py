@@ -1,0 +1,42 @@
+"""Makes the pictures: python3 pictures.py <folder>. phone/ goes to the emulator, drime/<phone>/ into the small Drime."""
+import colorsys
+import io
+import os
+import sys
+
+from PIL import Image, ImageDraw
+
+out = sys.argv[1]
+
+
+def picture(index, hue, label, taken):
+    image = Image.new('RGB', (1200, 900))
+    draw = ImageDraw.Draw(image)
+    for y in range(900):
+        color = colorsys.hsv_to_rgb((hue + y / 9000) % 1, 0.55, 0.95 - y / 1800)
+        draw.line([(0, y), (1200, y)], fill=tuple(int(c * 255) for c in color))
+    draw.ellipse([350 + 20 * (index % 5), 200, 850, 700], fill=tuple(int(c * 255) for c in colorsys.hsv_to_rgb((hue + 0.5) % 1, 0.7, 0.9)))
+    draw.text((40, 40), label, fill='white', font_size=90)
+    exif = Image.Exif()
+    exif[0x010F], exif[0x0110], exif[0x0132] = 'Fotos', 'Test camera', taken
+    exif.get_ifd(0x8769)[0x9003] = taken
+    data = io.BytesIO()
+    image.save(data, 'JPEG', quality=88, exif=exif)
+    small = io.BytesIO()
+    image.resize((400, 300)).save(small, 'WEBP', quality=80)
+    return data.getvalue(), small.getvalue()
+
+
+def write(folder, name, data):
+    os.makedirs(f'{out}/{folder}', exist_ok=True)
+    with open(f'{out}/{folder}/{name}', 'wb') as file:
+        file.write(data)
+
+
+for i in range(24):
+    data, small = picture(i, i / 24, f'Drime {i + 1}', f'2026:10:{i % 28 + 1:02} 12:00:00')
+    write('drime/iPhone', f'IMG_{i + 1:04}.jpg', data)
+    write('drime/iPhone', f'IMG_{i + 1:04}.jpg.small', small)
+for i in range(6):
+    data, _ = picture(i, i / 6 + 0.05, f'Phone {i + 1}', f'2026:12:{i + 10} 09:30:00')
+    write('phone', f'PXL_{i + 1:04}.jpg', data)

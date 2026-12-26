@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# run.sh <apk>: starts the emulator, the small Drime and drive.py. See README.md.
+set -euo pipefail
+apk=$(realpath "$1")
+cd "$(dirname "$0")"
+sdk=${ANDROID_HOME:?}
+image="system-images;android-35;google_apis;x86_64"
+export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
+rm -rf out && mkdir -p out
+
+python3 pictures.py pictures
+yes 2>/dev/null | sdkmanager --install platform-tools emulator "$image" >/dev/null || true
+echo no | avdmanager create avd --force -n fotos -k "$image" -d pixel_7 >/dev/null
+emulator -avd fotos -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 \
+  >out/emulator.log 2>&1 &
+trap 'adb emu kill >/dev/null 2>&1 || true; kill $(jobs -p) 2>/dev/null || true' EXIT
+
+(cd ../mobile && exec dart run test/drime/serve_fake_drime.dart ../emulator/pictures/drime 18080 18081) >out/drime.log 2>&1 &
+timeout 300 adb wait-for-device
+timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+timeout 120 bash -c 'until grep -q ready out/drime.log; do sleep 1; done'
+echo "booted"
+
+adb reverse tcp:18080 tcp:18080
+adb reverse tcp:18081 tcp:18081
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell mkdir -p /sdcard/DCIM/Camera
+adb push pictures/phone/. /sdcard/DCIM/Camera/ >/dev/null
+adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null
+adb install -g "$apk" >/dev/null
+adb shell appops set dev.saurabhbansal.fotos MANAGE_MEDIA allow
+adb logcat -c
+adb logcat -v time >out/logcat.txt &
+
+python3 drive.py

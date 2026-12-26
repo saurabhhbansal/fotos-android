@@ -1,0 +1,238 @@
+"""Uses the app as a person would and checks what comes of it. Started by run.sh."""
+import hashlib
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import time
+import traceback
+import urllib.request
+import xml.etree.ElementTree as ET
+
+APP = 'dev.saurabhbansal.fotos'
+OUT = pathlib.Path('out')
+failed = []
+shots = 0
+
+
+def adb(*args, binary=False):
+    result = subprocess.run(['adb', *args], capture_output=True, timeout=90)
+    return result.stdout if binary else result.stdout.decode(errors='replace')
+
+
+def shell(command):
+    return adb('shell', command)
+
+
+def drime(path='state', **query):
+    query = '&'.join(f'{key}={value}' for key, value in query.items())
+    with urllib.request.urlopen(f'http://127.0.0.1:18080/test/{path}?{query}', timeout=20) as answer:
+        return json.load(answer)
+
+
+def check(what, ok, detail=''):
+    print(f"CHECK {what}: {'ok' if ok else 'FAILED'}{f' ({detail})' if detail != '' else ''}", flush=True)
+    if not ok:
+        failed.append(what)
+        shot('failed')
+    return ok
+
+
+def nodes():
+    for _ in range(4):
+        shell('uiautomator dump /sdcard/ui.xml')
+        text = shell('cat /sdcard/ui.xml')
+        try:
+            root = ET.fromstring(text[text.index('<?xml'):])
+        except (ValueError, ET.ParseError):
+            time.sleep(1)
+            continue
+        found = []
+        for node in root.iter('node'):
+            label = ' | '.join(part for part in (node.get('text'), node.get('content-desc'), node.get('hint')) if part)
+            box = [int(n) for n in re.findall(r'-?\d+', node.get('bounds'))]
+            found.append((label.replace('\n', ' '), box, node))
+        return found
+    return []
+
+
+def find(pattern, clickable=False):
+    matches = [n for n in nodes() if re.search(pattern, n[0], re.I) and (not clickable or n[2].get('clickable') == 'true')]
+    # the smallest one that says it
+    return min(matches, key=lambda n: (n[1][2] - n[1][0]) * (n[1][3] - n[1][1]), default=None)
+
+
+def wait(pattern, seconds=45):
+    end = time.time() + seconds
+    while time.time() < end:
+        if node := find(pattern):
+            return node
+        time.sleep(1)
+    return None
+
+
+def press(node):
+    left, top, right, bottom = node[1]
+    shell(f'input tap {(left + right) // 2} {(top + bottom) // 2}')
+    time.sleep(1.5)
+
+
+def tap(pattern, seconds=30):
+    node = wait(pattern, seconds)
+    if node is None:
+        shot('missing')
+        raise RuntimeError(f'"{pattern}" is not on the screen')
+    press(node)
+
+
+def back(times=1):
+    for _ in range(times):
+        shell('input keyevent BACK')
+        time.sleep(1.2)
+
+
+def scroll():
+    shell('input swipe 540 1700 540 700 300')
+    time.sleep(1)
+
+
+def seek(pattern, tries=6):
+    for _ in range(tries):
+        if node := find(pattern):
+            return node
+        scroll()
+    return None
+
+
+def shot(name):
+    global shots
+    shots += 1
+    path = OUT / f'{shots:02}-{name}'
+    path.with_suffix('.png').write_bytes(adb('exec-out', 'screencap', '-p', binary=True))
+    path.with_suffix('.txt').write_text('\n'.join(f'{box} {label}' for label, box, _ in nodes() if label))
+
+
+def on_phone():
+    return set(shell('ls /sdcard/DCIM/Camera').split())
+
+
+def backed_up():
+    mine = {hashlib.sha256(p.read_bytes()).hexdigest(): p.name for p in pathlib.Path('pictures/phone').iterdir()}
+    return {mine[f['sha']]: f for f in drime()['files'] if f['sha'] in mine and not f['trashed']}
+
+
+def until(test, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if test():
+            return True
+        time.sleep(2)
+    return test()
+
+
+# --- what a person does
+
+
+def sign_in():
+    shell(f'monkey -p {APP} -c android.intent.category.LAUNCHER 1')
+    check('the app starts', wait('Sign in with Drime', 90) is not None)
+    shot('sign-in')
+    tap('Use an access token')
+    tap('Access token', 10)
+    shell('input text access-1')
+    time.sleep(1)
+    tap('^Connect$')
+    check('it tells of the iPhone', wait('Another phone uses this Drime', 40) is not None)
+    shot('other-phone')
+
+
+def only_view():
+    tap('Only view photos here')
+    check('the timeline opens', wait('Photos', 60) is not None)
+    time.sleep(12)
+    shot('view-only-timeline')
+
+
+def home():
+    tap('^Photos')
+    time.sleep(1)
+
+
+def look_around():
+    for tab in ('Search', 'Albums', 'Library'):
+        tap(f'^{tab}')
+        time.sleep(3)
+        shot(tab.lower())
+    home()
+
+
+def account():
+    node = find('Test$|Signed in as|Logged in as')
+    press(node) if node else shell('input tap 1000 180')
+    time.sleep(2)
+
+
+def take_over():
+    account()
+    shot('account')
+    check('the account page says that this phone only looks', find('only shows your photos') is not None)
+    tap('Back up from here')
+    tap('^Confirm$')
+    time.sleep(2)
+    check('and no longer does after taking over', find('only shows your photos') is None)
+    back()
+
+
+def back_up():
+    tap('Backup|cloud|Back up')
+    time.sleep(2)
+    shot('backup')
+    tap('^Select')
+    time.sleep(3)
+    shot('backup-albums')
+    tap('Camera', 20)
+    time.sleep(1)
+    shot('backup-album-chosen')
+    back()
+    time.sleep(3)
+    shot('backup-ready')
+    node = find('Enable backup|Turn on backup|^Backup .*off') or seek('Enable backup')
+    if node:
+        press(node)
+    until(lambda: len(backed_up()) == 6, 180)
+    check('all pictures of the phone are in Drime, byte for byte', len(backed_up()) == 6, len(backed_up()))
+    shot('backed-up')
+    back()
+
+
+def settings():
+    account()
+    tap('^Settings')
+    time.sleep(1)
+    shot('settings')
+    if node := seek('^About'):
+        press(node)
+        time.sleep(3)
+        shot('about')
+        back()
+    back(2)
+
+
+def run(*steps):
+    for step in steps:
+        try:
+            step()
+        except Exception as error:  # noqa: BLE001 - every step gets its try, and its trace
+            traceback.print_exc()
+            check(step.__name__.replace('_', ' '), False, error)
+            shell(f'am start -n {APP}/.MainActivity')
+
+
+run(sign_in, only_view, look_around, take_over, back_up, home, look_around, settings)
+check('nothing was asked of Drime that it does not know', not drime()['refused'], len(drime()['refused']))
+log = (OUT / 'logcat.txt').read_text(errors='replace')
+check('no crash', 'FATAL EXCEPTION' not in log and f'Fatal signal' not in log)
+print('\n'.join(line[:300] for line in log.splitlines() if re.search(r'flutter.*(severe|exception|error)', line, re.I))[:6000])
+print(*drime()['refused'], sep='\n')
+sys.exit(1 if failed else 0)

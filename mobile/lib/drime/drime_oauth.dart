@@ -8,7 +8,8 @@ import 'package:crypto/crypto.dart';
 /// (`App/Drime/OAuthCore.swift`).
 abstract final class DrimeOAuth {
   static const clientId = 'phot_1dfbee010e640e3a';
-  static final site = Uri.parse('https://app.drime.cloud');
+  /// Another one only in the build for the emulator test, which has its own small Drime
+  static final site = Uri.parse(const String.fromEnvironment('DRIME_SITE', defaultValue: 'https://app.drime.cloud'));
   static const callbackPath = '/oauth/callback';
   static const doneScheme = 'fotos';
   static const doneUrl = 'fotos://drime-connected';

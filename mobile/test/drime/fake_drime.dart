@@ -18,6 +18,9 @@ class FakeFile {
   bool trashed = false;
   bool pictured;
   int pictureVersion = 1;
+
+  /// The small picture, if a real one is needed
+  Uint8List? picture;
   Map<String, dynamic>? metadata;
 
   FakeFile(
@@ -93,10 +96,13 @@ class FakeDrime {
   /// Another origin, as in reality: the token must not follow there
   Uri get storage => Uri.parse('http://127.0.0.1:${_storageServer.port}');
 
-  Future<void> start() async {
-    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  /// Answers what is asked under `/test/`, for a test in another process
+  Object Function(String path, Map<String, String> query)? control;
+
+  Future<void> start({int port = 0, int storagePort = 0}) async {
+    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
     _server.listen(_serve);
-    _storageServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    _storageServer = await HttpServer.bind(InternetAddress.loopbackIPv4, storagePort);
     _storageServer.listen(_serve);
   }
 
@@ -178,6 +184,9 @@ class FakeDrime {
     final query = request.uri.queryParameters;
     final bearer = request.headers.value('authorization');
 
+    if (control case final answer? when path.startsWith('/test/')) {
+      return _ok(answer(path.substring(6), query));
+    }
     if (path.startsWith('storage/')) {
       if (bearer != null) {
         refused.add('token sent to the storage');
@@ -202,7 +211,7 @@ class FakeDrime {
       final parts = path.split('/');
       final file = files[int.parse(parts[2])]!;
       return '${file.pictureVersion}' == parts[3]
-          ? (200, Uint8List.fromList(utf8.encode('small ${file.name}')), const {'content-type': 'image/webp'})
+          ? (200, file.picture ?? Uint8List.fromList(utf8.encode('small ${file.name}')), const {'content-type': 'image/webp'})
           : _missing;
     }
     final json = bytes.isEmpty ? const <String, dynamic>{} : jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
