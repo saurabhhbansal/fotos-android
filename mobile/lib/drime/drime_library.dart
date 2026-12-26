@@ -778,7 +778,7 @@ class DrimeLibrary {
     if (_files[entry.id] case (final known, _)) {
       return known;
     }
-    if (await _isTrashed(entry.id) || await _isAppFile(entry)) {
+    if (await isTrashed(entry.id) || await _isAppFile(entry)) {
       return null;
     }
     final stored = entry.copyWith({'file_hash': hash});
@@ -804,7 +804,7 @@ class DrimeLibrary {
     return null;
   }
 
-  Future<bool> _isTrashed(int id) async {
+  Future<bool> isTrashed(int id) async {
     var trash = _trashed;
     if (trash == null || _now().difference(trash.at) > const Duration(minutes: 2)) {
       _trashed = trash = (at: _now(), ids: (await api.trashed()).keys.toSet());
@@ -830,7 +830,7 @@ class DrimeLibrary {
   /// then may one be removed from the phone.
   Future<bool> proves(int id, File file) async {
     final entry = _files[id]?.$1;
-    if (entry == null || await _isTrashed(id) || !file.existsSync()) {
+    if (entry == null || await isTrashed(id) || !file.existsSync()) {
       return false;
     }
     final size = await file.length();

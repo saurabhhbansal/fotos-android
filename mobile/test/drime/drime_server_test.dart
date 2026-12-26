@@ -856,6 +856,69 @@ void main() {
     });
   });
 
+  group('duplicates in Drime', () {
+    late FakeFile first;
+    late FakeFile second;
+    late FakeFile other;
+
+    setUp(() async {
+      final root = drime.folder('Camera uploads');
+      first = drime.file('IMG_1.JPG', drime.folder('iPhone', root), [1, 2, 3]);
+      second = drime.file('IMG_1 copy.JPG', drime.folder('Galaxy S25', root), [1, 2, 3]);
+      other = drime.file('IMG_2.JPG', drime.folder('iPhone', root), [4]);
+      await syncNow();
+    });
+
+    String id(FakeFile file) => DrimeServer.assetId(file.id);
+    Future<http.Response> call(Object body) => client.post(uri('/api/drime/duplicates'), body: jsonEncode(body));
+    Future<List<List<String>>> groups() async => [
+      for (final group in jsonDecode((await call({})).body)['groups'] as List)
+        [for (final copy in group as List) '${copy['id']} ${copy['folder']}'],
+    ];
+
+    test('one stays, with the albums, the favorite and the captions of the others', () async {
+      expect(await groups(), [
+        ['${id(first)} iPhone', '${id(second)} Galaxy S25'],
+      ]);
+      await api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(
+          ids: [id(second)],
+          isFavorite: const Optional.present(true),
+          description: const Optional.present('By the sea'),
+        ),
+      );
+      final album = (await api.albumsApi.createAlbum(
+        CreateAlbumDto(albumName: 'Summer', assetIds: Optional.present([id(second)])),
+      ))!;
+      expect((await groups()).single.first, startsWith(id(second)), reason: 'the one there is more about');
+
+      expect((await call({'keep': id(first), 'remove': [id(second)]})).statusCode, 200);
+      expect((first.trashed, second.trashed, other.trashed), (false, true, false));
+      await syncNow();
+      final kept = (await appAssets())['IMG_1.JPG'];
+      expect(kept.isFavorite, isTrue);
+      expect((await api.assetsApi.getAssetInfo(id(first)))!.exifInfo.orElse(null)?.description.orElse(null), 'By the sea');
+      expect((await api.albumsApi.getAlbumInfo(album.id))!.assetCount, 1);
+      expect(await groups(), isEmpty);
+    });
+
+    test('nothing goes when it is not the same, or Drime can’t confirm the copy that stays', () async {
+      expect((await call({'keep': id(first), 'remove': [id(other)]})).statusCode, 409);
+      expect((await call({'keep': id(first), 'remove': [id(first)]})).statusCode, 409);
+      expect((await call({'keep': id(first), 'remove': <String>[]})).statusCode, 409);
+      drime.broken.add(first.id);
+      expect((await call({'keep': id(first), 'remove': [id(second)]})).statusCode, 409);
+      expect(drime.files.values.any((file) => file.trashed), isFalse);
+    });
+
+    test('hidden ones are not told of', () async {
+      await api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(ids: [id(first)], visibility: const Optional.present(openapi.AssetVisibility.locked)),
+      );
+      expect(await groups(), isEmpty);
+    });
+  });
+
   group('the editor', () {
     late FakeFile photo;
     late List<({String? localId, List<int>? data})> made;

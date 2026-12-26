@@ -172,6 +172,9 @@ class DrimeKeeper {
 
 typedef _Start = ({SendPort ready, RootIsolateToken token, String directory, String database, Uint8List places});
 
+/// One of several files with the same content; the folder is below "Camera uploads".
+typedef DrimeFileCopy = ({String id, String folder, int size});
+
 /// The connection of this engine to the server.
 class DrimeService {
   static DrimeService? _instance;
@@ -296,6 +299,18 @@ class DrimeService {
 
   /// Returns once the edited picture is there. With a recipe that does nothing the photo is the original again.
   Future<void> edit(String asset, EditRecipe recipe) => call('edits', {'id': asset, 'recipe': recipe.toJson()});
+
+  /// Files in Drime with the same content; the one to keep comes first.
+  Future<List<List<DrimeFileCopy>>> duplicates() async => [
+    for (final group in (await call('duplicates'))['groups'] as List)
+      [
+        for (final item in group as List)
+          (id: item['id'] as String, folder: item['folder'] as String, size: item['size'] as int),
+      ],
+  ];
+
+  /// [remove] go to Drime's trash, after Drime confirmed the copy that stays.
+  Future<void> merge(String keep, List<String> remove) => call('duplicates', {'keep': keep, 'remove': remove});
 
   /// Waits while the server looks at pictures, which it does as long as the phone allows it, but at most [minutes].
   Future<void> look(int minutes) => call('look', {'minutes': minutes});

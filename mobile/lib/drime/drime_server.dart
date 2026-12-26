@@ -17,6 +17,7 @@ import 'package:immich_mobile/drime/smart/people.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
 
+part 'drime_server_duplicates.dart';
 part 'drime_server_edits.dart';
 part 'drime_server_library.dart';
 part 'drime_server_smart.dart';
@@ -293,6 +294,8 @@ class DrimeServer {
       case 'POST /api/drime/backup/cancel':
         _cancelled.add('${(await _body(request))['job']}');
         return _reply(request, const <String, Object?>{});
+      case 'POST /api/drime/duplicates':
+        return _duplicates(request);
       case 'POST /api/drime/edits':
         return _edits(request);
       case 'POST /api/drime/look':

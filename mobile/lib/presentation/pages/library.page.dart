@@ -2,19 +2,16 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/store.dart';
-import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/extensions/asyncvalue_extensions.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/images/local_album_thumbnail.widget.dart';
 import 'package:immich_mobile/presentation/widgets/images/remote_image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
-import 'package:immich_mobile/presentation/widgets/people/partner_user_avatar.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/user.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/trips.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
-import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/image_url_builder.dart';
 import 'package:immich_mobile/widgets/common/immich_sliver_app_bar.dart';
@@ -71,9 +68,9 @@ class _ActionButtonGrid extends ConsumerWidget {
             Row(
               children: [
                 _ActionButton(
-                  icon: Icons.link_outlined,
-                  onTap: () => context.pushRoute(const SharedLinkRoute()),
-                  label: context.t.shared_links,
+                  icon: Icons.filter_none_rounded,
+                  onTap: () => context.pushRoute(const DuplicatesRoute()),
+                  label: context.t.duplicates,
                 ),
                 isTrashEnable ? const SizedBox(width: 8) : const SizedBox.shrink(),
                 isTrashEnable
@@ -140,6 +137,7 @@ class _CollectionCards extends StatelessWidget {
             _PlacesCollectionCard(),
             _LocalAlbumsCollectionCard(),
             _MemoriesCollectionCard(),
+            _TripsCollectionCard(),
           ],
         ),
       ),
@@ -406,24 +404,83 @@ class _MemoriesCollectionCard extends ConsumerWidget {
   }
 }
 
-@visibleForTesting
-final sharedWithPartnerProvider = StreamProvider.autoDispose<Iterable<Partner>>((ref) {
-  final currentUser = ref.watch(currentUserProvider);
-  if (currentUser == null) {
-    // TODO: Refactor with a route guard to avoid this check in every provider
-    return const .empty();
-  }
+class _TripsCollectionCard extends ConsumerWidget {
+  const _TripsCollectionCard();
 
-  return ref.watch(partnerServiceProvider).search(currentUser.id, .sharedWith);
-});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final trips = ref.watch(tripsProvider);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isTablet = constraints.maxWidth > 600;
+        final widthFactor = isTablet ? 0.25 : 0.5;
+        final size = context.width * widthFactor - 20.0;
+
+        return GestureDetector(
+          onTap: () => context.pushRoute(const TripsRoute()),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                height: size,
+                width: size,
+                decoration: BoxDecoration(
+                  borderRadius: const BorderRadius.all(Radius.circular(20)),
+                  gradient: LinearGradient(
+                    colors: [context.colorScheme.primary.withAlpha(30), context.colorScheme.primary.withAlpha(25)],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                  ),
+                ),
+                child: trips.widgetWhen(
+                  onLoading: () => const Center(child: CircularProgressIndicator()),
+                  onData: (trips) {
+                    return GridView.count(
+                      crossAxisCount: 2,
+                      padding: const EdgeInsets.all(12),
+                      crossAxisSpacing: 8,
+                      mainAxisSpacing: 8,
+                      physics: const NeverScrollableScrollPhysics(),
+                      children: trips.take(4).map((trip) {
+                        final cover = trip.assets[trip.assets.length ~/ 2];
+                        return ClipRRect(
+                          borderRadius: const BorderRadius.all(Radius.circular(10)),
+                          child: Thumbnail.remote(
+                            remoteId: cover.id,
+                            thumbhash: cover.thumbHash ?? "",
+                            fit: BoxFit.cover,
+                          ),
+                        );
+                      }).toList(),
+                    );
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(8.0),
+                child: Text(
+                  context.t.trips,
+                  style: context.textTheme.titleSmall?.copyWith(
+                    color: context.colorScheme.onSurface,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
 
 class _QuickAccessItem {
   final Widget leading;
   final String title;
   final VoidCallback onTap;
-  final EdgeInsetsGeometry? contentPadding;
 
-  const _QuickAccessItem({required this.leading, required this.title, required this.onTap, this.contentPadding});
+  const _QuickAccessItem({required this.leading, required this.title, required this.onTap});
 }
 
 class _QuickAccessButtonList extends ConsumerWidget {
@@ -433,9 +490,6 @@ class _QuickAccessButtonList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final partnerSharedWithAsync = ref.watch(sharedWithPartnerProvider);
-    final partners = partnerSharedWithAsync.valueOrNull ?? [];
-
     final items = [
       _QuickAccessItem(
         leading: const Icon(Icons.folder_outlined, size: 26),
@@ -447,18 +501,6 @@ class _QuickAccessButtonList extends ConsumerWidget {
         title: context.t.locked_folder,
         onTap: () => context.pushRoute(const LockedFolderRoute()),
       ),
-      _QuickAccessItem(
-        leading: const Icon(Icons.group_outlined, size: 26),
-        title: context.t.partners,
-        onTap: () => context.pushRoute(const PartnerRoute()),
-      ),
-      for (final partner in partners)
-        _QuickAccessItem(
-          contentPadding: const EdgeInsets.only(left: 12.0, right: 18.0),
-          leading: PartnerUserAvatar(userId: partner.id, name: partner.name),
-          title: context.t.partner_list_user_photos(user: partner.name),
-          onTap: () => context.pushRoute(PartnerDetailRoute(partner: partner)),
-        ),
     ];
 
     return SliverPadding(
@@ -496,7 +538,6 @@ class _QuickAccessButtonList extends ConsumerWidget {
                     bottomRight: Radius.circular(isLast ? _tileRadius : 0),
                   ),
                 ),
-                contentPadding: item.contentPadding,
                 leading: item.leading,
                 title: Text(item.title, style: context.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w500)),
                 onTap: item.onTap,

@@ -118,6 +118,36 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
     }).get();
   }
 
+  /// Everything that says where it was taken; hidden and removed photos are left out.
+  Future<List<({RemoteAsset asset, double lat, double lon, String? city, String? country})>> getPlacedAssets(
+    String userId,
+  ) {
+    final exif = _db.remoteExifEntity;
+    final query =
+        _db.remoteAssetEntity.select().join([
+          innerJoin(exif, exif.assetId.equalsExp(_db.remoteAssetEntity.id), useColumns: false),
+        ])..where(
+          _db.remoteAssetEntity.ownerId.equals(userId) &
+              _db.remoteAssetEntity.deletedAt.isNull() &
+              _db.remoteAssetEntity.visibility.isInValues([AssetVisibility.timeline, AssetVisibility.archive]) &
+              exif.latitude.isNotNull() &
+              exif.longitude.isNotNull(),
+        );
+    query.addColumns([exif.latitude, exif.longitude, exif.city, exif.country]);
+
+    return query
+        .map(
+          (row) => (
+            asset: row.readTable(_db.remoteAssetEntity).toDto(),
+            lat: row.read(exif.latitude)!,
+            lon: row.read(exif.longitude)!,
+            city: row.read(exif.city),
+            country: row.read(exif.country),
+          ),
+        )
+        .get();
+  }
+
   Future<void> trash(List<String> ids) {
     return _db.batch((batch) async {
       for (final id in ids) {

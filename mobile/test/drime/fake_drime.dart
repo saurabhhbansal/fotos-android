@@ -330,7 +330,7 @@ class FakeDrime {
           file.metadata = json;
           return _ok({'status': 'success'});
         case 'verify-integrity':
-          final verified = file.sha == json['sha256'];
+          final verified = file.sha == json['sha256'] && !broken.contains(file.id);
           return _ok({'verified': verified, 'serverHash': file.sha});
       }
     }
@@ -339,6 +339,9 @@ class FakeDrime {
   }
 
   int pageSize = 1000;
+
+  /// Files that are no longer what their hash says
+  final broken = <int>{};
 
   (int, Object, Map<String, String>) _storage(HttpRequest request, String path, Uint8List bytes) {
     final query = request.uri.queryParameters;

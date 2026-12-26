@@ -178,6 +178,39 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     return found;
   }
 
+  /// Files of this phone with the same content, by it, each with the folders it is in. What is hidden stays out.
+  Future<List<List<({LocalAsset asset, List<String> folders})>>> getCopies() async {
+    final local = _db.localAssetEntity;
+    final other = _db.alias(local, 'other');
+    final query =
+        local.select().join([
+            leftOuterJoin(_db.localAlbumAssetEntity, _db.localAlbumAssetEntity.assetId.equalsExp(local.id)),
+            leftOuterJoin(_db.localAlbumEntity, _db.localAlbumEntity.id.equalsExp(_db.localAlbumAssetEntity.albumId)),
+          ])
+          ..where(
+            local.checksum.isNotNull() &
+                existsQuery(other.selectOnly()
+                  ..addColumns([other.id])
+                  ..where(other.checksum.equalsExp(local.checksum) & other.id.equalsExp(local.id).not())) &
+                notExistsQuery(_db.remoteAssetEntity.selectOnly()
+                  ..addColumns([_db.remoteAssetEntity.id])
+                  ..where(
+                    _db.remoteAssetEntity.checksum.equalsExp(local.checksum) &
+                        _db.remoteAssetEntity.visibility.isInValues([AssetVisibility.locked, AssetVisibility.hidden]),
+                  )),
+          )
+          ..orderBy([OrderingTerm.desc(local.createdAt), OrderingTerm.asc(local.id)]);
+    final groups = <String, Map<String, ({LocalAsset asset, List<String> folders})>>{};
+    for (final row in await query.get()) {
+      final asset = row.readTable(local).toDto();
+      final item = (groups[asset.checksum!] ??= {})[asset.id] ??= (asset: asset, folders: <String>[]);
+      if (row.readTableOrNull(_db.localAlbumEntity)?.name case final folder?) {
+        item.folders.add(folder);
+      }
+    }
+    return [for (final group in groups.values) group.values.toList()];
+  }
+
   Future<RemovalCandidatesResult> getRemovalCandidates(
     String userId,
     DateTime cutoffDate, {
