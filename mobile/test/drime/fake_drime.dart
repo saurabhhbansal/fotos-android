@@ -109,6 +109,11 @@ class FakeDrime {
   };
   final _objects = <String, Uint8List>{};
 
+  /// Access of a server for assistants, which has a sign-in of its own
+  static const serverAccess = 'server-access';
+  static const _serverClient = 'foto_86a06ef1c60a99d5';
+  String? serverChallenge;
+
   String access = 'access-1';
   String refresh = 'refresh-1';
   int expiresIn = 3600;
@@ -230,7 +235,7 @@ class FakeDrime {
     if (path.startsWith('/oauth/token')) {
       return _token(Uri.splitQueryString(utf8.decode(bytes)));
     }
-    if (bearer != 'Bearer $access') {
+    if (bearer != 'Bearer $access' && bearer != 'Bearer $serverAccess') {
       return (401, {'message': 'Unauthenticated.'}, const {});
     }
     if (path.startsWith('/thumbs/')) {
@@ -312,6 +317,12 @@ class FakeDrime {
       case 'POST folders':
         final parent = json['parentId'];
         return _ok({'folder': folder(json['name'] as String, parent == null ? null : files[parent]).json});
+      case 'POST uploads':
+        // as the server for assistants sends it, taken out of its form by test/drime/agent_worker.mjs
+        final stored = _put(
+          FakeFile(_next++, json['name'] as String, json['parentId'] as int, data: base64Decode(json['data'] as String)),
+        );
+        return _ok({'status': 'success', 'fileEntry': stored.json});
       case 'POST file-entries/hash/check':
         final file = files.values.where((f) => !f.folder && f.hashed && f.sha == json['fileHash']).firstOrNull;
         return _ok({'exists': file != null, 'entry': file?.json});
@@ -466,6 +477,18 @@ class FakeDrime {
 
   /// As Drime: a renewal ends both old tokens at once, and a refresh token that comes twice ends everything.
   (int, Object, Map<String, String>) _token(Map<String, String> form) {
+    if (form['client_id'] == _serverClient) {
+      final proof = base64Url.encode(sha256.convert(utf8.encode(form['code_verifier'] ?? '')).bytes).replaceAll('=', '');
+      return form['code'] == 'for-server' && proof == serverChallenge
+          ? _ok({
+              'access_token': serverAccess,
+              'refresh_token': 'server-refresh',
+              'token_type': 'Bearer',
+              'expires_in': 3600,
+              'scope': 'files.write',
+            })
+          : (400, {'error': 'invalid_grant'}, const {});
+    }
     if (form['grant_type'] == 'authorization_code') {
       final proof = base64Url.encode(sha256.convert(utf8.encode(form['code_verifier']!)).bytes).replaceAll('=', '');
       if (form['code'] != 'good' || proof != challenge) {

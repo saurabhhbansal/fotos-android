@@ -357,7 +357,7 @@ class SharedAlbums {
           if (!foreign.contains(entry.id)) (entry: entry, content: await api.children(entry)),
       ];
       bool isOurs(DrimeEntry entry) =>
-          const {folderName, 'Synced Albums', 'AI Assistants'}.contains(entry.name) ||
+          const {folderName, 'Synced Albums', 'AI Assistants', 'AI Assistants (Android)'}.contains(entry.name) ||
           entry.name.startsWith('analysis-v');
       final ours =
           own.where((folder) => folder.content.any(isOurs)).firstOrNull ??
@@ -367,6 +367,13 @@ class SharedAlbums {
       }
     }
     return create ? api.folder(named.any((entry) => entry.name == _name) ? _spare : _name, null) : null;
+  }
+
+  /// A folder of the app that is not shared. The one for shared albums is made as well: by it every app knows the folder
+  /// they lie in.
+  Future<DrimeEntry> appFolder(String name) async {
+    await _root(create: true);
+    return api.folder(name, await _home(create: true));
   }
 
   Future<DrimeEntry?> _root({required bool create}) async {

@@ -9,6 +9,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
+import 'package:immich_mobile/drime/agents/agent_center.dart';
+import 'package:immich_mobile/drime/agents/cloudflare.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
@@ -24,6 +26,7 @@ import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/services/api.service.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// The tokens for Drime, encrypted with a key of the phone's keystore
@@ -42,6 +45,21 @@ class DrimeSecureStore implements DrimeTokenStore {
   @override
   Future<void> write(DrimeTokens? tokens) =>
       tokens == null ? _storage.delete(key: _key) : _storage.write(key: _key, value: jsonEncode(tokens.toJson()));
+}
+
+/// The keys of the server for AI assistants, kept like the tokens
+class AgentSecureVault implements AgentVault {
+  static const _key = 'drime.agents';
+  final FlutterSecureStorage _storage;
+
+  const AgentSecureVault([this._storage = const FlutterSecureStorage()]);
+
+  @override
+  Future<String?> read() => _storage.read(key: _key);
+
+  @override
+  Future<void> write(String? text) =>
+      text == null ? _storage.delete(key: _key) : _storage.write(key: _key, value: text);
 }
 
 /// What stays the same for this installation: the secret of the server, its port and the folder of this phone in Drime
@@ -171,7 +189,15 @@ class DrimeKeeper {
   }
 }
 
-typedef _Start = ({SendPort ready, RootIsolateToken token, String directory, String database, Uint8List places});
+typedef _Start = ({
+  SendPort ready,
+  RootIsolateToken token,
+  String directory,
+  String database,
+  Uint8List places,
+  Uint8List agents,
+  String app,
+});
 
 /// One of several files with the same content; the folder is below "Camera uploads".
 typedef DrimeFileCopy = ({String id, String folder, int size});
@@ -263,6 +289,8 @@ class DrimeService {
     final directory = Directory('${support.path}/drime');
     final installation = await DrimeInstallation.open(directory, _deviceName);
     final places = await rootBundle.load('assets/places.bin');
+    final agents = await rootBundle.load('assets/agent-server.js');
+    final package = await PackageInfo.fromPlatform();
     final ready = ReceivePort();
     await Isolate.spawn<_Start>(
       _serve,
@@ -272,6 +300,8 @@ class DrimeService {
         directory: directory.path,
         database: '${(await getApplicationDocumentsDirectory()).path}/immich.sqlite',
         places: Uint8List.sublistView(places),
+        agents: Uint8List.sublistView(agents),
+        app: '${package.version} (${package.buildNumber}, Android)',
       ),
       debugName: 'drime',
       errorsAreFatal: false,
@@ -292,6 +322,7 @@ class DrimeService {
     final directory = Directory(start.directory);
     final installation = await DrimeInstallation.open(directory, () async => throw StateError('already named'));
     final places = DrimePlaceNames(start.places);
+    final agentServer = AgentServerCode(start.agents);
     final connectivity = ConnectivityApi();
     final phone = AndroidSmartPhone(
       database: start.database,
@@ -310,6 +341,15 @@ class DrimeService {
         videoPicture: phone.videoPicture,
         edit: phone.edit,
         isFree: isFree,
+        agents: (server, host) => AgentCenter(
+          api: server.api,
+          host: host,
+          vault: const AgentSecureVault(),
+          directory: directory,
+          isFree: isFree,
+          code: agentServer,
+          app: start.app,
+        ),
         smart: models == null
             ? null
             : (server, account) => SmartIndex(
@@ -404,6 +444,10 @@ class DrimeService {
       client.close(force: true);
     }
   }
+
+  /// What the page "AI assistants" shows, after `action` was done (see [AgentCenter.act]).
+  Future<Map<String, dynamic>> agents([String action = 'state', Map<String, Object?> how = const {}]) =>
+      call('agents', {...how, 'action': action});
 
   /// Files in Drime with the same content; the one to keep comes first.
   Future<List<List<DrimeFileCopy>>> duplicates() async => [

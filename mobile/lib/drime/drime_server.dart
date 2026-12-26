@@ -1,11 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart' show mergeSort;
 import 'package:crypto/crypto.dart';
+import 'package:immich_mobile/drime/agents/agent_applier.dart';
+import 'package:immich_mobile/drime/agents/agent_catalog.dart';
+import 'package:immich_mobile/drime/agents/agent_center.dart';
+import 'package:immich_mobile/drime/agents/agent_format.dart';
+import 'package:immich_mobile/drime/agents/agent_labels.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_details.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
@@ -16,10 +22,15 @@ import 'package:immich_mobile/drime/drime_records.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/shared_notes.dart';
+import 'package:immich_mobile/drime/smart/face_groups.dart';
 import 'package:immich_mobile/drime/smart/people.dart';
+import 'package:immich_mobile/drime/smart/people_edits.dart';
+import 'package:immich_mobile/drime/smart/people_fit.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
+import 'package:immich_mobile/drime/smart/smart_reader.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
 
+part 'drime_server_agents.dart';
 part 'drime_server_duplicates.dart';
 part 'drime_server_edits.dart';
 part 'drime_server_library.dart';
@@ -52,6 +63,9 @@ class DrimeServer {
 
   /// Looks at the pictures of an account; null: this phone can't
   final SmartIndex? Function(DrimeServer server, int account)? smart;
+
+  /// Keeps the connection to AI assistants; null: there is none
+  final AgentCenter Function(DrimeServer server, AgentHost host)? agents;
   final String secret;
   final Directory directory;
 
@@ -59,6 +73,8 @@ class DrimeServer {
   DrimeAccount? _account;
   _SignIn? _signIn;
   SmartIndex? _smart;
+  late final _agentSide = _AgentSide(this);
+  AgentCenter? _agents;
 
   /// What the app holds since its last completed sync: item → fingerprint. null: unknown, it has to start from nothing.
   Map<String, String>? _synced;
@@ -89,6 +105,7 @@ class DrimeServer {
     this.videoPicture,
     this.edit,
     this.smart,
+    this.agents,
     Future<bool> Function()? isFree,
     this.heartbeat = const Duration(seconds: 10),
   }) : details = DrimeDetailsStore(api, library, directory: directory, isFree: isFree ?? () async => false),
@@ -121,6 +138,8 @@ class DrimeServer {
     if (_account != null) {
       unawaited(_read());
     }
+    _agents = agents?.call(this, _agentSide);
+    await _agents?.load();
     server.listen((request) => unawaited(_serve(request)));
   }
 
@@ -131,6 +150,7 @@ class DrimeServer {
     }
     await _server?.close(force: true);
     _reading?.cancel();
+    await _agents?.close();
     await _smart?.close();
     await details.close();
     await library.close();
@@ -309,6 +329,9 @@ class DrimeServer {
         return _duplicates(request);
       case 'POST /api/drime/share':
         return _share(request);
+      case 'POST /api/drime/agents' when _agents != null:
+        final body = await _body(request);
+        return _reply(request, await _agents!.act('${body['action']}', body));
       case 'POST /api/drime/edits':
         return _edits(request);
       case 'POST /api/drime/look':
@@ -464,6 +487,7 @@ class DrimeServer {
 
   void _libraryChanged() {
     _tellChange();
+    _agents?.libraryChanged();
     _reading ??= Timer(const Duration(seconds: 5), () {
       _reading = null;
       unawaited(_read());
@@ -615,6 +639,8 @@ class DrimeServer {
 
   /// Signs this phone out. The authorization stays at Drime: ending it there would end it on every device of the account.
   Future<void> _forget() async {
+    await _agents?.signedOut();
+    await _agentSide.forget();
     // what was changed here a moment ago
     await library.share().timeout(const Duration(seconds: 5), onTimeout: () {}).catchError((_) {});
     await api.tokens.replace(null);

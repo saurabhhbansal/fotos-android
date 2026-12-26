@@ -337,4 +337,95 @@ class SmartStore {
     }
     _db.execute('UPDATE person SET changed = ? WHERE id = ?', [now.millisecondsSinceEpoch, person]);
   });
+
+  // Changes somebody else makes for the person, which can be taken back
+
+  /// These faces are [person], as if somebody had said so. `create`: makes the person, with this name.
+  void assign(Iterable<int> faces, String person, DateTime now, {String? create}) => _together(() {
+    final time = now.millisecondsSinceEpoch;
+    if (create != null) {
+      _db.execute('INSERT OR IGNORE INTO person (id, name, created, changed) VALUES (?, ?, ?, ?)', [
+        person,
+        create,
+        time,
+        time,
+      ]);
+    }
+    for (final face in faces) {
+      _db.execute('UPDATE face SET person = ?, manual = 1 WHERE id = ?', [person, face]);
+    }
+    _db.execute('UPDATE person SET changed = ? WHERE id = ?', [time, person]);
+  });
+
+  Map<int, List<Object?>> _faceRows() => {
+    for (final row in _db.select('SELECT id, person, manual, not_people FROM face'))
+      row['id'] as int: [row['person'], row['manual'], row['not_people']],
+  };
+
+  Map<String, List<Object?>> _personRows() => {
+    for (final row in _db.select('SELECT id, name, birth_date, hidden, created FROM person'))
+      row['id'] as String: [row['name'], row['birth_date'], row['hidden'], row['created']],
+  };
+
+  /// Does [change] and returns what [takeBack] needs; null: it changed nothing.
+  Map<String, Object?>? remembered(void Function() change) {
+    final (faces, people) = (_faceRows(), _personRows());
+    change();
+    final (facesNow, peopleNow) = (_faceRows(), _personRows());
+    bool isSame(List<Object?>? a, List<Object?>? b) => jsonEncode(a) == jsonEncode(b);
+    final undo = {
+      'faces': [
+        for (final MapEntry(key: id, value: was) in faces.entries)
+          if (!isSame(was, facesNow[id])) {'id': id, 'was': was, 'now': facesNow[id]},
+      ],
+      'people': [
+        for (final id in {...people.keys, ...peopleNow.keys})
+          if (!isSame(people[id], peopleNow[id])) {'id': id, 'was': people[id], 'now': peopleNow[id]},
+      ],
+    };
+    return undo.values.every((changes) => changes.isEmpty) ? null : undo;
+  }
+
+  /// How many faces and people are as they were again. One that was changed since stays as it is.
+  int takeBack(Map<String, dynamic> undo, DateTime now) => _together(() {
+    var count = 0;
+    final time = now.millisecondsSinceEpoch;
+    // first the people who are missing: a face needs somebody to go back to
+    final people = (undo['people'] as List).cast<Map<String, dynamic>>();
+    for (final {'id': id as String, 'was': was as List?, 'now': after as List?} in people) {
+      final present = _personRows()[id];
+      if (was != null && after == null && present == null) {
+        _db.execute('INSERT INTO person (id, name, birth_date, hidden, created, changed) VALUES (?, ?, ?, ?, ?, ?)', [
+          id,
+          ...was,
+          time,
+        ]);
+        count++;
+      } else if (was != null && after != null && jsonEncode(present) == jsonEncode(after)) {
+        _db.execute('UPDATE person SET name = ?, birth_date = ?, hidden = ?, created = ?, changed = ? WHERE id = ?', [
+          ...was,
+          time,
+          id,
+        ]);
+        count++;
+      }
+    }
+    final (faces, known) = (_faceRows(), _personRows());
+    for (final {'id': id as int, 'was': was as List, 'now': after as List?}
+        in (undo['faces'] as List).cast<Map<String, dynamic>>()) {
+      if (after == null || jsonEncode(faces[id]) != jsonEncode(after) || was[0] != null && !known.containsKey(was[0])) {
+        continue;
+      }
+      _db.execute('UPDATE face SET person = ?, manual = ?, not_people = ? WHERE id = ?', [...was, id]);
+      count++;
+    }
+    // somebody made for this, now without a photo
+    for (final {'id': id as String, 'was': was as List?, 'now': after as List?} in people) {
+      if (was == null && jsonEncode(_personRows()[id]) == jsonEncode(after)) {
+        _db.execute('DELETE FROM person WHERE id = ? AND NOT EXISTS (SELECT 1 FROM face WHERE person = ?)', [id, id]);
+        count += _db.updatedRows;
+      }
+    }
+    return count;
+  });
 }

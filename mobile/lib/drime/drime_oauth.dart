@@ -28,10 +28,11 @@ abstract final class DrimeOAuth {
     required String state,
     required String challenge,
     required List<String> scopes,
+    String client = clientId,
   }) => site.replace(
     path: '/oauth/authorize',
     queryParameters: {
-      'client_id': clientId,
+      'client_id': client,
       'redirect_uri': redirect,
       'response_type': 'code',
       'scope': scopes.join(' '),
