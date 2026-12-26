@@ -4,6 +4,7 @@ import 'package:immich_mobile/data/server/person.dart';
 import 'package:immich_mobile/data/store/user_metadata.dart';
 import 'package:immich_mobile/data/store/util/cache.dart';
 import 'package:immich_mobile/domain/models/person.model.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 
 /// People representing collections of faces and assets
@@ -27,6 +28,11 @@ extension type const PersonStore._(Provider<PersonMutations> _provider) implemen
   ///
   /// **NOTE:** This only hits the local DB
   AutoDisposeStreamProvider<List<Person>> all() => _allProvider;
+
+  /// The people the user chose not to see
+  ///
+  /// **NOTE:** This only hits the local DB
+  AutoDisposeStreamProvider<List<Person>> hidden() => _hiddenProvider;
 }
 
 final _peopleDb = driftProvider.select((db) => db.peopleDatabaseRepository);
@@ -48,6 +54,10 @@ final _allProvider = StreamProvider.autoDispose<List<Person>>((ref) async* {
       .distinct(const ListEquality<Person>().equals);
 });
 
+final _hiddenProvider = StreamProvider.autoDispose<List<Person>>(
+  (ref) => ref.watch(_peopleDb).watchAll(isHidden: true).distinct(const ListEquality<Person>().equals),
+);
+
 class PersonMutations extends StoreMutations {
   const PersonMutations._(super.ref);
 
@@ -61,5 +71,23 @@ class PersonMutations extends StoreMutations {
   Future<int> updateBirthday(String personId, DateTime birthday) async {
     await read(personApiRepositoryProvider).update(personId, birthday: birthday);
     return read(_peopleDb).updateBirthday(personId, birthday);
+  }
+
+  /// Show or hide a person. Their photos stay as they are
+  Future<int> updateHidden(String personId, bool isHidden) async {
+    await read(personApiRepositoryProvider).update(personId, isHidden: isHidden);
+    return read(_peopleDb).updateHidden(personId, isHidden);
+  }
+
+  /// Make [others] part of [personId]
+  Future<void> merge(String personId, List<String> others) async {
+    await read(personApiRepositoryProvider).merge(personId, others);
+    return read(_peopleDb).merge(personId, others);
+  }
+
+  /// Say that the person is not on these photos
+  Future<void> removeFrom(String personId, List<String> assetIds) async {
+    await DrimeService.instance.removePerson(personId, assetIds);
+    return read(_peopleDb).removeFrom(personId, assetIds);
   }
 }

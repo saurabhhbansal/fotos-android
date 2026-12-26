@@ -27,6 +27,11 @@ android {
     jvmTarget = '17'
   }
 
+  // the models are read in place
+  androidResources {
+    noCompress 'onnx', 'merges'
+  }
+
   sourceSets {
     main.java.srcDirs += 'src/main/kotlin'
   }
@@ -94,6 +99,7 @@ dependencies {
   implementation libs.concurrent.futures
   implementation libs.guava
   implementation libs.glide
+  implementation libs.onnxruntime
   implementation libs.kotlinx.serialization.json
 
   ksp libs.glide.ksp

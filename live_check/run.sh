@@ -3,8 +3,10 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/lib/drime" "$work/bin"
-cp "$here"/../mobile/lib/drime/drime_{api,details,library,media_details,oauth,place_names,records,server,server_library}.dart "$work/lib/drime/"
+mkdir -p "$work/lib/drime/smart" "$work/bin"
+cp "$here"/../mobile/lib/drime/drime_{api,details,library,media_details,oauth,place_names,records,server,server_library,server_smart}.dart "$work/lib/drime/"
+cp "$here"/../mobile/lib/drime/smart/*.dart "$work/lib/drime/smart/"
+rm "$work/lib/drime/smart/smart_phone.dart" # needs a phone
 cp "$here/main.dart" "$work/bin/"
 cat > "$work/pubspec.yaml" <<'Y'
 name: immich_mobile
@@ -12,7 +14,10 @@ publish_to: none
 environment:
   sdk: ^3.12.0
 dependencies:
+  collection: any
   crypto: ^3.0.6
+  ffi: any
+  sqlite3: ^3.4.0
 Y
 cd "$work"
 dart pub get >/dev/null

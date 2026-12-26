@@ -3,7 +3,7 @@ on:
   push:
     branches: ["main"]
     # a full build takes long: only for a new version, or when this file changes
-    paths: ["mobile/pubspec.yaml", "scripts/codegen.sh", ".github/workflows/android.yml"]
+    paths: ["mobile/pubspec.yaml", "scripts/codegen.sh", "scripts/models.*", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 permissions:
@@ -34,6 +34,18 @@ jobs:
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           npm install -g --silent @openapitools/openapi-generator-cli@2.44.1
+      - name: Models, if they were made before
+        id: models
+        uses: actions/cache@v4
+        with:
+          path: mobile/android/app/src/main/assets/models
+          key: models-${{ hashFiles('scripts/models.py', 'scripts/models.txt', 'scripts/clip.merges.gz') }}
+      - name: Models for search, people and text
+        if: steps.models.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv .models
+          .models/bin/pip install --quiet -r scripts/models.txt
+          .models/bin/python scripts/models.py
       - name: Generated code
         run: scripts/codegen.sh
       - name: Analyze and test

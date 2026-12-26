@@ -210,11 +210,18 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
           }
         });
       }
+      final bool result;
       try {
-        return await backupFuture;
+        result = await backupFuture;
       } finally {
         cancelTimer?.cancel();
       }
+      // what is left of the time is for finding people and text in the pictures
+      final left = (backupTimeout ?? Duration.zero) - sw.elapsed;
+      if (left.inMinutes > 0 && !_isCleanedUp && DrimeService.isRunning) {
+        await DrimeService.instance.look(left.inMinutes).catchError((_) {});
+      }
+      return result;
     } catch (error, stack) {
       _logger.severe("Failed to complete $debugLabel", error, stack);
       return true;

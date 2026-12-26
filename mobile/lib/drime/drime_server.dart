@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:collection/collection.dart' show mergeSort;
 import 'package:crypto/crypto.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_details.dart';
@@ -11,8 +12,12 @@ import 'package:immich_mobile/drime/drime_media_details.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_records.dart';
+import 'package:immich_mobile/drime/smart/people.dart';
+import 'package:immich_mobile/drime/smart/smart_index.dart';
+import 'package:immich_mobile/drime/smart/smart_store.dart';
 
 part 'drime_server_library.dart';
+part 'drime_server_smart.dart';
 
 /// Answers the calls the app makes to an Immich server from Drime, on 127.0.0.1 inside the app. The iPhone app does the
 /// same in `LocalServer.swift`.
@@ -33,12 +38,16 @@ class DrimeServer {
 
   /// Makes a picture of the video at an address of this server, which needs the [secret]
   final Future<Uint8List?> Function(Uri video)? videoPicture;
+
+  /// Looks at the pictures of an account; null: this phone can't
+  final SmartIndex? Function(DrimeServer server, int account)? smart;
   final String secret;
   final Directory directory;
 
   HttpServer? _server;
   DrimeAccount? _account;
   _SignIn? _signIn;
+  SmartIndex? _smart;
 
   /// What the app holds since its last completed sync: item → fingerprint. null: unknown, it has to start from nothing.
   Map<String, String>? _synced;
@@ -67,11 +76,14 @@ class DrimeServer {
     required this.directory,
     this.places,
     this.videoPicture,
+    this.smart,
     Future<bool> Function()? isFree,
     this.heartbeat = const Duration(seconds: 10),
   }) : details = DrimeDetailsStore(api, library, directory: directory, isFree: isFree ?? () async => false);
 
   int get port => _server!.port;
+
+  SmartIndex? get index => _smart;
 
   File get _stateFile => File('${directory.path}/state.json');
 
@@ -89,8 +101,9 @@ class DrimeServer {
     library
       ..changed = _libraryChanged
       ..isReadOnly = _viewOnly;
+    _openSmart();
     if (_account != null) {
-      unawaited(details.run());
+      unawaited(_read());
     }
     server.listen((request) => unawaited(_serve(request)));
   }
@@ -102,6 +115,7 @@ class DrimeServer {
     }
     await _server?.close(force: true);
     _reading?.cancel();
+    await _smart?.close();
     await details.close();
     await library.close();
     api.close();
@@ -273,6 +287,11 @@ class DrimeServer {
       case 'POST /api/drime/backup/cancel':
         _cancelled.add('${(await _body(request))['job']}');
         return _reply(request, const <String, Object?>{});
+      case 'POST /api/drime/look':
+        // the app's background work stays as long as this takes
+        final minutes = (await _body(request))['minutes'] as int? ?? 1;
+        await _read().timeout(Duration(minutes: minutes), onTimeout: () {});
+        return _reply(request, const <String, Object?>{});
       case 'GET /api/server/features':
         return _reply(request, {
           for (final feature in _features) feature: false,
@@ -280,6 +299,7 @@ class DrimeServer {
           'search': true,
           'map': true,
           'reverseGeocoding': places != null,
+          for (final feature in ['smartSearch', 'facialRecognition', 'ocr']) feature: _smart != null,
         });
       case 'GET /api/server/config':
         return _reply(request, _config);
@@ -325,6 +345,9 @@ class DrimeServer {
         case 'original' || 'video/playback' when id != null:
           return _original(request, id);
       }
+    }
+    if ((parts.first == 'people' || parts.skip(1).firstOrNull == 'people') && await _peopleCall(request, parts)) {
+      return;
     }
     if (isPhotoCall && await _photoCall(request, request.method, parts)) {
       return;
@@ -416,8 +439,14 @@ class DrimeServer {
     _tellChange();
     _reading ??= Timer(const Duration(seconds: 5), () {
       _reading = null;
-      unawaited(details.run());
+      unawaited(_read());
     });
+  }
+
+  /// First what the files say, as that is quick, then what is on the pictures.
+  Future<void> _read() async {
+    await details.run();
+    await _smart?.run();
   }
 
   void _tellChange() => _telling ??= Timer(_collect, () {
@@ -552,6 +581,7 @@ class DrimeServer {
     await _clearRead();
     _account = account;
     await _save();
+    _openSmart();
     return _reply(request, {'accessToken': secret});
   }
 
@@ -596,6 +626,7 @@ class DrimeServer {
     }
     final account = _account = await api.me();
     await _save();
+    _openSmart();
     return account;
   }
 
@@ -786,6 +817,12 @@ class DrimeServer {
       }
     }
 
+    _addSmart(owner, types.contains('AssetFacesV3') ? 'AssetFaceV3' : 'AssetFaceV2', add);
+    final texts = _texts();
+    for (final MapEntry(key: asset, value: lines) in texts.entries) {
+      now['text $asset'] = _fingerprint(lines);
+    }
+
     final gone = synced.keys.where((key) => !now.containsKey(key)).map((key) => key.split(' ')).toList();
     for (final parts in gone.where((parts) => parts.length > 1)) {
       switch (parts) {
@@ -799,6 +836,21 @@ class DrimeServer {
           line('MemoryDeleteV1', {'memoryId': memory}, 'MemoryDeleteV1|');
         case ['stack', final stack]:
           line('StackDeleteV1', {'stackId': stack}, 'StackDeleteV1|');
+        case ['person', final person]:
+          line('PersonDeleteV1', {'personId': person}, 'PersonDeleteV1|');
+        case ['face', final face]:
+          line('AssetFaceDeleteV1', {'assetFaceId': face}, 'AssetFaceDeleteV1|');
+      }
+    }
+    // the text of a picture goes and comes as a whole
+    final time = DateTime.now().toUtc().toIso8601String();
+    for (final key in synced.keys.where((key) => key.startsWith('text ') && synced[key] != now[key])) {
+      final asset = key.substring('text '.length);
+      line('AssetOcrDeleteV1', {'assetId': asset, 'id': asset, 'deletedAt': time}, 'AssetOcrDeleteV1|');
+    }
+    for (final MapEntry(key: asset, value: lines) in texts.entries) {
+      if (synced['text $asset'] != now['text $asset']) {
+        rest.addAll(lines.map((line) => ('AssetOcrV1', line)));
       }
     }
     // first what is gone: a new file may have the content, and so the checksum, of one that went
@@ -888,6 +940,7 @@ class DrimeServer {
 
   // Drime makes no pictures of videos
 
+  Directory get _portraits => Directory('${directory.path}/portraits');
   Directory get _pictures => Directory('${directory.path}/video-pictures');
   final Map<int, Future<File?>> _picturing = {};
 
@@ -927,8 +980,7 @@ class DrimeServer {
       _atWork++;
     }
     try {
-      final video = Uri.parse('http://127.0.0.1:$port/api/assets/${assetId(entry.id)}/original');
-      final picture = await make(video).timeout(const Duration(seconds: 40));
+      final picture = await make(originalOf(entry.id)).timeout(const Duration(seconds: 40));
       if (picture == null || picture.isEmpty) {
         return null;
       }
@@ -950,11 +1002,15 @@ class DrimeServer {
   /// What was read from the files of the account
   Future<void> _clearRead() async {
     await details.clear();
+    await _closeSmart();
     _picturing.clear();
     if (_pictures.existsSync()) {
       await _pictures.delete(recursive: true);
     }
   }
+
+  /// The address of an original, for those who know the [secret]
+  Uri originalOf(int entry) => Uri.parse('http://127.0.0.1:$port/api/assets/${assetId(entry)}/original');
 
   Future<void> _original(HttpRequest request, int id) async {
     final entry = _visible(id);

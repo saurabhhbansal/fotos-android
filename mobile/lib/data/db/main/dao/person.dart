@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:immich_mobile/data/db/main/dao/person.drift.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/data/db/main/table/people/asset_face.drift.dart';
 import 'package:immich_mobile/data/db/main/table/people/person.drift.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/person.model.dart';
@@ -40,7 +41,9 @@ class PeopleDatabaseRepository extends DatabaseAccessor<Drift> with $PeopleDatab
   /// All known people with a known associated face and asset
   ///
   /// If [minFaces] is provided (defaults to 3), restrict to people having at least that many unique face entries
-  Stream<List<Person>> watchAll({int minFaces = 3}) {
+  ///
+  /// [isHidden] asks for the hidden ones instead
+  Stream<List<Person>> watchAll({int minFaces = 3, bool isHidden = false}) {
     final people = _db.personEntity;
     final faces = _db.assetFaceEntity;
     final assets = _db.remoteAssetEntity;
@@ -51,7 +54,7 @@ class PeopleDatabaseRepository extends DatabaseAccessor<Drift> with $PeopleDatab
             innerJoin(assets, assets.id.equalsExp(faces.assetId)),
           ])
           ..where(
-            people.isHidden.equals(false) &
+            people.isHidden.equals(isHidden) &
                 assets.deletedAt.isNull() &
                 assets.visibility.equalsValue(AssetVisibility.timeline) &
                 faces.isVisible.equals(true) &
@@ -80,6 +83,25 @@ class PeopleDatabaseRepository extends DatabaseAccessor<Drift> with $PeopleDatab
 
     return query.write(PersonEntityCompanion(birthDate: Value(birthday), updatedAt: Value(DateTime.now())));
   }
+
+  Future<int> updateHidden(String personId, bool isHidden) {
+    final query = _db.update(_db.personEntity)..where((row) => row.id.equals(personId));
+
+    return query.write(PersonEntityCompanion(isHidden: Value(isHidden), updatedAt: Value(DateTime.now())));
+  }
+
+  /// Gives the faces of [others] to [personId]
+  Future<void> merge(String personId, List<String> others) => _db.transaction(() async {
+    await (_db.update(
+      _db.assetFaceEntity,
+    )..where((row) => row.personId.isIn(others))).write(AssetFaceEntityCompanion(personId: Value(personId)));
+    await (_db.delete(_db.personEntity)..where((row) => row.id.isIn(others))).go();
+  });
+
+  /// Takes the faces of [personId] on [assetIds] from them
+  Future<void> removeFrom(String personId, List<String> assetIds) => (_db.delete(
+    _db.assetFaceEntity,
+  )..where((row) => row.personId.equals(personId) & row.assetId.isIn(assetIds))).go();
 }
 
 extension on PersonEntityData {

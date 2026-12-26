@@ -14,10 +14,13 @@ import 'package:immich_mobile/drime/drime_library.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_server.dart';
+import 'package:immich_mobile/drime/smart/smart_brain.dart';
+import 'package:immich_mobile/drime/smart/smart_index.dart';
+import 'package:immich_mobile/drime/smart/smart_phone.dart';
+import 'package:immich_mobile/drime/smart/smart_store.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
-import 'package:immich_mobile/platform/video_picture_api.g.dart';
 import 'package:immich_mobile/services/api.service.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -166,7 +169,7 @@ class DrimeKeeper {
   }
 }
 
-typedef _Start = ({SendPort ready, RootIsolateToken token, String directory, Uint8List places});
+typedef _Start = ({SendPort ready, RootIsolateToken token, String directory, String database, Uint8List places});
 
 /// The connection of this engine to the server.
 class DrimeService {
@@ -204,6 +207,7 @@ class DrimeService {
         ready: ready.sendPort,
         token: RootIsolateToken.instance!,
         directory: directory.path,
+        database: '${(await getApplicationDocumentsDirectory()).path}/immich.sqlite',
         places: Uint8List.sublistView(places),
       ),
       debugName: 'drime',
@@ -226,8 +230,12 @@ class DrimeService {
     final installation = await DrimeInstallation.open(directory, () async => throw StateError('already named'));
     final places = DrimePlaceNames(start.places);
     final connectivity = ConnectivityApi();
-    final pictures = VideoPictureApi();
-    final headers = {HttpHeaders.authorizationHeader: 'Bearer ${installation.secret}'};
+    final phone = AndroidSmartPhone(
+      database: start.database,
+      headers: {HttpHeaders.authorizationHeader: 'Bearer ${installation.secret}'},
+    );
+    final models = await phone.models();
+    Future<bool> isFree() async => (await connectivity.getCapabilities()).contains(NetworkCapability.unmetered);
     final keeper = DrimeKeeper(installation, () {
       final api = DrimeApi(const DrimeSecureStore());
       return DrimeServer(
@@ -236,8 +244,20 @@ class DrimeService {
         secret: installation.secret,
         directory: directory,
         places: places,
-        videoPicture: (video) => pictures.picture('$video', headers, 512),
-        isFree: () async => (await connectivity.getCapabilities()).contains(NetworkCapability.unmetered),
+        videoPicture: phone.videoPicture,
+        isFree: isFree,
+        smart: models == null
+            ? null
+            : (server, account) => SmartIndex(
+                store: SmartStore('${directory.path}/smart-$account.sqlite'),
+                looker: SmartBrain(library: 'libonnxruntime.so', models: models),
+                phone: phone,
+                api: server.api,
+                library: server.library,
+                isFree: isFree,
+                original: server.originalOf,
+                directory: directory,
+              ),
       );
     });
     await keeper.run(start.ready.send);
@@ -268,6 +288,12 @@ class DrimeService {
       client.close(force: true);
     }
   }
+
+  /// Waits while the server looks at pictures, which it does as long as the phone allows it, but at most [minutes].
+  Future<void> look(int minutes) => call('look', {'minutes': minutes});
+
+  /// Says that somebody is not on these photos, which Immich can't be told in one call.
+  Future<void> removePerson(String person, List<String> assets) => call('people/$person/remove', {'assetIds': assets});
 
   Future<HttpClientRequest> _post(HttpClient client, String path, Map<String, Object?> body) async {
     final request = await client.postUrl(site.resolve('/api/drime/$path'));

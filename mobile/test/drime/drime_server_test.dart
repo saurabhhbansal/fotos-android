@@ -18,6 +18,8 @@ import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_server.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/smart/smart_index.dart';
+import 'package:immich_mobile/drime/smart/smart_store.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/store.repository.dart';
@@ -33,6 +35,7 @@ import '../medium/repository_context.dart';
 import '../repository.mocks.dart';
 import '../service.mocks.dart';
 import 'fake_drime.dart';
+import 'fake_smart.dart';
 import 'memory_store.dart';
 
 class _SignedInClient extends http.BaseClient {
@@ -57,6 +60,8 @@ void main() {
   var mayErase = false;
   var isFree = false;
   Future<Uint8List?> Function(Uri video)? videoPicture;
+  FakeLooker? looker;
+  late FakePhone phone;
   final places = DrimePlaceNames(File('assets/places.bin').readAsBytesSync());
   final client = _SignedInClient();
 
@@ -73,6 +78,19 @@ void main() {
       places: places,
       isFree: () async => isFree,
       videoPicture: (video) async => videoPicture?.call(video),
+      smart: looker == null
+          ? null
+          : (server, account) => SmartIndex(
+              store: SmartStore('${directory.path}/smart-$account.sqlite'),
+              looker: looker!,
+              phone: phone,
+              api: server.api,
+              library: server.library,
+              isFree: () async => isFree,
+              original: server.originalOf,
+              directory: directory,
+              now: () => now,
+            ),
     );
     await server.start(0);
     await Store.put(StoreKey.serverEndpoint, uri('/api').toString());
@@ -85,6 +103,8 @@ void main() {
     HttpOverrides.global = null;
     isFree = false;
     videoPicture = null;
+    looker = null;
+    phone = FakePhone();
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     now = DateTime.utc(2026, 12, 26, 12);
     drime = FakeDrime();
@@ -829,6 +849,175 @@ void main() {
       expect(await call('POST', '/trash/empty'), 403);
       expect(await call('POST', '/albums', {'albumName': 'x'}), 403);
       expect(drime.calls.where((call) => call.startsWith('POST')), isEmpty);
+    });
+  });
+
+  group('what is on the pictures', () {
+    late FakeLooker eyes;
+    late SmartIndex index;
+
+    setUp(() async {
+      eyes = looker = FakeLooker();
+      isFree = true;
+      final phoneFolder = drime.folder('iPhone', drime.folder('Camera uploads'));
+      void photo(int first, String name) => drime.file(name, phoneFolder, [first, 9, 9], pictured: true)
+        ..picture = Uint8List.fromList([first])
+        ..metadata = null;
+      for (var i = 1; i <= 6; i++) {
+        photo(i, 'p$i.jpg');
+      }
+      eyes.pictures.addAll({
+        for (var i = 1; i <= 4; i++)
+          i: seen(
+            kind: i,
+            faces: [seenFace(1, seed: i)],
+          ),
+        5: seen(kind: 5, text: ['HOTEL SUNRISE', 'Total 184.50']),
+        6: seen(kind: 5),
+      });
+      eyes.sentences['a photo of something red'] = direction(5);
+      await server.stop();
+      await startServer();
+    });
+
+    Future<void> look() async {
+      await syncNow();
+      index = server.index!;
+      await index.run();
+      await syncNow();
+    }
+
+    Future<List<String>> smart(Map<String, Object?> body) async {
+      final response = await client.post(uri('/api/search/smart'), body: jsonEncode(body));
+      return [
+        for (final item in jsonDecode(response.body)['assets']['items'] as List) item['originalFileName'] as String,
+      ];
+    }
+
+    test('people reach the app, get a name and a picture, and go when they are merged or hidden', () async {
+      await look();
+      expect(index.progress, (all: 6, done: 6));
+      final people = await ctx.db.peopleDatabaseRepository.watchAll().first;
+      expect(people, hasLength(1));
+      final id = people.single.id;
+      final picture = await client.get(uri('/api/people/$id/thumbnail'));
+      expect((picture.statusCode, picture.headers['content-type']), (200, 'image/jpeg'));
+      expect(phone.portraits.single, hasLength(4));
+      final update = PersonUpdateDto(
+        name: const Optional.present('Anna'),
+        birthDate: Optional.present(DateTime.utc(1990, 5, 6)),
+      );
+      final person = await api.peopleApi.updatePerson(id, update);
+      expect(person?.name, 'Anna');
+      await syncNow();
+      final anna = (await ctx.db.peopleDatabaseRepository.watchAll().first).single;
+      expect((anna.name, anna.birthDate?.toUtc()), ('Anna', DateTime.utc(1990, 5, 6)));
+      expect(await smart({'query': 'anna'}), hasLength(4));
+
+      final first = DrimeServer.assetId(drime.files.values.firstWhere((file) => file.name == 'p1.jpg').id);
+      await client.post(
+        uri('/api/drime/people/$id/remove'),
+        body: jsonEncode({
+          'assetIds': [first],
+        }),
+      );
+      await syncNow();
+      expect(await ctx.db.peopleDatabaseRepository.watchPeopleForAsset(first).first, isEmpty);
+      expect(await smart({'query': 'anna'}), hasLength(3));
+
+      await api.peopleApi.updatePerson(id, PersonUpdateDto(isHidden: const Optional.present(true)));
+      await syncNow();
+      expect(await ctx.db.peopleDatabaseRepository.watchAll().first, isEmpty);
+    });
+
+    test('search by a sentence, by text, by person and by another photo', () async {
+      await look();
+      expect(await smart({'query': 'something red'}), unorderedEquals(['p5.jpg', 'p6.jpg']));
+      expect(await smart({'query': 'hotel 184'}), ['p5.jpg']);
+      expect(await smart({'query': 'p3'}), ['p3.jpg']);
+      final fifth = DrimeServer.assetId(drime.files.values.firstWhere((file) => file.name == 'p5.jpg').id);
+      expect(await smart({'queryAssetId': fifth}), unorderedEquals(['p5.jpg', 'p6.jpg']));
+      final person = (await ctx.db.peopleDatabaseRepository.watchAll().first).single.id;
+      expect(
+        await smart({
+          'query': 'something red',
+          'personIds': [person],
+        }),
+        isEmpty,
+      );
+      final byPerson = await api.searchApi.searchAssets(MetadataSearchDto(personIds: Optional.present([person])));
+      expect(byPerson?.assets.items, hasLength(4));
+      final byText = await api.searchApi.searchAssets(MetadataSearchDto(ocr: const Optional.present('sunrise')));
+      expect(byText?.assets.items.single.originalFileName, 'p5.jpg');
+      final lines = await ctx.db.ocrRepository.get(fifth);
+      expect(lines.map((line) => line.text), ['HOTEL SUNRISE', 'Total 184.50']);
+      final features = await api.serverInfoApi.getServerFeatures();
+      expect((features?.smartSearch, features?.facialRecognition, features?.ocr), (true, true, true));
+    });
+
+    test('hidden photos are not looked at, and leave no people or text behind', () async {
+      await look();
+      final ids = [
+        for (final file in drime.files.values)
+          if (!file.folder && file.name != 'p6.jpg') DrimeServer.assetId(file.id),
+      ];
+      await api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(ids: ids, visibility: const Optional.present(openapi.AssetVisibility.locked)),
+      );
+      await syncNow();
+      expect(await ctx.db.select(ctx.db.personEntity).get(), isEmpty);
+      expect(await ctx.db.select(ctx.db.assetFaceEntity).get(), isEmpty);
+      expect(await ctx.db.select(ctx.db.assetOcrEntity).get(), isEmpty);
+      expect(await smart({'query': 'hotel'}), isEmpty);
+      eyes.looked.clear();
+      await server.stop();
+      await File('${directory.path}/smart-7.sqlite').delete().catchError((e) => File(''));
+      await startServer();
+      await server.index?.run();
+      expect(eyes.looked.where((first) => first != 6), isEmpty);
+    });
+
+    test('on battery only some a day, and never when hot or saving; without Wi-Fi only photos of the phone', () async {
+      phone.isHot = true;
+      await look();
+      expect(eyes.looked, isEmpty);
+      phone
+        ..isHot = false
+        ..isSaving = true;
+      await index.run();
+      expect(eyes.looked, isEmpty);
+      phone.isSaving = false;
+      isFree = false;
+      final third = server.library.items.firstWhere((item) => item.entry.name == 'p3.jpg');
+      phone.photos[third.checksum] = 3;
+      await index.run();
+      expect(eyes.looked, [3]);
+      isFree = true;
+      phone.isCharging = false;
+      File('${directory.path}/smart-day.json').writeAsStringSync(jsonEncode({'day': '2026-12-26', 'count': 198}));
+      await index.run();
+      expect(eyes.looked, hasLength(3));
+      now = DateTime.utc(2026, 12, 27, 12);
+      await index.run();
+      expect(eyes.looked, hasLength(6));
+      // seen small before, now the photo itself is on the phone
+      phone.photos[server.library.items.firstWhere((item) => item.entry.name == 'p6.jpg').checksum] = 6;
+      await index.run();
+      await index.run();
+      expect(eyes.looked, hasLength(7));
+    });
+
+    test('names stay when somebody signs out and in again', () async {
+      await look();
+      final id = (await ctx.db.peopleDatabaseRepository.watchAll().first).single.id;
+      await api.peopleApi.updatePerson(id, PersonUpdateDto(name: const Optional.present('Anna')));
+      await client.post(uri('/api/auth/logout'));
+      expect((await api.serverInfoApi.getServerFeatures())?.smartSearch, false);
+      await client.post(uri('/api/drime/token'), body: jsonEncode({'token': drime.access}));
+      eyes.looked.clear();
+      await look();
+      expect((await ctx.db.peopleDatabaseRepository.watchAll().first).single.name, 'Anna');
+      expect(eyes.looked, isEmpty);
     });
   });
 

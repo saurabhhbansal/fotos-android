@@ -471,6 +471,8 @@ extension _Photos on DrimeServer {
         ]);
       case ('POST', ['search', 'metadata']):
         await _search(request);
+      case ('POST', ['search', 'smart']):
+        await _search(request, isSmart: true);
       case ('GET', ['search', 'suggestions']):
         await DrimeServer._reply(request, _suggest(request.uri.queryParameters));
       default:
@@ -542,8 +544,8 @@ extension _Photos on DrimeServer {
     return names.toList()..sort();
   }
 
-  /// By what is known without looking at the pictures. Newest first.
-  Future<void> _search(HttpRequest request) async {
+  /// The newest first, or with [isSmart] what fits the sentence, or another photo, best
+  Future<void> _search(HttpRequest request, {bool isSmart = false}) async {
     final body = await DrimeServer._body(request);
     final inAlbum = {for (final album in _notes.sets(DrimeNotes.albums)) ...album.photos};
     DateTime? date(String key) => DateTime.tryParse('${body[key] ?? ''}')?.toUtc();
@@ -554,9 +556,23 @@ extension _Photos on DrimeServer {
       return wanted is! String || wanted.isEmpty || '${text ?? ''}'.toLowerCase().contains(wanted.toLowerCase());
     }
 
-    // asked for something that is not known of any photo
-    final unknown =
-        body['ocr'] != null || ['personIds', 'tagIds'].any((key) => (body[key] as List?)?.isNotEmpty ?? false);
+    final people = (body['personIds'] as List? ?? const []).cast<String>();
+    final withPeople = people.isEmpty ? null : _photosOf(people);
+    final written = SmartStore.fold('${body['ocr'] ?? ''}').trim();
+    final texts = written.isEmpty ? const <int, String>{} : _smart?.store.texts ?? const {};
+    Map<int, double>? scores;
+    if (isSmart) {
+      final sentence = '${body['query'] ?? ''}';
+      final like = DrimeServer._entryId('${body['queryAssetId'] ?? ''}');
+      final vector = like == null ? null : _smart?.store.vector(like);
+      scores = sentence.trim().isNotEmpty
+          ? await _fitting(sentence)
+          : vector == null
+          ? const {}
+          // pictures are closer to each other than to a sentence
+          : _smart!.store.like(vector, minimum: 0.6, window: 1);
+    }
+
     // these are chosen from what `_suggest` offers
     final chosen = {
       for (final key in ['country', 'state', 'city', 'make', 'model', 'lensModel'])
@@ -571,9 +587,13 @@ extension _Photos on DrimeServer {
     }
 
     final found = [
-      if (!unknown)
+      // there are no tags
+      if ((body['tagIds'] as List? ?? const []).isEmpty)
         for (final item in library.items)
           if (_isOpen(item) &&
+              (scores == null || scores.containsKey(item.entry.id)) &&
+              (withPeople == null || withPeople.contains(item.entry.id)) &&
+              (written.isEmpty || (texts[item.entry.id]?.contains(written) ?? false)) &&
               _visibility(item) == (body['visibility'] ?? _timeline) &&
               has(item.entry.name, 'originalFileName') &&
               has(_notes.photo(item.entry, 'description'), 'description') &&
@@ -586,6 +606,14 @@ extension _Photos on DrimeServer {
               isChosen(item))
             item,
     ]..sort((a, b) => _taken(b).compareTo(_taken(a)));
+    if (scores case final scores?) {
+      // said somewhere: the newest first; the others by how much they look like it
+      double score(DrimeItem item) => switch (scores[item.entry.id]!) {
+        >= 1 => 1,
+        final score => score,
+      };
+      mergeSort(found, compare: (a, b) => score(b).compareTo(score(a)));
+    }
     final size = (body['size'] as num? ?? 250).toInt();
     final page = (body['page'] as num? ?? 1).toInt();
     final shown = found.skip((page - 1) * size).take(size);

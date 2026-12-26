@@ -1,0 +1,270 @@
+part of 'drime_server.dart';
+
+/// People, text in pictures and search by what is on a picture, from what this phone saw in them ([SmartIndex])
+extension _Smart on DrimeServer {
+  static final _personId = RegExp(r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$');
+
+  void _openSmart() {
+    final account = _account;
+    if (_smart == null && account != null) {
+      _smart = smart?.call(this, account.id)?..changed = _tellChange;
+    }
+  }
+
+  /// What was seen, and the names somebody gave, stay on the phone for the next sign-in to the same account.
+  Future<void> _closeSmart() async {
+    final closing = _smart;
+    _smart = null;
+    await closing?.close();
+    if (_portraits.existsSync()) {
+      await _portraits.delete(recursive: true);
+    }
+  }
+
+  Map<String, Object?> _personJson(KnownPerson person) => {
+    'id': person.id,
+    'name': person.name,
+    'birthDate': person.birthDate?.toIso8601String().substring(0, 10),
+    'isHidden': person.isHidden,
+    'updatedAt': person.changed.toIso8601String(),
+  };
+
+  Map<String, Object?> _personAnswer(KnownPerson person) => {
+    ..._personJson(person),
+    'thumbnailPath': '',
+    'isFavorite': false,
+    'otherPeople': const <Object>[],
+    'sharedBy': const <Object>[],
+    'sharedWith': const <Object>[],
+  };
+
+  /// Adds the people, their faces and the text on the pictures to what the app is told.
+  void _addSmart(String owner, String faceType, void Function(String key, String type, Map<String, Object?> data) add) {
+    final smart = _smart;
+    if (smart == null) {
+      return;
+    }
+    final items = {
+      for (final item in library.items)
+        if (_isOpen(item)) item.entry.id: item,
+    };
+    final faces = smart.store
+        .faces(withVectors: false)
+        .where((face) => face.person != null && items.containsKey(face.photo))
+        .toList();
+    final best = <String, KnownFace>{};
+    for (final face in faces) {
+      final other = best[face.person!];
+      if (other == null || face.show > other.show) {
+        best[face.person!] = face;
+      }
+    }
+    for (final person in smart.store.people()) {
+      if (best[person.id] case final face?) {
+        add('person ${person.id}', 'PersonV1', {
+          ..._personJson(person),
+          'ownerId': owner,
+          'createdAt': person.created.toIso8601String(),
+          'color': null,
+          'isFavorite': false,
+          'faceAssetId': DrimeServer.assetId(face.photo),
+          'birthDate': person.birthDate == null ? null : '${_personJson(person)['birthDate']}T00:00:00.000Z',
+        });
+      }
+    }
+    for (final face in faces) {
+      final id = DrimeServer._id(3, face.id);
+      final read = details.of(items[face.photo]!.entry);
+      final (width, height) = (read?.width ?? 10000, read?.height ?? 10000);
+      add('face $id', faceType, {
+        'id': id,
+        'assetId': DrimeServer.assetId(face.photo),
+        'personId': face.person,
+        'imageWidth': width,
+        'imageHeight': height,
+        'boundingBoxX1': (face.x * width).round(),
+        'boundingBoxY1': (face.y * height).round(),
+        'boundingBoxX2': ((face.x + face.width) * width).round(),
+        'boundingBoxY2': ((face.y + face.height) * height).round(),
+        'sourceType': 'machine-learning',
+        'isVisible': true,
+        'deletedAt': null,
+      });
+    }
+  }
+
+  /// The lines of text on every picture that is shown
+  Map<String, List<Map<String, Object?>>> _texts() {
+    final lines = _smart?.store.lines() ?? const {};
+    return {
+      for (final item in library.items)
+        if (lines[item.entry.id] case final lines? when _isOpen(item))
+          DrimeServer.assetId(item.entry.id): [
+            for (final (i, (:text, :corners, :score)) in lines.indexed)
+              {
+                'id': DrimeServer._id(4, item.entry.id * 256 + i),
+                'assetId': DrimeServer.assetId(item.entry.id),
+                for (var corner = 0; corner < 4; corner++) ...{
+                  'x${corner + 1}': corners[2 * corner],
+                  'y${corner + 1}': corners[2 * corner + 1],
+                },
+                'boxScore': score,
+                'textScore': score,
+                'text': text,
+                'isVisible': true,
+              },
+          ],
+    };
+  }
+
+  // Calls
+
+  KnownPerson _person(SmartIndex smart, String id) =>
+      smart.store.people().where((person) => person.id == id).firstOrNull ??
+      (throw const DrimeException(404, 'This person is no longer there.'));
+
+  /// false: it is none of these
+  Future<bool> _peopleCall(HttpRequest request, List<String> path) async {
+    final smart = _smart;
+    if (smart == null || path.skip(1).any((id) => id.contains('-') && !_personId.hasMatch(id))) {
+      return false;
+    }
+    final store = smart.store;
+    Future<void> merge(List<String> ids) async {
+      if (ids.isEmpty) {
+        throw const DrimeException(400, 'There is nobody to merge.');
+      }
+      _person(smart, ids.first);
+      store.merge(ids.first, ids.skip(1), DateTime.now());
+      _tellChange();
+      await DrimeServer._reply(request, [
+        for (final id in ids.skip(1)) {'id': id, 'success': true},
+      ]);
+    }
+
+    List<String> ids(Map<String, dynamic> body, [String key = 'ids']) =>
+        (body[key] as List? ?? const []).whereType<String>().toList();
+    switch ((request.method, path)) {
+      case ('GET', ['people']):
+        final people = store.people();
+        await DrimeServer._reply(request, {
+          'people': [for (final person in people) _personAnswer(person)],
+          'total': people.length,
+          'hidden': people.where((person) => person.isHidden).length,
+          'hasNextPage': false,
+        });
+      case ('POST', ['people', 'merge']):
+        await merge(ids(await DrimeServer._body(request)));
+      case ('POST', ['people', final id, 'merge']):
+        await merge([id, ...ids(await DrimeServer._body(request))]);
+      case ('POST', ['drime', 'people', final id, 'remove']):
+        _person(smart, id);
+        final entries = ids(await DrimeServer._body(request), 'assetIds').map(DrimeServer._entryId).nonNulls;
+        store.remove(id, entries, DateTime.now());
+        _tellChange();
+        await DrimeServer._reply(request, const <String, Object?>{});
+      case ('GET', ['people', final id]):
+        await DrimeServer._reply(request, _personAnswer(_person(smart, id)));
+      case ('PUT' || 'PATCH', ['people', final id]):
+        _person(smart, id);
+        final body = await DrimeServer._body(request);
+        store.change(
+          id,
+          DateTime.now(),
+          name: (body['name'] as String?)?.trim(),
+          birthDate: DateTime.tryParse('${body['birthDate'] ?? ''}'),
+          isHidden: body['isHidden'] as bool?,
+        );
+        _tellChange();
+        await DrimeServer._reply(request, _personAnswer(_person(smart, id)));
+      case ('GET', ['people', final id, 'thumbnail']):
+        await _portrait(request, smart, id);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  Future<void> _portrait(HttpRequest request, SmartIndex smart, String id) async {
+    final face = smart.faceOf(id);
+    if (face == null) {
+      throw const DrimeException(404, 'There is no picture of this person.');
+    }
+    final file = File('${_portraits.path}/${face.id}-${(face.x * 10000).round()}.jpg');
+    if (!file.existsSync()) {
+      final picture = await smart.portrait(face);
+      if (picture == null) {
+        throw const DrimeException(404, 'There is no picture of this person.');
+      }
+      await _portraits.create(recursive: true);
+      final partial = File('${file.path}.${DrimeOAuth.random(6)}.new');
+      await partial.writeAsBytes(picture);
+      await partial.rename(file.path);
+    }
+    request.response.headers
+      ..set(HttpHeaders.contentTypeHeader, 'image/jpeg')
+      ..set(HttpHeaders.cacheControlHeader, 'private, max-age=86400')
+      ..contentLength = await file.length();
+    await request.response.addStream(file.openRead());
+    await request.response.close();
+  }
+
+  // Search
+
+  /// How well a photo fits a sentence, for those that do: first the ones that say all of it somewhere (on the picture,
+  /// in the caption or the names of file, album, place and people), then those that look like it, best first.
+  Future<Map<int, double>> _fitting(String sentence) async {
+    final words = SmartStore.fold(sentence).split(RegExp(r'[^\p{L}\p{N}]+', unicode: true))
+      ..removeWhere((word) => word.isEmpty);
+    if (words.isEmpty) {
+      return const {};
+    }
+    final smart = _smart;
+    final scores = <int, double>{};
+    // one or two letters say nothing about a picture
+    if (smart != null && words.join().length >= 3) {
+      if (await smart.looker.sentence('a photo of ${sentence.trim()}') case final wanted?) {
+        scores.addAll(smart.store.like(wanted));
+      }
+    }
+    final names = <int, List<String>>{};
+    for (final album in _notes.sets(DrimeNotes.albums)) {
+      for (final entry in album.photos) {
+        (names[entry] ??= []).add('${album['name'] ?? ''}');
+      }
+    }
+    if (smart != null) {
+      for (final person in smart.store.people().where((person) => person.name.isNotEmpty && !person.isHidden)) {
+        for (final face in smart.store.faces(person: person.id, withVectors: false)) {
+          (names[face.photo] ??= []).add(person.name);
+        }
+      }
+    }
+    final texts = smart?.store.texts ?? const {};
+    for (final item in library.items) {
+      final entry = item.entry.id;
+      final place = _place(item);
+      final where = place == null ? null : places?.find(place.latitude, place.longitude);
+      final said = SmartStore.fold(
+        [
+          item.entry.name,
+          ?_notes.photo(item.entry, 'description'),
+          ?where?.city,
+          ?where?.country,
+          ...?names[entry],
+        ].join('\n'),
+      );
+      final text = texts[entry] ?? '';
+      if (words.every((word) => said.contains(word) || text.contains(word))) {
+        scores[entry] = 1 + (scores[entry] ?? 0);
+      }
+    }
+    return scores;
+  }
+
+  Set<int> _photosOf(List<String> people) => people
+      .map(
+        (id) => {for (final face in _smart?.store.faces(person: id, withVectors: false) ?? const []) face.photo as int},
+      )
+      .reduce((all, some) => all.intersection(some));
+}

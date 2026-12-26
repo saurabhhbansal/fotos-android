@@ -71,3 +71,6 @@ lib/generated/
 
 # Flutter widget previews cache
 .widget_preview/
+
+# Models for search and people (scripts/models.py)
+/android/app/src/main/assets/models/

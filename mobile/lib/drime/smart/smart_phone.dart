@@ -1,0 +1,84 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:immich_mobile/drime/smart/onnx.dart';
+import 'package:immich_mobile/drime/smart/pixels.dart';
+import 'package:immich_mobile/drime/smart/smart_brain.dart';
+import 'package:immich_mobile/drime/smart/smart_index.dart';
+import 'package:immich_mobile/drime/smart/smart_models.dart';
+import 'package:immich_mobile/platform/smart_api.g.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+/// The real phone behind a [SmartIndex]
+class AndroidSmartPhone implements SmartPhone {
+  final SmartApi _api;
+
+  /// The database of the app, which knows the photos of the phone and the hashes of their content
+  final String database;
+
+  /// What the server of the originals wants to see
+  final Map<String, String> headers;
+
+  AndroidSmartPhone({required this.database, required this.headers, SmartApi? api}) : _api = api ?? SmartApi();
+
+  /// The models that are in the app, or null if one is missing
+  Future<Map<String, OnnxFile>?> models() async {
+    final files = <String, OnnxFile>{};
+    for (final name in [...smartModels.keys, 'clip.merges']) {
+      final file = await _api.model(name.contains('.') ? name : '$name.onnx');
+      if (file == null) {
+        return null;
+      }
+      files[name] = (path: file.path, offset: file.offset, length: file.length);
+    }
+    return SmartBrain.isWhole(files) ? files : null;
+  }
+
+  PictureSource _source(SmartSource source) => PictureSource(
+    localId: source.localId,
+    isVideo: source.isVideo,
+    bytes: source.bytes,
+    url: source.video?.toString(),
+    headers: source.video == null ? null : headers,
+  );
+
+  @override
+  Future<Pixels?> pixels(SmartSource source, int edge) async {
+    final data = await _api.pixels(_source(source), edge).timeout(const Duration(minutes: 1), onTimeout: () => null);
+    return data == null ? null : Pixels(data.width, data.height, data.bytes);
+  }
+
+  @override
+  Future<Uint8List?> jpeg(SmartSource source, int size, {List<double>? part}) =>
+      _api.jpeg(_source(source), size, part).timeout(const Duration(minutes: 1), onTimeout: () => null);
+
+  Future<Uint8List?> videoPicture(Uri video) => jpeg((localId: null, isVideo: true, bytes: null, video: video), 512);
+
+  @override
+  Future<({bool isCharging, bool isSaving, bool isHot})> state() async {
+    final state = await _api.phoneState();
+    return (isCharging: state.isCharging, isSaving: state.isSaving, isHot: state.isHot);
+  }
+
+  @override
+  Map<String, String> localIds() {
+    if (!File(database).existsSync()) {
+      return const {};
+    }
+    try {
+      final db = sqlite3.open(database, mode: OpenMode.readOnly);
+      try {
+        db.execute('PRAGMA busy_timeout = 5000');
+        return {
+          for (final row in db.select('SELECT id, checksum FROM local_asset_entity WHERE checksum IS NOT NULL'))
+            row['checksum'] as String: row['id'] as String,
+        };
+      } finally {
+        db.close();
+      }
+    } on SqliteException {
+      // not made yet, or busy: the pictures of Drime do as well
+      return const {};
+    }
+  }
+}

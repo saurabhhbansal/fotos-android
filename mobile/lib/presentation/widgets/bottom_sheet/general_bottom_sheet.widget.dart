@@ -24,7 +24,11 @@ import 'package:immich_mobile/widgets/common/immich_toast.dart';
 
 class GeneralBottomSheet extends ConsumerStatefulWidget {
   final double? minChildSize;
-  const GeneralBottomSheet({super.key, this.minChildSize});
+
+  /// What this page can do in addition, shown first
+  final List<ActionColumnButton> more;
+
+  const GeneralBottomSheet({super.key, this.minChildSize, this.more = const []});
 
   @override
   ConsumerState<GeneralBottomSheet> createState() => _GeneralBottomSheetState();
@@ -75,21 +79,24 @@ class _GeneralBottomSheetState extends ConsumerState<GeneralBottomSheet> {
       minChildSize: widget.minChildSize,
       maxChildSize: 0.85,
       shouldCloseOnMinExtent: false,
-      actions: const <ActionColumnButton>[
-        .new(action: AssetDebugAction(source: .timeline)),
-        .new(action: ShareAction(source: .timeline)),
-        .new(action: ShareLinkAction(source: .timeline)),
-        .new(action: DownloadAction(source: .timeline)),
-        .new(action: DeleteAction(source: .timeline)),
-        .new(action: FavoriteAction(source: .timeline)),
-        .new(action: ArchiveAction(source: .timeline)),
-        .new(action: TagAction(source: .timeline)),
-        .new(action: EditDateTimeAction(source: .timeline)),
-        .new(action: EditLocationAction(source: .timeline)),
-        .new(action: LockAction(source: .timeline)),
-        .new(action: StackAction(source: .timeline)),
-        .new(action: CleanupLocalAction(source: .timeline)),
-        .new(action: UploadAction(source: .timeline)),
+      actions: [
+        ...widget.more,
+        ...const <ActionColumnButton>[
+          .new(action: AssetDebugAction(source: .timeline)),
+          .new(action: ShareAction(source: .timeline)),
+          .new(action: ShareLinkAction(source: .timeline)),
+          .new(action: DownloadAction(source: .timeline)),
+          .new(action: DeleteAction(source: .timeline)),
+          .new(action: FavoriteAction(source: .timeline)),
+          .new(action: ArchiveAction(source: .timeline)),
+          .new(action: TagAction(source: .timeline)),
+          .new(action: EditDateTimeAction(source: .timeline)),
+          .new(action: EditLocationAction(source: .timeline)),
+          .new(action: LockAction(source: .timeline)),
+          .new(action: StackAction(source: .timeline)),
+          .new(action: CleanupLocalAction(source: .timeline)),
+          .new(action: UploadAction(source: .timeline)),
+        ],
       ],
       slivers: [
         const AddToAlbumHeader(),

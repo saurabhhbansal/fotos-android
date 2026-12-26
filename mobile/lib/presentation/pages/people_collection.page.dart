@@ -25,6 +25,7 @@ class PeopleCollectionPage extends ConsumerStatefulWidget {
 class _PeopleCollectionPageState extends ConsumerState<PeopleCollectionPage> {
   final FocusNode _formFocus = FocusNode();
   String? _search;
+  bool _showsHidden = false;
 
   @override
   void dispose() {
@@ -34,7 +35,10 @@ class _PeopleCollectionPageState extends ConsumerState<PeopleCollectionPage> {
 
   @override
   Widget build(BuildContext context) {
-    final people = ref.watch(Store.people.all());
+    final hidden = ref.watch(Store.people.hidden()).valueOrNull ?? const [];
+    // the last one was shown again
+    final showsHidden = _showsHidden && hidden.isNotEmpty;
+    final people = ref.watch(showsHidden ? Store.people.hidden() : Store.people.all());
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -53,8 +57,14 @@ class _PeopleCollectionPageState extends ConsumerState<PeopleCollectionPage> {
                     hintText: context.t.filter_people,
                     autofocus: true,
                   )
-                : Text(context.t.people),
+                : Text(showsHidden ? context.t.people_hidden : context.t.people),
             actions: [
+              if (hidden.isNotEmpty)
+                IconButton(
+                  icon: Icon(showsHidden ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                  tooltip: showsHidden ? context.t.people : context.t.people_hidden,
+                  onPressed: () => setState(() => _showsHidden = !showsHidden),
+                ),
               IconButton(
                 icon: Icon(_search != null ? Icons.close : Icons.search),
                 onPressed: () {
@@ -108,8 +118,18 @@ class _PeopleCollectionPageState extends ConsumerState<PeopleCollectionPage> {
                         ),
                         const SizedBox(height: 12),
                         GestureDetector(
-                          onTap: () => showNameEditModal(context, person),
-                          child: person.name.isEmpty
+                          onTap: () => showsHidden
+                              ? ref.read(Store.people).updateHidden(person.id, false)
+                              : showNameEditModal(context, person),
+                          child: showsHidden
+                              ? Text(
+                                  context.t.unhide_person,
+                                  style: context.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w500,
+                                    color: context.colorScheme.primary,
+                                  ),
+                                )
+                              : person.name.isEmpty
                               ? Text(
                                   context.t.add_a_name,
                                   style: context.textTheme.titleSmall?.copyWith(

@@ -3,6 +3,7 @@ import 'package:immich_mobile/domain/models/person.model.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/people/person_edit_birthday_modal.widget.dart';
 import 'package:immich_mobile/presentation/widgets/people/person_edit_name_modal.widget.dart';
+import 'package:immich_mobile/presentation/widgets/people/person_pick_modal.widget.dart';
 
 String? formatAge(DateTime birthDate, DateTime referenceDate) {
   final int ageInYears = _calculateAge(birthDate, referenceDate);
@@ -55,5 +56,14 @@ Future<DateTime?> showBirthdayEditModal(BuildContext context, Person person) {
     builder: (BuildContext context) {
       return PersonBirthdayEditForm(person: person);
     },
+  );
+}
+
+/// The person that is the same as [without], if one was chosen
+Future<Person?> showPersonPickModal(BuildContext context, {required Person without}) {
+  return showDialog<Person?>(
+    context: context,
+    useRootNavigator: false,
+    builder: (context) => PersonPickModal(without: without),
   );
 }

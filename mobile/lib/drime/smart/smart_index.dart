@@ -1,0 +1,277 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:immich_mobile/drime/drime_api.dart';
+import 'package:immich_mobile/drime/drime_library.dart';
+import 'package:immich_mobile/drime/smart/people.dart';
+import 'package:immich_mobile/drime/smart/pixels.dart';
+import 'package:immich_mobile/drime/smart/smart_brain.dart';
+import 'package:immich_mobile/drime/smart/smart_store.dart';
+
+/// Where to get a picture of a file: from this phone, as bytes, or a video at an address
+typedef SmartSource = ({String? localId, bool isVideo, Uint8List? bytes, Uri? video});
+
+/// What the phone does for it
+abstract interface class SmartPhone {
+  Future<Pixels?> pixels(SmartSource source, int edge);
+  Future<Uint8List?> jpeg(SmartSource source, int size, {List<double>? part});
+  Future<({bool isCharging, bool isSaving, bool isHot})> state();
+
+  /// The photos of this phone by the SHA-256 (base64) of their content
+  Map<String, String> localIds();
+}
+
+/// Looks at every open photo of the library once: all of them while the phone charges, else a few of the newest a day
+/// (`VisionIndexer.swift`). Hidden ones are left alone.
+class SmartIndex {
+  static const _aDay = 200;
+  static const _edge = 1920;
+
+  /// People are sorted after so many pictures, so that the first ones show up soon
+  static const _portion = 300;
+  static const _pause = Duration(minutes: 10);
+
+  final SmartStore store;
+  final SmartLooker looker;
+  final SmartPhone phone;
+  final DrimeApi api;
+  final DrimeLibrary library;
+
+  /// Whether data costs nothing
+  final Future<bool> Function() isFree;
+
+  /// The address of an original, for videos Drime has no picture of
+  final Uri Function(int entry) original;
+  final File _budget;
+  final DateTime Function() now;
+
+  /// Told when there is something new to show
+  void Function()? changed;
+
+  Future<void>? _running;
+  Timer? _again;
+  bool _isClosed = false;
+  final Set<int> _failed = {};
+
+  SmartIndex({
+    required this.store,
+    required this.looker,
+    required this.phone,
+    required this.api,
+    required this.library,
+    required this.isFree,
+    required this.original,
+    required Directory directory,
+    this.now = DateTime.now,
+  }) : _budget = File('${directory.path}/smart-day.json');
+
+  Future<void> close() async {
+    _isClosed = true;
+    _again?.cancel();
+    await _running;
+    await looker.close();
+    store.close();
+  }
+
+  List<DrimeItem> get _open => [
+    for (final item in library.items)
+      if (!item.isTrashed && !item.isHidden && !item.isMotion) item,
+  ];
+
+  /// Of the photos that are looked at: how many there are, and how many are done
+  ({int all, int done}) get progress {
+    final done = store.done();
+    final all = _open;
+    return (all: all.length, done: all.where((item) => done[item.entry.id]?.size == item.entry.size).length);
+  }
+
+  /// Goes on until there is nothing left to do, or it is no good moment.
+  Future<void> run() => _running ??= _run().whenComplete(() => _running = null);
+
+  Future<void> _run() async {
+    _again?.cancel();
+    if (_isClosed) {
+      return;
+    }
+    final done = store.done();
+    final present = {for (final item in library.items) item.entry.id};
+    final gone = done.keys.where((entry) => !present.contains(entry)).toList();
+    // an empty library is one that was not read yet
+    if (gone.isNotEmpty && present.isNotEmpty) {
+      store.forget(gone);
+    }
+    final localIds = phone.localIds();
+    final due = [
+      for (final item in _open)
+        if (!_failed.contains(item.entry.id))
+          if (done[item.entry.id] case final before
+              when before == null ||
+                  before.size != item.entry.size ||
+                  // seen only as a small picture, and now the photo itself is here
+                  before.edge < 1000 && localIds.containsKey(item.checksum))
+            item,
+    ]..sort((a, b) => a.taken.compareTo(b.taken));
+    var count = 0;
+    var isOver = false;
+    var isFreeNow = await isFree();
+    var asked = now();
+    while (due.isNotEmpty && !_isClosed) {
+      final item = due.removeLast();
+      if (!localIds.containsKey(item.checksum)) {
+        if (now().difference(asked) > const Duration(seconds: 30)) {
+          isFreeNow = await isFree();
+          asked = now();
+        }
+        if (!isFreeNow) {
+          // later, on Wi-Fi; photos of this phone go on
+          isOver = true;
+          continue;
+        }
+      }
+      if (!await _isGoodMoment()) {
+        isOver = true;
+        break;
+      }
+      try {
+        if (!await _look(item, localIds[item.checksum])) {
+          _failed.add(item.entry.id);
+          continue;
+        }
+      } on DrimeException {
+        isOver = true;
+        break;
+      } on IOException {
+        isOver = true;
+        break;
+      }
+      if (++count % _portion == 0) {
+        await sortPeople();
+        changed?.call();
+      }
+    }
+    if (count > 0 && !_isClosed) {
+      await sortPeople();
+      changed?.call();
+    }
+    if (isOver && !_isClosed) {
+      _again = Timer(_pause, () => unawaited(run()));
+    }
+  }
+
+  Future<bool> _isGoodMoment() async {
+    final state = await phone.state();
+    if (state.isSaving || state.isHot) {
+      return false;
+    }
+    if (state.isCharging) {
+      return true;
+    }
+    // on battery
+    final today = now().toIso8601String().substring(0, 10);
+    var used = 0;
+    try {
+      final json = jsonDecode(await _budget.readAsString()) as Map<String, dynamic>;
+      used = json['day'] == today ? json['count'] as int : 0;
+    } catch (_) {
+      // none yet
+    }
+    if (used >= _aDay) {
+      return false;
+    }
+    await _budget.writeAsString(jsonEncode({'day': today, 'count': used + 1}));
+    return true;
+  }
+
+  Future<bool> _look(DrimeItem item, String? localId) async {
+    final source = await sourceOf(item, localId);
+    final picture = source == null ? null : await phone.pixels(source, _edge);
+    final seen = picture == null ? null : await looker.look(picture);
+    if (seen == null || _isClosed) {
+      return false;
+    }
+    final edge = picture!.width > picture.height ? picture.width : picture.height;
+    // nothing larger is to be had of a photo on this phone
+    store.put(item.entry.id, item.entry.size, localId != null && edge < _edge ? _edge : edge, seen);
+    return true;
+  }
+
+  /// The best picture that is at hand: large ones are never loaded from Drime for this.
+  Future<SmartSource?> sourceOf(DrimeItem item, String? localId) async {
+    if (localId != null) {
+      return (localId: localId, isVideo: item.isVideo, bytes: null, video: null);
+    }
+    final path = item.entry.thumbnail;
+    if (path != null) {
+      Future<Uint8List> load(String path) async {
+        final bytes = BytesBuilder(copy: false);
+        await for (final chunk in (await api.thumbnail(path)).timeout(const Duration(seconds: 30))) {
+          bytes.add(chunk);
+        }
+        return bytes.takeBytes();
+      }
+
+      Uint8List? bytes;
+      try {
+        bytes = await load(path);
+      } on DrimeException catch (error) {
+        if (error.status != 403 && error.status != 404 && error.status != 410) {
+          rethrow;
+        }
+        final fresh = (await library.renewed(item.entry.id)).thumbnail;
+        bytes = fresh == null ? null : await load(fresh);
+      }
+      if (bytes != null) {
+        return (localId: null, isVideo: false, bytes: bytes, video: null);
+      }
+    }
+    return item.isVideo ? (localId: null, isVideo: true, bytes: null, video: original(item.entry.id)) : null;
+  }
+
+  // People
+
+  Future<void> sortPeople() async {
+    final open = {for (final item in _open) item.entry.id};
+    final faces = store.faces().where((face) => open.contains(face.photo)).toList();
+    final people = store.people();
+    if (faces.isEmpty) {
+      return;
+    }
+    store.apply(await _sort(faces, people), now());
+  }
+
+  /// On its own, because an isolate gets everything around it as well
+  static Future<PeopleChanges> _sort(List<KnownFace> faces, List<KnownPerson> people) =>
+      Isolate.run(() => const PeopleSorter(newId: SmartStore.newId).sort(faces, people));
+
+  /// The face that shows best who somebody is
+  KnownFace? faceOf(String person) {
+    final open = {for (final item in _open) item.entry.id};
+    KnownFace? best;
+    for (final face in store.faces(person: person, withVectors: false)) {
+      if (open.contains(face.photo) && (best == null || face.show > best.show)) {
+        best = face;
+      }
+    }
+    return best;
+  }
+
+  Future<Uint8List?> portrait(KnownFace face) async {
+    final item = library.item(face.photo);
+    if (item == null) {
+      return null;
+    }
+    final source = await sourceOf(item, phone.localIds()[item.checksum]);
+    // some room around the face; the picture may be higher than wide, so both sides are taken on their own
+    final (mx, my) = (face.width * 0.45, face.height * 0.35);
+    return source == null
+        ? null
+        : phone.jpeg(
+            source,
+            300,
+            part: [face.x - mx, face.y - my, face.x + face.width + mx, face.y + face.height + my],
+          );
+  }
+}

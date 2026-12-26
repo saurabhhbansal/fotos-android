@@ -11,15 +11,20 @@ class PersonApiRepository extends ApiRepository {
 
   const PersonApiRepository(this._api);
 
-  Future<Person> update(String id, {String? name, DateTime? birthday}) async {
+  Future<Person> update(String id, {String? name, DateTime? birthday, bool? isHidden}) async {
     final birthdayUtc = birthday == null ? null : DateTime.utc(birthday.year, birthday.month, birthday.day);
     final dto = PersonUpdateDto(
       name: name == null ? const Optional.absent() : Optional.present(name),
       birthDate: birthdayUtc == null ? const Optional.absent() : Optional.present(birthdayUtc),
+      isHidden: isHidden == null ? const Optional.absent() : Optional.present(isHidden),
     );
     final response = await checkNull(_api.updatePerson(id, dto));
     return _toPerson(response);
   }
+
+  /// [id] stays, [others] become part of it
+  Future<void> merge(String id, List<String> others) =>
+      checkNull(_api.mergePeople(MergePersonDto(ids: [id, ...others])));
 
   static Person _toPerson(PersonResponseDto dto) =>
       .new(birthDate: dto.birthDate, id: dto.id, name: dto.name ?? '', updatedAt: dto.updatedAt.orElse(null));
