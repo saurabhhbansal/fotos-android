@@ -186,6 +186,13 @@ class SharedAlbums {
 
   bool holds(DrimeEntry entry) => _folders.contains(entry.parentId);
 
+  /// To be waited for before [holds] is asked about a file found by its content: on a new phone no folder is known yet.
+  Future<void> known() async {
+    if (_folders.isEmpty && _refreshed == null) {
+      await refresh();
+    }
+  }
+
   // Kept on this phone, so that the albums show at once
 
   Future<void> load(DrimeAccount? account) async {
@@ -276,6 +283,7 @@ class SharedAlbums {
     }
     // also after a failure not again at once
     _refreshed = _now();
+    final folders = _folders.length;
     String? trouble;
     try {
       final known = {for (final album in _albums) album.folder};
@@ -301,6 +309,8 @@ class SharedAlbums {
       _folders.addAll(list.map((album) => album.folder));
       if (jsonEncode(list) != before) {
         await _publish();
+      } else if (_folders.length != folders) {
+        await _save();
       }
     } on DrimeException catch (error) {
       trouble = explain(error);
@@ -794,10 +804,17 @@ class SharedAlbums {
     var count = 0;
     var rest = sources;
     final together = sources.where((source) => source.edited == null).toList();
-    if (album.isMine && together.length > 1) {
+    // (Drime copies a file only once per request, and then the number of copies would look wrong)
+    if (album.isMine &&
+        together.length > 1 &&
+        {for (final source in together) source.main.id}.length == together.length) {
       try {
         final copies = await _copies([for (final source in together) source.main], album);
-        final motions = isPlain ? const <DrimeEntry>[] : together.map((source) => source.motion).nonNulls.toList();
+        final motions = isPlain
+            ? const <DrimeEntry>[]
+            : {
+                for (final motion in together.map((source) => source.motion).nonNulls) motion.id: motion,
+              }.values.toList();
         var moving = const <int, int>{};
         if (motions.isNotEmpty) {
           try {
