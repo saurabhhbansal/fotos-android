@@ -142,4 +142,22 @@ Top bar on **Photos**:
 - Changing the same Drime library from two phones at the same time is not supported yet (use **Only view photos here** on the second phone).
 - On the **Free Up Space** result popup, when exactly 1 file cannot be verified it says *"1 stay on this phone"* (minor wording issue).
 - In logs, `refreshSupportedFileExtensions` returning HTTP `501` and an initial `401` logout check before sign-in are expected and harmless in this beta.
-- Official release builds are arm64 only (`app-arm64-v8a-release.apk`).
+- Official release builds are arm64 only (`app-arm64-v8a-release.apk`). For testing in an Android emulator on a Windows laptop, use the native `x86_64` build from the **Android x86_64 APK** workflow (`.github/workflows/x64-apk.yml`), which runs much faster without arm64 translation.
+
+## Testing on a Windows laptop (Android emulator)
+
+If you don't have an Android phone, you can run Fotos on Windows using **Android Studio's emulator** (free):
+
+1. **Get the right APK:** run (or open the latest run of) the **Android x86_64 APK** workflow on GitHub Actions (`.github/workflows/x64-apk.yml`), download the **Fotos for Android (x86_64)** zip, and extract `Fotos-0.1.0-beta.1-x86_64.apk`.
+   - *(The regular `arm64` APK also installs on Android 11+ `google_apis` x86_64 images through translation, but runs noticeably slower.)*
+2. **Install Android Studio** from <https://developer.android.com/studio> and open **Device Manager** (More Actions → Virtual Device Manager).
+3. **Create a virtual phone:**
+   - Hardware: **Pixel 7** (or Pixel 8).
+   - System image: **Android 15 (API 35)** or **Android 14 (API 34)** — **Google APIs x86_64** (or Google Play x86_64).
+   - Under **Show Advanced Settings**, set **Internal Storage** to at least **16 GB** (24 GB if you want to test **Restore originals**, which leaves 10 GB free) and RAM to **4096 MB**.
+4. **Start the emulator**, wait until the home screen loads, then **drag and drop** `Fotos-0.1.0-beta.1-x86_64.apk` onto the emulator window to install it.
+5. **Add test photos** (optional): drag and drop a few `.jpg` files onto the emulator window (they land in `Downloads`, or use `adb push photo.jpg /sdcard/DCIM/Camera/` so they appear in **Camera**).
+6. **Sign in to Drime:** open **Fotos** and tap **Sign in with Drime** (opens Chrome inside the emulator and returns via `fotos://drime-connected`), or tap **Use an access token**.
+   - If you also use Fotos on your iPhone with the same Drime account, tap **Only view photos here** so the emulator doesn't conflict with your phone.
+7. **If the emulator is slow or won't start:** enable **Windows Hypervisor Platform** in *Turn Windows features on or off* (and virtualization/VT-x/SVM in BIOS if disabled).
+

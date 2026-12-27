@@ -1,0 +1,101 @@
+name: Android x86_64 APK
+# Builds a native x86_64 release APK talking to the real Drime (app.drime.cloud), for fast testing in a Windows/PC Android emulator.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-x64-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.47.9
+  FLUTTER_SUPPRESS_ANALYTICS: "true"
+  # SHA-256 of the certificate every build of Fotos has to carry: emulators/phones refuse an update with another one
+  CERTIFICATE: 01999c38f33c98edb06af179c7817c1550703ad4d8d070daff74205c2cac8b67
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: |
+          sudo apt-get install -y -qq nasm >/dev/null
+          git clone -q --depth 1 -b "$FLUTTER_VERSION" https://github.com/flutter/flutter "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          npm install -g --silent @openapitools/openapi-generator-cli@2.44.1
+      - name: Models, if they were made before
+        id: models
+        uses: actions/cache@v4
+        with:
+          path: mobile/android/app/src/main/assets/models
+          key: models-${{ hashFiles('scripts/models.py', 'scripts/models.txt', 'scripts/clip.merges.gz') }}
+      - name: Models for search, people and text
+        if: steps.models.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv .models
+          .models/bin/pip install --quiet -r scripts/models.txt
+          .models/bin/python scripts/models.py
+      - name: Generated code
+        run: scripts/codegen.sh
+      - name: Signing key
+        env:
+          ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+        run: |
+          if [ -z "$ANDROID_KEY" ]; then
+            echo "No key in the secrets: this build gets a throwaway one."
+          else
+            (umask 077; printf %s "$ANDROID_KEY" | base64 -d > mobile/android/key.jks)
+            echo "SIGNED=yes" >> "$GITHUB_ENV"
+          fi
+      - name: Build
+        working-directory: mobile
+        env:
+          ALIAS: fotos
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: flutter build apk --release --target-platform android-x64
+      - name: Remove the key
+        if: always()
+        run: rm -f mobile/android/key.jks
+      - name: Certificate
+        if: env.SIGNED == 'yes'
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs mobile/build/app/outputs/flutter-apk/app-release.apk > certificate.txt
+          grep -q "SHA-256 digest: $CERTIFICATE" certificate.txt && echo "CHECK same key as before: ok"
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Start it
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-vulkan-drivers >/dev/null
+          emulator/start.sh mobile/build/app/outputs/flutter-apk/app-release.apk
+      - name: Prepare file
+        run: |
+          version=$(sed -n 's/^version: //p' mobile/pubspec.yaml | cut -d+ -f1)
+          mkdir -p app-file
+          cp mobile/build/app/outputs/flutter-apk/app-release.apk "app-file/Fotos-$version-x86_64.apk"
+          (cd app-file && sha256sum ./*.apk && ls -l)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fotos for Android (x86_64)
+          path: app-file/*.apk
+          retention-days: 14
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: start-x86_64
+          path: emulator/out
+          retention-days: 14
+          if-no-files-found: ignore
