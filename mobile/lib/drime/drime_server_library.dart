@@ -331,6 +331,7 @@ extension _Photos on DrimeServer {
         await _change(items, await DrimeServer._body(request));
         await _answerAsset(request, id);
       case ('GET', ['assets', final id]) when DrimeServer._entryId(id) != null:
+        _visible(DrimeServer._entryId(id)!);
         await _answerAsset(request, id);
       case ('DELETE', ['assets']):
         final body = await DrimeServer._body(request);
