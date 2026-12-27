@@ -1259,6 +1259,25 @@ void main() {
       expect(Directory('${directory.path}/edited').listSync(), isEmpty);
     });
 
+    test('two edits of the same photo at once both get their picture', () async {
+      const other = EditRecipe(rotation: 180);
+      final started = [Completer<void>(), Completer<void>()];
+      final goOn = Completer<void>();
+      edit = (original, recipe, path) async {
+        await File(path).writeAsBytes([0xFF, 0xD8, recipe.rotation]);
+        started[recipe.rotation == 90 ? 0 : 1].complete();
+        await goOn.future;
+        return true;
+      };
+      final first = call({'id': id(), 'recipe': recipe.toJson()});
+      await started[0].future;
+      final second = call({'id': id(), 'recipe': other.toJson()});
+      await started[1].future;
+      goOn.complete();
+      expect([(await first).statusCode, (await second).statusCode], [200, 200]);
+      expect(await original('?edited=true'), anyOf(equals([0xFF, 0xD8, 90]), equals([0xFF, 0xD8, 180])));
+    });
+
     test('a hidden photo can’t be reached through it while the folder is closed', () async {
       await api.assetsApi.updateAssets(
         AssetBulkUpdateDto(ids: [id()], visibility: const Optional.present(openapi.AssetVisibility.locked)),
