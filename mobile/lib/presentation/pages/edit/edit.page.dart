@@ -48,7 +48,9 @@ class _EditImagePageState extends ConsumerState<EditImagePage> with TickerProvid
 
       ImmichToast.show(context: context, msg: context.t.error_title, toastType: ToastType.error);
     } finally {
-      ref.read(editorStateProvider.notifier).setIsEditing(false);
+      if (mounted) {
+        ref.read(editorStateProvider.notifier).setIsEditing(false);
+      }
     }
   }
 
@@ -521,7 +523,7 @@ class _EditorPreviewState extends ConsumerState<_EditorPreview> with TickerProvi
         double? ratio;
 
         ratio = switch (current.aspectRatio) {
-          CropAspectRatio.original => current.originalWidth / current.originalHeight,
+          CropAspectRatio.original => current.originalRatio,
           _ => current.aspectRatio.ratio,
         };
 

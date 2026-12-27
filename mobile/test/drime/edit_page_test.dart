@@ -61,4 +61,9 @@ void main() {
     // until the note about it is gone
     await tester.pump(const Duration(seconds: 10));
   });
+
+  test('the shape of the original, when its size is known', () {
+    expect(const EditorState(originalWidth: 400, originalHeight: 200).originalRatio, 2);
+    expect(const EditorState().originalRatio, isNull);
+  });
 }

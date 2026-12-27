@@ -61,7 +61,7 @@ class ViewerTopAppBar extends ConsumerWidget implements PreferredSizeWidget {
           },
         ),
 
-      const ActionIconButton(action: FavoriteAction(source: .viewer)),
+      if (asset is! RemoteAsset || !asset.isTrashed) const ActionIconButton(action: FavoriteAction(source: .viewer)),
 
       ImmichColorOverride(color: null, child: ViewerKebabMenu(originalTheme: originalTheme)),
     ];

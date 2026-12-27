@@ -147,6 +147,9 @@ abstract class EditorState with _$EditorState {
     @Default(false) bool hasUnsavedEdits,
   }) = _EditorState;
 
+  /// null: how large the photo is is not known, so any shape goes
+  double? get originalRatio => originalWidth > 0 && originalHeight > 0 ? originalWidth / originalHeight : null;
+
   bool get hasEdits => !recipe.isNothing;
 
   /// Turned upside down and mirrored is the same as mirrored top to bottom.
