@@ -213,8 +213,12 @@ def back_up():
     time.sleep(3)
     shot('backup-ready')
     seek('^Enable backup')
-    # (the words beside the switch don't turn it)
-    press(next(node for node in nodes() if node[2].get('class') == 'android.widget.Switch'))
+    switch = lambda: next(node for node in nodes() if node[2].get('class') == 'android.widget.Switch')
+    # (the whole row says that it is the switch, but only the right end of it turns)
+    _, top, right, bottom = switch()[1]
+    shell(f'input tap {right - 150} {(top + bottom) // 2}')
+    time.sleep(2)
+    check('the backup is switched on', switch()[2].get('checked') == 'true')
     shot('backup-on')
     until(lambda: len(backed_up()) == 6, 180)
     check('all pictures of the phone are in Drime, byte for byte', len(backed_up()) == 6, len(backed_up()))
@@ -271,7 +275,8 @@ def settings():
 
 def free_up():
     # one copy in Drime goes bad: that photo has to stay
-    drime('damage', name='PXL_0001.jpg')
+    if 'missing' in drime('damage', name='PXL_0001.jpg'):
+        raise RuntimeError('PXL_0001.jpg is not in Drime')
     account()
     tap('^Free Up Space')
     time.sleep(2)

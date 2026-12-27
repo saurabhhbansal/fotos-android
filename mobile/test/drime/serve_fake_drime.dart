@@ -27,6 +27,9 @@ Future<void> main(List<String> args) async {
   }
   drime.control = (path, query) {
     final named = drime.named(query['name'] ?? '').firstOrNull;
+    if (path != 'state' && named == null) {
+      return {'missing': query['name']};
+    }
     switch (path) {
       case 'damage':
         // the copy in Drime is no longer the same as the one on the phone
