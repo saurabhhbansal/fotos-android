@@ -146,7 +146,7 @@ extension on AlbumResponseDto {
       isPinned: isPinned,
       order: order.orElse(null) == AssetOrder.asc ? AlbumAssetOrder.asc : AlbumAssetOrder.desc,
       assetCount: assetCount,
-      isShared: albumUsers.length > 2,
+      isShared: shared,
     );
   }
 }

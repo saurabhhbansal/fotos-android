@@ -103,5 +103,27 @@ void main() {
     final album = await repo.updateAlbum('album1', owner, name: 'Album');
 
     expect(album.description, '');
+    expect(album.isShared, isFalse);
+  });
+
+  test('an album is shared because Drime says so, however many people are in it', () async {
+    final owner = UserDto(id: 'user1', email: 'user1@example.org', name: 'User 1', profileChangedAt: DateTime(2026));
+    when(() => api.updateAlbumInfo(any(), any())).thenAnswer(
+      (_) async => AlbumResponseDto(
+        albumName: 'Album',
+        albumThumbnailAssetId: null,
+        assetCount: 0,
+        createdAt: DateTime.utc(2026),
+        description: null,
+        hasSharedLink: false,
+        id: 'album1',
+        isActivityEnabled: false,
+        isPinned: false,
+        shared: true,
+        updatedAt: DateTime.utc(2026),
+      ),
+    );
+
+    expect((await repo.updateAlbum('album1', owner, name: 'Album')).isShared, isTrue);
   });
 }
