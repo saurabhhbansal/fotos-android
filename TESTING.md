@@ -1,0 +1,145 @@
+# Beta testing Fotos for Android
+
+Thank you for testing **Fotos for Android** (`0.1.0-beta.1`, build `1`).
+
+Fotos backs up your photos and videos to your own [Drime](https://drime.cloud) account. Nothing goes through a third-party photo server: the app talks directly to Drime from your phone.
+
+> [!IMPORTANT]
+> This is a **beta**. Keep a second copy of anything irreplaceable while testing, and please report anything unexpected with the app's logs (see [Reporting problems](#reporting-problems)).
+
+## Before you install
+
+- An **Android 8.0 or newer** phone with an **arm64** processor (almost every Android phone made in the last 8 years).
+- A **Drime** account.
+- **Note for iPhone users:** if you already use Fotos on an iPhone with the same Drime account, Fotos for Android detects it when you sign in and lets you browse in **view-only** mode so the two phones do not conflict.
+
+## 1. Download and install
+
+1. Open the **App file** run link shared with you on GitHub (you must be signed in to GitHub to download Actions artifacts).
+2. Download the **Fotos for Android** artifact (a `.zip` containing `Fotos-0.1.0-beta.1.apk`, about 284 MB).
+3. Extract the `.zip` on your phone to get `Fotos-0.1.0-beta.1.apk`.
+   - Optional checksum for `0.1.0-beta.1` (build `1`, commit `e716f3e`):
+     `aea6f6dfe65a335dc3b7158a09e041b9349c99cba8dcc20256e271feaeebc7df`
+4. Tap the `.apk` to install it. If Android asks, allow installs from your browser or file manager.
+5. Open **Fotos**.
+
+Every official build carries the same signing certificate (`01999c38f33c98edb06af179c7817c1550703ad4d8d070daff74205c2cac8b67`), so later betas will install right over this one without losing settings.
+
+## 2. Sign in
+
+On the welcome screen you will see:
+
+- **Sign in with Drime** — opens your browser to sign in to Drime directly.
+- **Use an access token** — paste a Drime access token instead and tap **Connect**.
+
+At the bottom of the welcome screen, **Logs** is available even before signing in (useful if sign-in fails).
+
+### If another phone already uses this Drime
+
+You will see **Another phone uses this Drime** with two choices:
+
+- **Only view photos here** *(safest if you still use the other phone)* — lets you browse your Drime library without backing up or changing anything from this phone.
+- **I no longer use the other phones** — takes over backup and editing on this phone. No photo is removed either way.
+
+If you chose **Only view photos here**, you can switch later by tapping your profile circle (top right) and tapping **Back up from here** → **Confirm**.
+
+*(If you signed in with an access token and are retiring an older phone, delete that phone's token on Drime's website to disconnect it.)*
+
+## 3. Navigation overview
+
+Bottom tabs: **Photos**, **Search**, **Albums**, **Library**.
+
+Top bar on **Photos**:
+
+- **Backup** (cloud icon) — open backup settings and progress.
+- **Profile circle** (top right) — opens the account sheet showing **Server Storage**, **App Version**, **Logs**, **Free Up Space**, **Settings**, and **Sign Out**.
+
+## 4. What to test
+
+### A. Backup
+1. On **Photos**, tap **Backup** (cloud icon).
+2. Next to **Backup Albums**, tap **Select**.
+3. On **Select albums**, tap the folders you want to back up (for example **Camera**). Tap once to include, double tap to exclude.
+4. Go back to **Backup**. Check **Total**, **Backup**, and **Remainder**.
+5. Turn on **Enable Backup**.
+6. Wait for uploads to finish and confirm **Remainder** reaches `0 assets`.
+7. **Check:** the uploaded photos appear in your Drime account and stay intact (especially if Android puts the app in the background — follow the note about disabling battery optimizations if needed).
+
+### B. Editing (non-destructive)
+1. Open a backed-up photo from **Photos**.
+2. The bottom bar shows **Share**, **Edit**, **Add to**, and **Trash**. Tap **Edit**.
+3. Try the three tabs:
+   - **Crop** (`Free`, `Original`, `1:1`, `16:9`, `3:2`, `7:5`)
+   - **Adjust** (`Brightness`, `Contrast`, `Saturation`, `Warmth`)
+   - **Looks** (swipe the row for `Original`, ..., `Cool`, `Soft`, `Mono`, `Silver`, `Sepia`)
+4. Tap the checkmark (top right) to save.
+5. **Check:** the edited look appears in Fotos, and your original file in Drime stays untouched (the edit is stored next to it).
+
+### C. Search and Library
+1. Open **Search**. Try the filter chips (**People**, **Location**, **Camera**, **Date**) and quick lists (**Recently taken**, **Recently added**, **Videos**, **Favorites**). Try searching by filename or description.
+2. Open **Library**. Check that the tiles load properly:
+   - **Favorites**, **Archived**, **Duplicates**, **Trash**
+   - **People**, **Places** (map), **On this device**, **Memories**, **Featured Photos**, **Trips**
+   - Scroll down for **Locked Folder**
+
+### D. Locked Folder (hiding photos)
+1. Open a photo, tap **Add to**, then under **Move to** tap **Move to locked folder**.
+2. Confirm in the dialog (**Move to locked folder** → **Confirm**). The toast says *1 added to the locked folder*, and the photo is removed from the phone's gallery while remaining in Drime.
+3. Open **Library** and scroll down to **Locked Folder**.
+4. First time only: on **Setup a PIN code**, enter a 6-digit code in **New PIN code** and **Confirm new PIN code**, then tap **Create**.
+5. On **Enter your PIN code to access the locked folder**, enter the same 6-digit code (it unlocks automatically on the 6th digit) or tap **Use biometric** if enabled.
+6. **Check:** the hidden photo is inside **Locked Folder** and no longer appears in the main **Photos** grid.
+
+### E. Free Up Space
+1. Open your profile circle (top right) → **Free Up Space** (also available under **Settings** → **Free Up Space**).
+2. Review **Keep on device** (keeps **Favorites** by default).
+3. Under **1 Select cutoff date**, choose a preset (`30 days`, `60 days`, `90 days`, `1 year`, `2 years`, `3 years`) or **Custom date**, then tap **Continue**.
+4. Wait for **2 Scan** to finish. It verifies each local copy against Drime before counting it.
+5. Review **Preview**, then tap **Move to device trash** → **Confirm** in **Remove from this device?**.
+6. On the **Success** dialog, verify the count moved and tap **Done**. To actually reclaim storage on Android, empty the system gallery's trash.
+7. **Check:** any photo that could not be verified byte-for-byte against Drime stays on the phone.
+
+### F. Restore originals
+1. Open your profile circle → **Settings** → **Restore originals**.
+2. Check the item counts listed per device. Notice the toggles: **Only on Wi-Fi**, **Only while charging**, and **Space to leave free 10 GB**.
+3. Tap **Start**, then confirm **Start** in the dialog.
+4. **Check:** backed-up photos that were only in Drime download into **`DCIM/Fotos`**. Hidden photos intentionally stay in Drime (you can download them individually from **Locked Folder**).
+
+### G. Duplicates
+1. Open **Library** → **Duplicates**.
+2. Check both tabs: **On this device** and **Drime**. Only exact copies count (not similar-looking shots).
+3. If exact copies are found, tap **Merge all** → **Merge**.
+4. **Check:** one copy stays and the extra copy goes to the phone's trash.
+
+### H. Trash and Restore
+1. Open a photo and tap **Trash**. Confirm if asked (the phone prompts when a local copy exists too).
+2. Open **Library** → **Trash** (items stay for 30 days).
+3. Long-press a photo to select it. The bottom bar shows **Delete** and **Restore**.
+4. Tap **Restore**.
+5. **Check:** the photo returns to your library and is removed from Drime's trash.
+
+### I. AI assistants *(optional)*
+1. Open your profile circle → **Settings** → **AI assistants**.
+2. Review the setup options (**Set up with Cloudflare**, **Use a Cloudflare token instead**, **Connect a server you made yourself**) and the permission switches (**Allow changes**, **Share people**, **Share locations**, **Share originals**).
+3. Hidden photos are never included in the assistant's index.
+
+### J. About & Updates
+1. Open your profile circle → **Settings** → **About**.
+2. Check the version (`0.1.0-beta.1 (1)`), **Updates**, **Website**, **Report a problem**, **Source code**, and **Licenses**.
+
+## Reporting problems
+
+1. Open your profile circle (top right) → **Logs** (or **Logs** at the bottom of the sign-in screen).
+2. Share the log along with:
+   - Your phone model and Android version
+   - What you tapped and what you expected to happen
+   - Whether you signed in with **Sign in with Drime** or **Use an access token**
+   - Whether another phone (e.g. iPhone) also uses the same Drime account
+3. Open an issue at <https://github.com/saurabhhbansal/fotos-android/issues> (also linked from **Settings** → **About** → **Report a problem**).
+
+## Known notes in `0.1.0-beta.1`
+
+- Changing the same Drime library from two phones at the same time is not supported yet (use **Only view photos here** on the second phone).
+- On the **Free Up Space** result popup, when exactly 1 file cannot be verified it says *"1 stay on this phone"* (minor wording issue).
+- In logs, `refreshSupportedFileExtensions` returning HTTP `501` and an initial `401` logout check before sign-in are expected and harmless in this beta.
+- Official release builds are arm64 only (`app-arm64-v8a-release.apk`).

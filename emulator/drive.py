@@ -414,6 +414,11 @@ def locked_folder():
     time.sleep(1)
     shot('locked-folder-code-twice')
     tap('^Create$', 10)
+    # creating the code opens the unlock screen, which auto-submits once all 6 digits are entered
+    if wait('Enter your PIN code', 15):
+        time.sleep(1)
+        shot('locked-folder-unlock')
+        shell('input text 246802')
     check('the hidden photo is in the locked folder', wait('Dec 1\\d', 30) is not None)
     shot('locked-folder')
     fresh()
