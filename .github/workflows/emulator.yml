@@ -73,7 +73,9 @@ jobs:
           (cd open-api && [ -d ../mobile/openapi/lib ] || bash bin/generate-dart-sdk.sh >/dev/null)
           cd mobile && flutter pub get --enforce-lockfile >/dev/null
       - name: Use it
-        run: emulator/run.sh fotos-emulator.apk
+        run: |
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-vulkan-drivers libpulse0 >/dev/null
+          emulator/run.sh fotos-emulator.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:

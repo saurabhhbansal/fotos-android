@@ -79,3 +79,18 @@ jobs:
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$tools/apksigner" verify --print-certs mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk > certificate.txt
           grep -q "SHA-256 digest: $CERTIFICATE" certificate.txt && echo "CHECK same key as before: ok"
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Start it
+        run: |
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-vulkan-drivers libpulse0 >/dev/null
+          emulator/start.sh mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: start
+          path: emulator/out
+          retention-days: 14
+          if-no-files-found: ignore

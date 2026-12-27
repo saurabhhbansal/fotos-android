@@ -13,13 +13,24 @@ rm -rf out && mkdir -p out "$ANDROID_AVD_HOME"
 python3 pictures.py pictures
 yes 2>/dev/null | sdkmanager --install platform-tools emulator "$image" >/dev/null || true
 echo no | avdmanager create avd --force -n fotos -k "$image" -d pixel_7 >/dev/null
+# enough room to bring photos back: the app leaves 10 GB free
+sed -i "/^disk.dataPartition.size/d" "$ANDROID_AVD_HOME/fotos.avd/config.ini"
+echo "disk.dataPartition.size=24G" >>"$ANDROID_AVD_HOME/fotos.avd/config.ini"
 stop() {
   adb emu kill >/dev/null 2>&1 || true
-  kill $(jobs -p) 2>/dev/null || true
+  kill $(jobs -p | grep -vx "${screen:-none}") 2>/dev/null || true
   pkill -f serve_fake_drime 2>/dev/null || true
   wait 2>/dev/null || true
 }
 trap stop EXIT
+
+# a screen for Mesa
+if [ -z "${DISPLAY:-}" ]; then
+  Xvfb :99 -screen 0 1280x800x24 +extension GLX >/dev/null 2>&1 &
+  screen=$!
+  export DISPLAY=:99
+fi
+export LIBGL_ALWAYS_SOFTWARE=1
 
 # start <what draws>
 start() {
@@ -53,7 +64,8 @@ start() {
 }
 
 # now and then the emulator itself falls over: then once more from the start, drawn by something else
-for gpu in swiftshader_indirect swangle_indirect swiftshader_indirect; do
+# (SwiftShader, the usual choice, dies of the switch on the backup page. Mesa draws in software too.)
+for gpu in host lavapipe host; do
   start "$gpu"
   result=0
   python3 drive.py || result=$?

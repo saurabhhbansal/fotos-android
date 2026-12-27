@@ -288,6 +288,75 @@ def free_up():
     back(3)
 
 
+def shas(folder):
+    """SHA-256 -> name of what lies in a folder of the phone"""
+    lines = shell(f'sha256sum {folder}/* 2>/dev/null').splitlines()
+    return {line.split()[0]: line.split('/')[-1] for line in lines if '/' in line}
+
+
+def bring_back():
+    before = shas('/sdcard/DCIM/Camera')
+    account()
+    tap('^Settings')
+    press(seek('^Restore originals'))
+    time.sleep(4)
+    shot('restore')
+    press(seek('^Start$'))
+    shot('restore-asks')
+    tap('^Start$', 10)
+    mine = {hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path('pictures/phone').iterdir()} - set(before)
+    back_again = lambda: mine <= set(shas('/sdcard/DCIM/Fotos'))
+    check('what was freed is back, byte for byte', bool(mine) and until(back_again, 120), len(mine))
+    shot('restored')
+    back(3)
+
+
+def duplicates():
+    shell('mkdir -p /sdcard/Pictures/Other && cp /sdcard/DCIM/Camera/PXL_0001.jpg /sdcard/Pictures/Other/copy.jpg')
+    shell('content call --uri content://media --method scan_volume --arg external_primary')
+    same = lambda: len([1 for folder in ('/sdcard/DCIM/Camera', '/sdcard/Pictures/Other') for name in shas(folder).values() if name in ('PXL_0001.jpg', 'copy.jpg')])
+    check('there are two copies', same() == 2, same())
+    shell(f'am force-stop {APP}')
+    shell(f'monkey -p {APP} -c android.intent.category.LAUNCHER 1')
+    wait('^Photos', 60)
+    time.sleep(15)
+    tap('^Library')
+    press(seek('^Duplicates$', 3))
+    tap('^Merge all', 60)
+    shot('duplicates')
+    tap('^Merge$', 10)
+    until(lambda: same() < 2, 60)
+    time.sleep(3)
+    check('one of the two copies stays', same() == 1, same())
+    shot('duplicates-merged')
+    back()
+
+
+def trash():
+    home()
+    trashed = lambda: len([f for f in drime()['files'] if f['trashed'] and f['path'].endswith('.jpg')])
+    before = trashed()
+    shell('input tap 180 800')
+    time.sleep(3)
+    tap('^Trash$', 10)
+    time.sleep(2)
+    shot('trash-asks')
+    if node := find('^(Confirm|Delete|OK|Trash)$'):
+        press(node)
+    check('a deleted photo goes to the trash of Drime', until(lambda: trashed() == before + 1, 40), trashed())
+    check('nothing is deleted for good', drime()['erased'] == 0)
+    back()
+    tap('^Library')
+    tap('^Trash', 20)
+    time.sleep(3)
+    shot('trash')
+    shell('input swipe 180 700 180 700 900')
+    time.sleep(1)
+    tap('^Restore$', 10)
+    check('and comes back', until(lambda: trashed() == before, 40), trashed())
+    back()
+
+
 def hide():
     home()
     shell('input tap 180 800')
@@ -349,7 +418,7 @@ def run(*steps):
             shell(f'am start -n {APP}/.MainActivity')
 
 
-run(sign_in, only_view, look_around, take_over, back_up, home, edit, home, collections, settings, assistants, search, hide, home, free_up)
+run(sign_in, only_view, look_around, take_over, back_up, home, edit, home, collections, settings, assistants, search, hide, home, free_up, bring_back, duplicates, trash)
 check('nothing was asked of Drime that it does not know', not drime()['refused'], len(drime()['refused']))
 log = (OUT / 'logcat.txt').read_text(errors='replace')
 check('no crash', 'FATAL EXCEPTION' not in log and f'Fatal signal' not in log)
