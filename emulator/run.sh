@@ -40,10 +40,12 @@ start() {
   emulator -avd fotos -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -gpu "$1" -memory 4096 -cores 4 \
     >out/emulator.log 2>&1 &
 
-  (cd ../mobile && exec dart run test/drime/serve_fake_drime.dart ../emulator/pictures/drime 18080 18081) >out/drime.log 2>&1 &
+  # (not "dart run": that first builds the app's native code for this computer, which takes minutes)
+  (cd ../mobile && exec dart --packages=.dart_tool/package_config.json test/drime/serve_fake_drime.dart \
+    ../emulator/pictures/drime 18080 18081) >out/drime.log 2>&1 &
   timeout 300 adb wait-for-device || { cat out/emulator.log; exit 1; }
   timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
-  timeout 120 bash -c 'until grep -q ready out/drime.log; do sleep 1; done'
+  timeout 120 bash -c 'until grep -q ready out/drime.log; do sleep 1; done' || { echo "The small Drime does not start:"; cat out/drime.log; exit 1; }
   echo "booted"
 
   adb reverse tcp:18080 tcp:18080

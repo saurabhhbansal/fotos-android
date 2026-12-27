@@ -77,6 +77,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-vulkan-drivers >/dev/null
           emulator/run.sh fotos-emulator.apk
+      - name: What was on the screen
+        if: always()
+        run: |
+          cd emulator/out
+          for file in *.txt; do [ "$file" = logcat.txt ] || { echo "::group::$file"; cat "$file"; echo; echo "::endgroup::"; }; done
+          echo "::group::emulator.log"; tail -n 60 emulator.log; echo "::endgroup::"
+          echo "::group::logcat"; grep -E "flutter|AndroidRuntime|DEBUG  " logcat.txt | cut -c1-400 | tail -n 400; echo "::endgroup::"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
