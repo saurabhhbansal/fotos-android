@@ -112,14 +112,15 @@ class _AgentRequestPageState extends ConsumerState<AgentRequestPage> {
   }
 
   Future<void> _decline() async {
+    final failed = context.t.scaffold_body_error_occurred;
     setState(() => _isBusy = true);
     try {
       await DrimeService.instance.agents('resolve', {'id': widget.request['id'], 'isDeclined': true});
       if (mounted) {
         Navigator.of(context).pop();
       }
-    } on DrimeException catch (error) {
-      _say(error.message);
+    } on Exception catch (error) {
+      _say(error is DrimeException ? error.message : failed);
       if (mounted) {
         setState(() => _isBusy = false);
       }
@@ -173,7 +174,8 @@ class _AgentRequestPageState extends ConsumerState<AgentRequestPage> {
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 key: ValueKey(item),
-                onTap: _isBusy ? null : () => setState(() => isKept ? _kept.remove(item) : _kept.add(item)),
+                // (an album goes as a whole, and its photos stay)
+                onTap: _isBusy || _isAlbum ? null : () => setState(() => isKept ? _kept.remove(item) : _kept.add(item)),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -181,17 +183,18 @@ class _AgentRequestPageState extends ConsumerState<AgentRequestPage> {
                       opacity: isKept ? 0.35 : 1,
                       child: Thumbnail.remote(remoteId: assetOf(item), thumbhash: ''),
                     ),
-                    Align(
-                      alignment: Alignment.bottomRight,
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: Icon(
-                          isKept ? Icons.circle_outlined : Icons.check_circle,
-                          color: Colors.white,
-                          shadows: const [Shadow(blurRadius: 4)],
+                    if (!_isAlbum)
+                      Align(
+                        alignment: Alignment.bottomRight,
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Icon(
+                            isKept ? Icons.circle_outlined : Icons.check_circle,
+                            color: Colors.white,
+                            shadows: const [Shadow(blurRadius: 4)],
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               );

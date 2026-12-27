@@ -25,7 +25,7 @@ class LoginPage extends HookWidget {
     useEffect(() {
       unawaited(getAppInfo());
       return null;
-    });
+    }, const []);
 
     return Scaffold(
       body: const DrimeLogin(),

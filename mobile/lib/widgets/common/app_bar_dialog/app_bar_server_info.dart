@@ -51,7 +51,7 @@ class AppBarServerInfo extends HookConsumerWidget {
           ],
           _ServerInfoItem(
             label: context.t.server_info_box_app_version,
-            text: "${appInfo.value["version"]} build.${appInfo.value["buildNumber"]}",
+            text: appInfo.value.isEmpty ? '' : "${appInfo.value["version"]} build.${appInfo.value["buildNumber"]}",
           ),
         ],
       ),

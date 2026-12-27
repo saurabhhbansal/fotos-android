@@ -241,7 +241,7 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
                 ? context.t.share_dialog_preparing
                 : context.t.share_album_copying(done: progress.$1, total: progress.$2),
           ),
-          LinearProgressIndicator(value: progress == null ? null : progress.$1 / progress.$2),
+          LinearProgressIndicator(value: progress == null || progress.$2 == 0 ? null : progress.$1 / progress.$2),
           TextButton(
             onPressed: () => unawaited(_drime.call('share', {'action': 'stop', 'job': _job})),
             child: Text(context.t.cancel),

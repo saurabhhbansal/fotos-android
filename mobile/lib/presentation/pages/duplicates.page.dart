@@ -173,7 +173,9 @@ class _CopiesState extends ConsumerState<_Copies> with AutomaticKeepAliveClientM
               width: double.infinity,
               child: FilledButton(
                 onPressed: isOff ? null : () => _mergeAll(found),
-                child: Text('${context.t.duplicates_merge_all} (${found.length})'),
+                child: Text(
+                  '${context.t.duplicates_merge_all} (${found.fold(0, (sum, group) => sum + group.length - 1)})',
+                ),
               ),
             ),
           ),
