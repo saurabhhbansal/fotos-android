@@ -236,6 +236,10 @@ def edit():
     tap('^Adjust$', 10)
     shot('editor-adjust')
     tap('^Looks$', 10)
+    # the looks lie in a row that goes on to the right
+    _, top, _, bottom = find('^Original$')[1]
+    shell(f'input swipe 950 {(top + bottom) // 2} 150 {(top + bottom) // 2} 400')
+    time.sleep(1)
     tap('^Mono$', 10)
     shot('editor-looks')
     shell('input tap 1010 200')
@@ -321,7 +325,8 @@ def bring_back():
     # (what is hidden stays in Drime: on the phone every app could see it)
     mine = set(pictures.values()) - set(before) - {pictures.get(name) for name in hidden_names}
     back_again = lambda: mine <= set(shas('/sdcard/DCIM/Fotos'))
-    check('what was freed is back, byte for byte', len(mine) == 4 and until(back_again, 120), len(mine))
+    is_back = until(back_again, 120)
+    check('what was freed is back, byte for byte', is_back and len(mine) == 4, len(mine))
     check('what is hidden does not come back', len(hidden_names) == 1 and pictures[hidden_names[0]] not in shas('/sdcard/DCIM/Fotos'), hidden_names)
     shot('restored')
     back(3)
@@ -354,7 +359,8 @@ def trash():
     tap('^Trash$', 10)
     time.sleep(2)
     shot('trash-asks')
-    if node := find('^(Confirm|Delete|OK|Trash)$'):
+    # (asked only when it is on the phone too. "Trash" itself is the button below the next photo by now.)
+    if node := find('^(Confirm|Delete|OK)$'):
         press(node)
     check('a deleted photo goes to the trash of Drime', until(lambda: trashed() == before + 1, 40), trashed())
     check('nothing is deleted for good', drime()['erased'] == 0)
@@ -363,8 +369,11 @@ def trash():
     tap('^Trash', 20)
     time.sleep(3)
     shot('trash')
-    shell('input swipe 180 700 180 700 900')
+    # the first photo lies under the first date
+    below = find(r'\w+ \d+, 20\d\d$')[1][3] + 120
+    shell(f'input swipe 130 {below} 130 {below} 900')
     time.sleep(1)
+    shot('trash-chosen')
     tap('^Restore$', 10)
     check('and comes back', until(lambda: trashed() == before, 40), trashed())
     back()
@@ -376,9 +385,8 @@ def hide():
     shell('input tap 180 800')
     time.sleep(3)
     before = {f['path']: f.get('text') for f in drime()['files'] if 'hidden' in f['path']}
-    more = find('more|menu') or next((n for n in reversed(nodes()) if n[1][1] < 260 and n[1][0] > 900 and n[2].get('clickable') == 'true'), None)
-    press(more)
-    shot('photo-menu')
+    tap('^Add to$', 10)
+    shot('photo-add-to')
     tap('^Move to locked folder', 10)
     time.sleep(1)
     shot('hide-asks')
@@ -390,6 +398,25 @@ def hide():
     check('what is hidden leaves the photos of the phone', len(hidden_names) == 1, hidden_names)
     shot('hidden')
     back()
+
+
+def locked_folder():
+    tap('^Library')
+    press(seek('^Locked folder$'))
+    time.sleep(3)
+    shot('locked-folder-code')
+    # the cursor waits in the first row
+    shell('input text 246802')
+    time.sleep(1)
+    fields = [node for node in nodes() if node[2].get('class') == 'android.widget.EditText']
+    press(fields[-1])
+    shell('input text 246802')
+    time.sleep(1)
+    shot('locked-folder-code-twice')
+    tap('^Create$', 10)
+    check('the hidden photo is in the locked folder', wait('Dec 1\\d', 30) is not None)
+    shot('locked-folder')
+    fresh()
 
 
 def search():
@@ -435,7 +462,7 @@ def run(*steps):
             fresh()
 
 
-run(sign_in, only_view, look_around, take_over, back_up, home, edit, home, collections, settings, assistants, search, hide, home, free_up, bring_back, duplicates, trash)
+run(sign_in, only_view, look_around, take_over, back_up, home, edit, home, collections, settings, assistants, search, hide, locked_folder, home, free_up, bring_back, duplicates, trash)
 check('nothing was asked of Drime that it does not know', not drime()['refused'], len(drime()['refused']))
 log = (OUT / 'logcat.txt').read_text(errors='replace')
 check('no crash', 'FATAL EXCEPTION' not in log and f'Fatal signal' not in log)
