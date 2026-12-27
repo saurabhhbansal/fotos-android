@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/painting.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
@@ -122,6 +123,7 @@ class AuthService {
       Store.delete(StoreKey.currentUser),
       Store.delete(StoreKey.accessToken),
       networkApi.clearCookies(),
+      _clearPictures(),
       SettingsRepository.instance.clear(const [
         .networkAutoEndpointSwitching,
         .networkPreferredWifiName,
@@ -129,6 +131,19 @@ class AuthService {
         .networkExternalEndpointList,
       ]),
     ]);
+  }
+
+  /// The pictures of the last person, in memory and on the phone's storage
+  Future<void> _clearPictures() async {
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+    try {
+      // it waits for what is still loading
+      await remoteImageApi.clearCache().timeout(const Duration(seconds: 5));
+    } catch (error, stack) {
+      _log.warning('Could not clear the pictures', error, stack);
+    }
   }
 
   Future<void> changePassword({required String currentPassword, required String newPassword}) async {

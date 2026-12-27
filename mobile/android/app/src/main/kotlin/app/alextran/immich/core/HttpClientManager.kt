@@ -23,7 +23,9 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import org.chromium.net.CronetEngine
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -269,6 +271,13 @@ object HttpClientManager {
 
   fun clearCookies() {
     cookieJar.clear()
+  }
+
+  /** What was kept of the answers belongs to the person who was signed in. */
+  fun clearAnswers() {
+    CoroutineScope(Dispatchers.IO).launch {
+      runCatching { client.cache?.evictAll() }
+    }
   }
 
   fun loadCookieHeader(url: String): String? {
