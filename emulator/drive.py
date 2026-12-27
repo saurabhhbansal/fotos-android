@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 APP = 'dev.saurabhbansal.fotos'
 OUT = pathlib.Path('out')
 failed = []
+hidden_names = []
 shots = 0
 
 
@@ -59,10 +60,10 @@ def nodes():
     return []
 
 
-def find(pattern, clickable=False):
-    matches = [n for n in nodes() if re.search(pattern, n[0], re.I) and (not clickable or n[2].get('clickable') == 'true')]
-    # the smallest one that says it
-    return min(matches, key=lambda n: (n[1][2] - n[1][0]) * (n[1][3] - n[1][1]), default=None)
+def find(pattern):
+    matches = [n for n in nodes() if re.search(pattern, n[0], re.I)]
+    # a button rather than a heading of the same name, and the smallest one that says it
+    return min(matches, key=lambda n: (n[2].get('class') != 'android.widget.Button', (n[1][2] - n[1][0]) * (n[1][3] - n[1][1])), default=None)
 
 
 def wait(pattern, seconds=45):
@@ -116,7 +117,7 @@ def shot(name):
 
 
 def on_phone():
-    return set(shell('ls /sdcard/DCIM/Camera').split())
+    return {name for name in shell('ls /sdcard/DCIM/Camera').split() if name.startswith('PXL_')}
 
 
 def backed_up():
@@ -158,6 +159,14 @@ def only_view():
     check('the timeline opens', wait('^Photos', 60) is not None)
     time.sleep(12)
     shot('view-only-timeline')
+
+
+def fresh():
+    """From the start page, whatever was open before"""
+    shell(f'am force-stop {APP}')
+    shell(f'monkey -p {APP} -c android.intent.category.LAUNCHER 1')
+    wait('^Photos', 60)
+    time.sleep(8)
 
 
 def home():
@@ -203,9 +212,10 @@ def back_up():
     back()
     time.sleep(3)
     shot('backup-ready')
-    node = find('Enable backup|Turn on backup|^Backup .*off') or seek('Enable backup')
-    if node:
-        press(node)
+    seek('^Enable backup')
+    # (the words beside the switch don't turn it)
+    press(next(node for node in nodes() if node[2].get('class') == 'android.widget.Switch'))
+    shot('backup-on')
     until(lambda: len(backed_up()) == 6, 180)
     check('all pictures of the phone are in Drime, byte for byte', len(backed_up()) == 6, len(backed_up()))
     shot('backed-up')
@@ -266,26 +276,24 @@ def free_up():
     tap('^Free Up Space')
     time.sleep(2)
     shot('free-up')
-    if node := seek('Custom date|Select cutoff', 3):
-        press(node)
-        shot('free-up-date')
-    for pattern in ('^Continue', '^Scan$'):
-        if node := seek(pattern, 4):
-            press(node)
-            time.sleep(3)
+    # everything before today
+    press(seek('^Custom date', 3))
+    shot('free-up-date')
+    tap('^OK$', 10)
+    press(seek('^Continue', 4))
+    time.sleep(5)
     shot('free-up-found')
-    if node := seek('^Move to device trash', 4):
-        press(node)
+    press(seek('^Move to device trash', 4))
     time.sleep(2)
     shot('free-up-asks')
     tap('^Confirm$', 10)
-    until(lambda: len(on_phone()) < 6, 60)
+    until(lambda: len(on_phone()) <= 1, 60)
     time.sleep(5)
     shot('freed')
     left = on_phone()
-    check('the photo whose copy is damaged stays', 'PXL_0001.jpg' in left, len(left))
-    check('the others leave the phone', len([n for n in left if n.startswith('PXL_')]) == 1, len(left))
-    back(3)
+    check('the photo whose copy is damaged stays', 'PXL_0001.jpg' in left, ' '.join(left))
+    check('the others leave the phone', left <= {'PXL_0001.jpg'}, ' '.join(left))
+    tap('^OK$|^Done$|^Close$|^Great', 5)
 
 
 def shas(folder):
@@ -296,6 +304,7 @@ def shas(folder):
 
 def bring_back():
     before = shas('/sdcard/DCIM/Camera')
+    pictures = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path('pictures/phone').iterdir()}
     account()
     tap('^Settings')
     press(seek('^Restore originals'))
@@ -304,9 +313,11 @@ def bring_back():
     press(seek('^Start$'))
     shot('restore-asks')
     tap('^Start$', 10)
-    mine = {hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path('pictures/phone').iterdir()} - set(before)
+    # (what is hidden stays in Drime: on the phone every app could see it)
+    mine = set(pictures.values()) - set(before) - {pictures.get(name) for name in hidden_names}
     back_again = lambda: mine <= set(shas('/sdcard/DCIM/Fotos'))
-    check('what was freed is back, byte for byte', bool(mine) and until(back_again, 120), len(mine))
+    check('what was freed is back, byte for byte', len(mine) == 4 and until(back_again, 120), len(mine))
+    check('what is hidden does not come back', len(hidden_names) == 1 and pictures[hidden_names[0]] not in shas('/sdcard/DCIM/Fotos'), hidden_names)
     shot('restored')
     back(3)
 
@@ -316,10 +327,7 @@ def duplicates():
     shell('content call --uri content://media --method scan_volume --arg external_primary')
     same = lambda: len([1 for folder in ('/sdcard/DCIM/Camera', '/sdcard/Pictures/Other') for name in shas(folder).values() if name in ('PXL_0001.jpg', 'copy.jpg')])
     check('there are two copies', same() == 2, same())
-    shell(f'am force-stop {APP}')
-    shell(f'monkey -p {APP} -c android.intent.category.LAUNCHER 1')
-    wait('^Photos', 60)
-    time.sleep(15)
+    fresh()
     tap('^Library')
     press(seek('^Duplicates$', 3))
     tap('^Merge all', 60)
@@ -359,6 +367,7 @@ def trash():
 
 def hide():
     home()
+    phone = on_phone()
     shell('input tap 180 800')
     time.sleep(3)
     before = {f['path']: f.get('text') for f in drime()['files'] if 'hidden' in f['path']}
@@ -371,6 +380,9 @@ def hide():
     tap('^Confirm$', 10)
     hidden = lambda: {f['path']: f.get('text') for f in drime()['files'] if 'hidden' in f['path']} != before
     check('what is hidden is noted in Drime, for the iPhone too', until(hidden, 40))
+    until(lambda: on_phone() != phone, 30)
+    hidden_names.extend(phone - on_phone())
+    check('what is hidden leaves the photos of the phone', len(hidden_names) == 1, hidden_names)
     shot('hidden')
     back()
 
@@ -415,7 +427,7 @@ def run(*steps):
                 sys.exit(3)
             traceback.print_exc()
             check(step.__name__.replace('_', ' '), False, error)
-            shell(f'am start -n {APP}/.MainActivity')
+            fresh()
 
 
 run(sign_in, only_view, look_around, take_over, back_up, home, edit, home, collections, settings, assistants, search, hide, home, free_up, bring_back, duplicates, trash)

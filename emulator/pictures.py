@@ -19,7 +19,8 @@ def picture(index, hue, label, taken):
     draw.text((40, 40), label, fill='white', font_size=90)
     exif = Image.Exif()
     exif[0x010F], exif[0x0110], exif[0x0132] = 'Fotos', 'Test camera', taken
-    exif.get_ifd(0x8769)[0x9003] = taken
+    # with the time zone, as phones write it: without one, Android does not know when the photo was taken
+    exif.get_ifd(0x8769).update({0x9003: taken, 0x9010: '+00:00', 0x9011: '+00:00'})
     data = io.BytesIO()
     image.save(data, 'JPEG', quality=88, exif=exif)
     small = io.BytesIO()

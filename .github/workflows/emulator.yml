@@ -82,8 +82,8 @@ jobs:
         run: |
           cd emulator/out
           for file in *.txt; do [ "$file" = logcat.txt ] || { echo "::group::$file"; cat "$file"; echo; echo "::endgroup::"; }; done
-          echo "::group::emulator.log"; tail -n 60 emulator.log; echo "::endgroup::"
-          echo "::group::logcat"; grep -E "flutter|AndroidRuntime|DEBUG  " logcat.txt | cut -c1-400 | tail -n 400; echo "::endgroup::"
+          echo "::group::emulator.log"; grep -v libunwind emulator.log | tail -n 40; echo "::endgroup::"
+          echo "::group::logcat"; grep -E "/flutter|E/AndroidRuntime|F/DEBUG" logcat.txt | cut -c1-400 | tail -n 400; echo "::endgroup::"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
