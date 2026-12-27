@@ -250,6 +250,12 @@ class DrimeLibrary {
       notes = DrimeNotes(json['notes'] as Map<String, dynamic>);
     } on FileSystemException {
       // nothing kept yet
+    } catch (_) {
+      // damaged. Which photos are hidden is not known then: nothing is shown before Drime has said so.
+      hidden = DrimeHidden();
+      notes = DrimeNotes();
+      await _kept.rename('${_kept.path}.bad');
+      return;
     }
     try {
       final json = jsonDecode(await _cache.readAsString()) as Map<String, dynamic>;

@@ -171,7 +171,7 @@ class DrimeMediaReader {
       }
       final data = ByteData.sublistView(head);
       final length = data.getUint16(2);
-      if (marker == 0xE1 && exif == null && _text(head, 4, 4) == 'Exif') {
+      if (marker == 0xE1 && exif == null && length >= 8 && _text(head, 4, 4) == 'Exif') {
         exif = _Exif.tryRead(Uint8List.sublistView(await _at(at + 4, length - 2), 6));
       }
       final isFrame = marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:immich_mobile/drime/drime_api.dart';
@@ -179,15 +180,20 @@ class DrimeDetailsStore {
     final reply = await api.download(entry.hash, range: 'bytes=$from-${from + length - 1}');
     final bytes = BytesBuilder(copy: false);
     // a server that sends the whole file is left after the part that is needed
-    final skip = reply.statusCode == HttpStatus.partialContent ? 0 : from;
+    var skip = reply.statusCode == HttpStatus.partialContent ? 0 : from;
     await for (final chunk in reply.timeout(const Duration(seconds: 30))) {
-      bytes.add(chunk);
-      if (bytes.length >= skip + length) {
+      if (skip >= chunk.length) {
+        skip -= chunk.length;
+        continue;
+      }
+      bytes.add(skip == 0 ? chunk : chunk.sublist(skip));
+      skip = 0;
+      if (bytes.length >= length) {
         break;
       }
     }
     final all = bytes.takeBytes();
-    return Uint8List.sublistView(all, skip.clamp(0, all.length), (skip + length).clamp(0, all.length));
+    return Uint8List.sublistView(all, 0, min(length, all.length));
   }
 
   /// From the file on this phone that was just sent

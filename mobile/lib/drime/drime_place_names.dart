@@ -57,8 +57,13 @@ class DrimePlaceNames {
   final _found = HashMap<(double, double), DrimePlace?>();
 
   /// Null out at sea
-  DrimePlace? find(double latitude, double longitude) =>
-      _found.putIfAbsent((latitude, longitude), () => _find(latitude, longitude));
+  DrimePlace? find(double latitude, double longitude) {
+    // (what a file says can be anything)
+    if (!(latitude.abs() <= 90 && longitude.abs() <= 180)) {
+      return null;
+    }
+    return _found.putIfAbsent((latitude, longitude), () => _find(latitude, longitude));
+  }
 
   DrimePlace? _find(double latitude, double longitude) {
     if (_nearest(latitude, longitude, _city) case final town?) {
