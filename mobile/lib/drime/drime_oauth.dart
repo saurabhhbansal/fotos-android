@@ -17,8 +17,27 @@ abstract final class DrimeOAuth {
   /// Without these there is no backup.
   static const needed = ['files.write', 'folders.write'];
 
-  /// Used space. The sign-in works without it.
+  /// Shared albums (inviting people / links), the storage, and workspaces. The app works without them.
+  static const sharing = 'sharing.write';
+
+  /// Used space (`user/space-usage`). The sign-in works without it.
   static const storage = 'analytics.read';
+
+  /// The list of workspaces, for a backup folder in one of them.
+  static const workspaces = 'workspaces.read';
+
+  static const optional = [sharing, storage, workspaces];
+  static const scopes = [...needed, ...optional];
+
+  /// What to ask for, one after the other, as long as Drime answers `invalid_scope`: a permission that is not ticked
+  /// for this application at Drime (Developers → Permissions) must not keep anybody from signing in.
+  static List<List<String>> get attempts => [
+    const [],
+    const [workspaces],
+    const [storage],
+    const [workspaces, storage],
+    const [workspaces, storage, sharing],
+  ].map((without) => scopes.where((scope) => !without.contains(scope)).toList()).toList();
 
   static String redirect(int port) => 'http://127.0.0.1:$port$callbackPath';
 
@@ -103,6 +122,8 @@ class DrimeTokens {
   bool get isPersonal => refresh.isEmpty && !ended;
 
   bool get mayReadUsage => isPersonal || DrimeOAuth.missing(const [DrimeOAuth.storage], scope).isEmpty;
+
+  bool get mayShare => isPersonal || DrimeOAuth.missing(const [DrimeOAuth.sharing], scope).isEmpty;
 
   DrimeTokens get asEnded =>
       DrimeTokens(access: '', refresh: '', expires: DateTime.utc(1970), scope: scope, ended: true);

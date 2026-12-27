@@ -8,7 +8,6 @@ import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.dart';
-import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
 
@@ -31,25 +30,8 @@ class ShareAction extends AssetActionBuilder {
     return .new(
       icon: CurrentPlatform.isAndroid ? Icons.share_rounded : Icons.ios_share_rounded,
       label: context.t.share,
-      onAction: () => _share(context, ref, assets, ref.read(appConfigProvider).share.fileType),
-      onSecondaryAction: () => _promptQualityAndShare(context, ref, assets),
+      onAction: () => _share(context, ref, assets, ShareAssetType.original),
     );
-  }
-
-  Future<void> _promptQualityAndShare(BuildContext context, WidgetRef ref, List<BaseAsset> assets) async {
-    // Only show preview option when at least one of the assets is not a video
-    final showPreview = assets.any((asset) => !asset.isVideo);
-
-    final fileType = await showDialog<ShareAssetType>(
-      context: context,
-      builder: (_) => _ShareFileTypeDialog(showPreview: showPreview),
-      useRootNavigator: false,
-    );
-    if (fileType == null || !context.mounted) {
-      return;
-    }
-
-    await _share(context, ref, assets, fileType);
   }
 
   Future<void> _share(BuildContext context, WidgetRef ref, List<BaseAsset> assets, ShareAssetType fileType) async {
@@ -128,37 +110,6 @@ class _SharePreparingDialog extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _ShareFileTypeDialog extends StatelessWidget {
-  final bool showPreview;
-
-  const _ShareFileTypeDialog({this.showPreview = true});
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(context.t.select_quality),
-      contentPadding: const .symmetric(vertical: 8),
-      content: Column(
-        mainAxisSize: .min,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.high_quality_rounded),
-            title: Text(context.t.share_original),
-            onTap: () => context.pop(ShareAssetType.original),
-          ),
-          if (showPreview)
-            ListTile(
-              leading: const Icon(Icons.photo_size_select_large_rounded),
-              title: Text(context.t.share_preview),
-              onTap: () => context.pop(ShareAssetType.preview),
-            ),
-        ],
-      ),
-      actions: [TextButton(onPressed: () => context.pop(), child: Text(context.t.cancel))],
     );
   }
 }

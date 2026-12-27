@@ -17,7 +17,6 @@ import 'package:immich_mobile/providers/locale_provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/providers/websocket.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
-import 'package:immich_mobile/utils/bytes_units.dart';
 import 'package:immich_mobile/widgets/common/app_bar_dialog/app_bar_profile_info.dart';
 import 'package:immich_mobile/widgets/common/app_bar_dialog/app_bar_server_info.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
@@ -36,7 +35,6 @@ class ImmichAppBarDialog extends HookConsumerWidget {
     final theme = context.themeData;
     final bool isHorizontal = !context.isMobile;
     final horizontalPadding = isHorizontal ? 100.0 : 20.0;
-    final user = ref.watch(currentUserProvider);
     final isLoggingOut = useState(false);
     final isReadonlyModeEnabled = ref.watch(readonlyModeProvider);
 
@@ -148,20 +146,10 @@ class ImmichAppBarDialog extends HookConsumerWidget {
     }
 
     Widget buildStorageInformation() {
-      final hasUnlimitedQuota = user != null && !user.hasQuota && !user.isAdmin;
-      var percentage = backupState.diskUsagePercentage / 100;
-      var usedDiskSpace = backupState.diskUse;
-      var totalDiskSpace = backupState.diskSize;
-
-      if (user != null && user.hasQuota) {
-        usedDiskSpace = formatBytes(user.quotaUsageInBytes);
-        totalDiskSpace = formatBytes(user.quotaSizeInBytes);
-        percentage = user.quotaUsageInBytes / user.quotaSizeInBytes;
-      }
-
-      if (hasUnlimitedQuota) {
-        usedDiskSpace = formatBytes(user.quotaUsageInBytes);
-      }
+      final hasTotal = backupState.diskSizeRaw > 0;
+      final percentage = hasTotal ? (backupState.diskUsagePercentage / 100).clamp(0.0, 1.0) : 0.0;
+      final usedDiskSpace = backupState.diskUse;
+      final totalDiskSpace = backupState.diskSize;
 
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -170,22 +158,7 @@ class ImmichAppBarDialog extends HookConsumerWidget {
           spacing: 12,
           children: [
             Text(context.t.backup_controller_page_server_storage, style: context.textTheme.labelLarge),
-            if (hasUnlimitedQuota)
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      context.t.storage_usage_unlimited(used: usedDiskSpace),
-                      style: context.textTheme.bodySmall,
-                    ),
-                  ),
-                  Semantics(
-                    label: context.t.unlimited,
-                    child: Text('∞', style: context.textTheme.titleLarge),
-                  ),
-                ],
-              )
-            else ...[
+            if (hasTotal) ...[
               LinearProgressIndicator(
                 minHeight: 10.0,
                 value: percentage,
@@ -195,7 +168,8 @@ class ImmichAppBarDialog extends HookConsumerWidget {
                 context.t.backup_controller_page_storage_format(used: usedDiskSpace, total: totalDiskSpace),
                 style: context.textTheme.bodySmall,
               ),
-            ],
+            ] else
+              Text(usedDiskSpace, style: context.textTheme.bodySmall),
           ],
         ),
       );

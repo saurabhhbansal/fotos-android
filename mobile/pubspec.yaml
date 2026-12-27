@@ -1,5 +1,5 @@
 name: immich_mobile
-description: Immich - selfhosted backup media file on mobile phone
+description: Your photos, backed up to your own Drime.
 
 publish_to: 'none'
 version: 0.1.0-beta.1+1

@@ -83,14 +83,14 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     }
   }
 
-  Future<void> _browser({bool withoutStorage = false}) async {
-    final start = await _drime.call('sign-in', {'withoutStorage': withoutStorage});
+  Future<void> _browser({int attempt = 0}) async {
+    final start = await _drime.call('sign-in', {'attempt': attempt});
     await FlutterWebAuth2.authenticate(url: start['url'] as String, callbackUrlScheme: DrimeOAuth.doneScheme);
     try {
       await _drime.call('sign-in/finish');
     } on DrimeException catch (error) {
-      if (error.message == 'invalid_scope' && !withoutStorage) {
-        return _browser(withoutStorage: true);
+      if (error.message == 'invalid_scope' && attempt + 1 < DrimeOAuth.attempts.length) {
+        return _browser(attempt: attempt + 1);
       }
       rethrow;
     }

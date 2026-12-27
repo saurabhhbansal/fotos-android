@@ -205,7 +205,7 @@ void main() {
       final url = Uri.parse(jsonDecode((await client.post(uri('/api/drime/sign-in'))).body)['url'] as String);
       expect(url.path, '/oauth/authorize');
       expect(url.queryParameters['redirect_uri'], uri('/oauth/callback').toString());
-      expect(url.queryParameters['scope'], 'files.write folders.write analytics.read');
+      expect(url.queryParameters['scope'], 'files.write folders.write sharing.write analytics.read workspaces.read');
       expect(url.queryParameters['code_challenge_method'], 'S256');
       drime.challenge = url.queryParameters['code_challenge'];
 

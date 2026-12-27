@@ -37,10 +37,6 @@
       android:exported="false"
       android:foregroundServiceType="dataSync|shortService" />
 
-    <meta-data
-      android:name="com.google.firebase.messaging.default_notification_icon"
-      android:resource="@drawable/notification_icon" />
-
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
       android:theme="@style/LaunchTheme"
       android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
@@ -60,8 +56,6 @@
       </intent-filter>
 
 
-      <!--TODO:
-      Add this filter if you want to handle shared images-->
       <intent-filter android:label="Save to Drime">
         <action android:name="android.intent.action.SEND" />
         <category android:name="android.intent.category.DEFAULT" />
@@ -74,8 +68,6 @@
         <data android:mimeType="image/*" />
       </intent-filter>
 
-      <!--TODO:
-      Add this filter if you want to handle shared videos-->
       <intent-filter android:label="Save to Drime">
         <action android:name="android.intent.action.SEND" />
         <category android:name="android.intent.category.DEFAULT" />

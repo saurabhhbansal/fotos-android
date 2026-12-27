@@ -522,7 +522,13 @@ class DrimeServer {
   Future<void> _startSignIn(HttpRequest request) async {
     final body = await _body(request);
     final signIn = _signIn = _SignIn(DrimeOAuth.redirect(port));
-    final scopes = [...DrimeOAuth.needed, if (body['withoutStorage'] != true) DrimeOAuth.storage];
+    final attempts = DrimeOAuth.attempts;
+    final rawAttempt = body['attempt'];
+    final scopes = rawAttempt is int && rawAttempt >= 0 && rawAttempt < attempts.length
+        ? attempts[rawAttempt]
+        : body['withoutStorage'] == true
+        ? DrimeOAuth.scopes.where((scope) => scope != DrimeOAuth.storage).toList()
+        : attempts.first;
     final url = DrimeOAuth.authorize(
       site: api.site,
       redirect: signIn.redirect,

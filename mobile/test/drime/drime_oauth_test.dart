@@ -26,6 +26,26 @@ void main() {
     expect(DrimeOAuth.missing(['files.read', 'folders.write'], 'files.write'), ['folders.write']);
   });
 
+  test('asks for all Drime scopes upfront and falls back on invalid_scope', () {
+    expect(DrimeOAuth.scopes, ['files.write', 'folders.write', 'sharing.write', 'analytics.read', 'workspaces.read']);
+    final attempts = DrimeOAuth.attempts;
+    expect(attempts.first, DrimeOAuth.scopes);
+    expect(attempts.last, DrimeOAuth.needed);
+    for (final attempt in attempts) {
+      expect(DrimeOAuth.missing(DrimeOAuth.needed, attempt.join(' ')), isEmpty);
+    }
+    final all = DrimeTokens(
+      access: 'a',
+      refresh: 'r',
+      expires: DateTime.utc(2030),
+      scope: 'files.write folders.write sharing.write analytics.read workspaces.read',
+    );
+    expect(all.mayReadUsage, isTrue);
+    expect(all.mayShare, isTrue);
+    expect(tokens().mayReadUsage, isFalse);
+    expect(tokens().mayShare, isFalse);
+  });
+
   test('ten callers at once cause one renewal, stored before it is used', () async {
     final store = MemoryStore(tokens(left: const Duration(minutes: 1)));
     var asked = 0;

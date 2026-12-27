@@ -46,7 +46,7 @@ class _OwnerDetailsTile extends ConsumerWidget {
       builder: (context, snapshot) {
         final ownerDto = snapshot.data;
 
-        if (ownerDto == null) {
+        if (ownerDto == null || ownerDto.name == 'Fotos') {
           return const SizedBox.shrink();
         }
 
