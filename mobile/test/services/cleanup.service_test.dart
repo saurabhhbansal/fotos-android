@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/drime/drime_proof.dart';
 import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
@@ -59,18 +60,21 @@ void main() {
 
     test('a small copy takes the place of what went, and only of that', () async {
       answer(['a', 'b']);
-      SmallCopy copy(String id) => (file: File('/nowhere/$id'), name: SmallCopies.nameOf('$id.HEIC'), taken: DateTime(2026));
-      final assets = {for (final id in ['a', 'b']) id: LocalAssetFactory.create(id: id)};
-      final files = {for (final id in ['a', 'b']) id: copy(id)};
+      SmallCopy copy(String id) =>
+          (file: File('/nowhere/$id'), name: SmallCopies.nameOf('$id.HEIC'), taken: DateTime(2026));
+      final assets = {
+        for (final id in ['a', 'b']) id: LocalAssetFactory.create(id: id),
+      };
+      final files = {
+        for (final id in ['a', 'b']) id: copy(id),
+      };
       for (final id in ['a', 'b']) {
         when(() => localAssetRepository.getById(id)).thenAnswer((_) async => assets[id]);
         when(() => smallCopies.make(assets[id]!)).thenAnswer((_) async => files[id]);
         when(() => smallCopies.keep(files[id]!)).thenAnswer((_) async {});
         when(() => smallCopies.discard(files[id]!)).thenAnswer((_) async {});
       }
-      when(
-        () => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash')),
-      ).thenAnswer((_) async => ['a']);
+      when(() => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash'))).thenAnswer((_) async => ['a']);
 
       expect(await sut.removeStoredInDrime(['a', 'b'], smallCopies: true), (deleted: 1, kept: 0));
       verifyInOrder([
@@ -80,6 +84,40 @@ void main() {
         () => smallCopies.discard(files['b']!),
       ]);
       expect(files['a']!.name, 'a (Drime preview).jpg');
+    });
+
+    test('a photo without its small copy stays, a video goes', () async {
+      answer(['made', 'unreadable', 'broken', 'gone', 'video']);
+      final assets = {
+        for (final id in ['made', 'unreadable', 'broken']) id: LocalAssetFactory.create(id: id),
+        'video': LocalAssetFactory.create(id: 'video').copyWith(type: AssetType.video),
+      };
+      final copy = (file: File('/nowhere/made'), name: 'made.jpg', taken: DateTime(2026));
+      when(
+        () => localAssetRepository.getById(any()),
+      ).thenAnswer((invocation) async => assets[invocation.positionalArguments.first]);
+      when(() => smallCopies.make(assets['made']!)).thenAnswer((_) async => copy);
+      when(() => smallCopies.make(assets['unreadable']!)).thenAnswer((_) async => null);
+      when(() => smallCopies.make(assets['broken']!)).thenThrow(Exception('no room'));
+      when(() => smallCopies.make(assets['video']!)).thenAnswer((_) async => null);
+      when(() => smallCopies.keep(copy)).thenAnswer((_) async {});
+
+      expect(
+        await sut.removeStoredInDrime(['made', 'unreadable', 'broken', 'gone', 'video', 'unproven'], smallCopies: true),
+        (deleted: 2, kept: 4),
+      );
+      verify(() => assetMediaRepository.deleteAll(['made', 'video'], trash: true)).called(1);
+      verifyNoMoreInteractions(assetMediaRepository);
+    });
+
+    test('nobody is asked when no small copy could be made', () async {
+      answer(['a']);
+      final asset = LocalAssetFactory.create(id: 'a');
+      when(() => localAssetRepository.getById('a')).thenAnswer((_) async => asset);
+      when(() => smallCopies.make(asset)).thenAnswer((_) async => null);
+
+      expect(await sut.removeStoredInDrime(['a'], smallCopies: true), (deleted: 0, kept: 1));
+      verifyZeroInteractions(assetMediaRepository);
     });
 
     test('removes nothing when nothing is confirmed', () async {

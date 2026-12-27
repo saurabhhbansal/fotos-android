@@ -1,6 +1,7 @@
 import 'package:collection/collection.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/drime/drime_proof.dart';
 import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
@@ -8,6 +9,7 @@ import 'package:immich_mobile/infrastructure/repositories/local_asset.repository
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/storage.provider.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
+import 'package:logging/logging.dart';
 
 final cleanupServiceProvider = Provider<CleanupService>((ref) {
   final localAssets = ref.watch(driftProvider).localAssetRepository;
@@ -20,6 +22,7 @@ final cleanupServiceProvider = Provider<CleanupService>((ref) {
 });
 
 class CleanupService {
+  static final _log = Logger('CleanupService');
   static final int _deleteBatchSize = CurrentPlatform.isAndroid ? 2000 : 10000;
 
   final LocalAssetRepository _localAssetRepository;
@@ -31,7 +34,8 @@ class CleanupService {
   const CleanupService(this._localAssetRepository, this._assetMediaRepository, this._proof, this._smallCopies);
 
   /// Removes from this phone what stays in Drime: only files that Drime has just confirmed byte for byte. The rest is
-  /// left alone. `kept`: how many that were. With [smallCopies] a small copy of each photo takes its place.
+  /// left alone. `kept`: how many that were. With [smallCopies] a small copy of each photo takes its place, and a photo
+  /// this phone can't make one of is kept as well.
   Future<({int deleted, int kept})> removeStoredInDrime(
     List<String> localIds, {
     Map<String, String> uploaded = const {},
@@ -44,25 +48,38 @@ class CleanupService {
     if (isCancelled?.call() ?? false) {
       return (deleted: 0, kept: 0);
     }
-    final deleted = smallCopies ? await _replace(proven, trash: trash) : await deleteLocalAssets(proven, trash: trash);
-    return (deleted: deleted, kept: localIds.length - proven.length);
+    final unproven = localIds.length - proven.length;
+    if (smallCopies) {
+      final (:deleted, :kept) = await _replace(proven, trash: trash);
+      return (deleted: deleted, kept: unproven + kept);
+    }
+    return (deleted: await deleteLocalAssets(proven, trash: trash), kept: unproven);
   }
 
   /// The small copies are made first, but only get their place when the original went: Android asks the person, who can
-  /// say no.
-  Future<int> _replace(List<String> localIds, {required bool trash}) async {
+  /// say no. Videos go without one, as the setting says.
+  Future<({int deleted, int kept})> _replace(List<String> localIds, {required bool trash}) async {
     var deleted = 0;
+    var kept = 0;
     // (they need room for a moment, which is what is short here)
     for (final part in localIds.slices(500)) {
       final copies = <String, SmallCopy>{};
+      final ready = <String>[];
       for (final id in part) {
         final asset = await _localAssetRepository.getById(id);
-        final copy = asset == null ? null : await _smallCopies.make(asset);
+        final copy = asset == null ? null : await _smallCopy(asset);
         if (copy != null) {
           copies[id] = copy;
         }
+        if (copy != null || asset?.type == AssetType.video) {
+          ready.add(id);
+        }
       }
-      final gone = (await _assetMediaRepository.deleteAll(part, trash: trash)).toSet();
+      kept += part.length - ready.length;
+      if (ready.isEmpty) {
+        continue;
+      }
+      final gone = (await _assetMediaRepository.deleteAll(ready, trash: trash)).toSet();
       if (gone.isNotEmpty) {
         await _localAssetRepository.deleteAssets(gone.toList());
       }
@@ -74,7 +91,16 @@ class CleanupService {
         break;
       }
     }
-    return deleted;
+    return (deleted: deleted, kept: kept);
+  }
+
+  Future<SmallCopy?> _smallCopy(LocalAsset asset) async {
+    try {
+      return await _smallCopies.make(asset);
+    } catch (error, stack) {
+      _log.warning('No small copy could be made', error, stack);
+      return null;
+    }
   }
 
   Future<RemovalCandidatesResult> getRemovalCandidates(

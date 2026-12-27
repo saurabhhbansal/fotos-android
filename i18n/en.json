@@ -874,7 +874,7 @@
   "cleanup_found_assets": "Found {count} backed up items",
   "cleanup_found_assets_with_size": "Found {count} backed up items ({size})",
   "cleanup_icloud_shared_albums_excluded": "iCloud Shared Albums are excluded from the scan",
-  "cleanup_kept_assets": "{count, plural, one {# stays on this phone: Drime could not confirm an exact copy yet} other {# stay on this phone: Drime could not confirm an exact copy yet}}",
+  "cleanup_kept_assets": "{count, plural, one {# stays on this phone: Drime could not confirm an exact copy yet, or no small copy could be made} other {# stay on this phone: Drime could not confirm an exact copy yet, or no small copy could be made}}",
   "cleanup_no_assets_found": "Nothing found. Free Up Space only removes photos and videos that Drime has",
   "cleanup_preview_title": "Assets to remove ({count})",
   "cleanup_step3_description": "Look for backed up photos and videos that match your choices.",
