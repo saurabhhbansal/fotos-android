@@ -219,6 +219,10 @@ class RestoreOriginals {
     final (:own, :hidden, :items) = await _place.inDrime();
     final devices = <String, ({int count, int bytes})>{own: (count: 0, bytes: 0)};
     for (final item in RestoreRules.missing(items, await _place.onPhone())) {
+      // back already, only not read by the app so far
+      if (_state.saved[item.id] case final id? when await _place.has(id)) {
+        continue;
+      }
       final before = devices[item.device] ?? (count: 0, bytes: 0);
       devices[item.device] = (count: before.count + 1, bytes: before.bytes + item.size);
     }

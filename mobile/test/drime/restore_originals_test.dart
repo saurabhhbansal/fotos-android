@@ -144,6 +144,17 @@ void main() {
     expect(Directory('${directory.path}/parts').listSync(), isEmpty);
   });
 
+  test('what came back is not counted as missing before the app has read it', () async {
+    final id = place.add('a.jpg', [1]);
+    place.add('other.jpg', [2], device: 'iPhone');
+    await restore.start({'Galaxy S25'});
+    place.notRead['a.jpg'] = restore.state.saved[id]!;
+    expect((await restore.overview()).devices, {'Galaxy S25': (count: 0, bytes: 0), 'iPhone': (count: 1, bytes: 1)});
+    // unless the person removed it since
+    place.phone.clear();
+    expect((await restore.overview()).devices['Galaxy S25'], (count: 1, bytes: 1));
+  });
+
   test('a damaged file does not come onto the phone', () async {
     place.damaged.add(place.add('a.jpg', [1, 2, 3]));
     await restore.start({'Galaxy S25'});

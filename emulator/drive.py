@@ -328,6 +328,7 @@ def bring_back():
     is_back = until(back_again, 120)
     check('what was freed is back, byte for byte', is_back and len(mine) == 4, len(mine))
     check('what is hidden does not come back', len(hidden_names) == 1 and pictures[hidden_names[0]] not in shas('/sdcard/DCIM/Fotos'), hidden_names)
+    check('the page no longer calls them missing', wait('Nothing is missing on this phone', 20) is not None)
     shot('restored')
     back(3)
 
