@@ -18,11 +18,13 @@ sed -i "/^disk.dataPartition.size/d" "$ANDROID_AVD_HOME/fotos.avd/config.ini"
 echo "disk.dataPartition.size=24G" >>"$ANDROID_AVD_HOME/fotos.avd/config.ini"
 stop() {
   adb emu kill >/dev/null 2>&1 || true
-  kill $(jobs -p | grep -vx "${screen:-none}") 2>/dev/null || true
+  local running
+  running=$(jobs -p | grep -vx "${screen:-none}" || true)
+  [ -z "$running" ] || kill $running 2>/dev/null || true
   pkill -f serve_fake_drime 2>/dev/null || true
-  wait 2>/dev/null || true
+  [ -z "$running" ] || wait $running 2>/dev/null || true
 }
-trap stop EXIT
+trap 'stop; kill ${screen:-} 2>/dev/null || true' EXIT
 
 # a screen for Mesa
 if [ -z "${DISPLAY:-}" ]; then
