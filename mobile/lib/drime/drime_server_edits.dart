@@ -43,10 +43,14 @@ extension _Edits on DrimeServer {
 
   Future<File> _makeEditedNow(DrimeEntry entry, EditRecipe recipe, File file) async {
     await _edited.create(recursive: true);
-    // those of earlier edits
+    // those of earlier edits, but not what another edit of the same photo is making right now
     await for (final old in _edited.list()) {
-      if (old.path.startsWith('${_edited.path}/${entry.id}-')) {
-        await old.delete();
+      if (old.path.startsWith('${_edited.path}/${entry.id}-') && !_editing.keys.any(old.path.startsWith)) {
+        try {
+          await old.delete();
+        } on PathNotFoundException {
+          // the other edit was done with it
+        }
       }
     }
     final edit = this.edit;
