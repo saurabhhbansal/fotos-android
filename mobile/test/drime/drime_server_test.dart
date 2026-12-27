@@ -251,6 +251,36 @@ void main() {
       expect((await api.authenticationApi.validateAccessToken())?.authStatus, false);
     });
 
+    test('a slow sign-out does not take the next sign-in with it', () async {
+      final photo = drime.file('a.jpg', drime.folder('iPhone', drime.folder('Camera uploads')), [1]);
+      await syncNow();
+      await api.authenticationApi.setupPinCode(PinCodeSetupDto(pinCode: '123456'));
+      await api.authenticationApi.unlockAuthSession(SessionUnlockDto(pinCode: const Optional.present('123456')));
+      // something to send while it signs out
+      drime.delays['drive/file-entries'] = const Duration(milliseconds: 300);
+      await api.assetsApi.updateAsset(
+        DrimeServer.assetId(photo.id),
+        UpdateAssetDto(description: const Optional.present('At the lake')),
+      );
+      final out = client.post(uri('/api/auth/logout'));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final back = await client.post(uri('/api/drime/token'), body: jsonEncode({'token': drime.access}));
+      expect(back.statusCode, 200);
+      expect((await out).statusCode, 200);
+      expect(store.tokens?.access, drime.access);
+      final status = jsonDecode((await client.get(uri('/api/auth/status'))).body) as Map;
+      expect((status['isElevated'], status['pinCode']), (false, false));
+    });
+
+    test('signing in again closes the locked folder and keeps its PIN', () async {
+      await api.authenticationApi.setupPinCode(PinCodeSetupDto(pinCode: '123456'));
+      await api.authenticationApi.unlockAuthSession(SessionUnlockDto(pinCode: const Optional.present('123456')));
+      await api.usersApi.getMyUser();
+      await client.post(uri('/api/drime/token'), body: jsonEncode({'token': drime.access}));
+      final status = jsonDecode((await client.get(uri('/api/auth/status'))).body) as Map;
+      expect((status['isElevated'], status['pinCode']), (false, true));
+    });
+
     test('a token that ran out is renewed once for many calls', () async {
       final root = drime.folder('Camera uploads');
       for (var i = 0; i < 12; i++) {

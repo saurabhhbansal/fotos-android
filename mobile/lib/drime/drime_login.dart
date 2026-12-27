@@ -16,6 +16,7 @@ import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/feature_message.provider.dart';
 import 'package:immich_mobile/providers/gallery_permission.provider.dart';
+import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/providers/view_intent/view_intent_handler.provider.dart';
 import 'package:immich_mobile/providers/websocket.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
@@ -63,6 +64,10 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
       _busy = true;
       _problem = null;
     });
+    // the person who was signed in before, if somebody was
+    ref
+      ..invalidate(currentUserProvider)
+      ..invalidate(viewOnlyProvider);
     String? problem;
     try {
       await action();
