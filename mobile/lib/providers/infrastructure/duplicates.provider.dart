@@ -4,6 +4,7 @@ import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/phone_copies.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/storage.provider.dart';
 
 /// One of several exact copies. `asset` is null for one that the app's own listing does not have yet.
@@ -14,6 +15,7 @@ final phoneCopiesProvider = Provider(
     ref.watch(driftProvider).localAssetRepository,
     ref.watch(storageRepositoryProvider),
     ref.watch(assetServiceProvider),
+    ref.watch(nativeSyncApiProvider),
   ),
 );
 

@@ -8,6 +8,7 @@ import 'package:immich_mobile/drime/phone_copies.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
+import 'package:immich_mobile/platform/native_sync_api.g.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../medium/repository_context.dart';
@@ -28,6 +29,7 @@ void main() {
   late Directory directory;
   late _Storage storage;
   late MockAssetService assets;
+  late MockNativeSyncApi nativeSync;
   late PhoneCopies copies;
 
   setUp(() async {
@@ -36,7 +38,8 @@ void main() {
     storage = _Storage();
     assets = MockAssetService();
     when(() => assets.deleteLocal(any())).thenAnswer((call) async => (call.positionalArguments.first as List).length);
-    copies = PhoneCopies(LocalAssetRepository(ctx.db), storage, assets);
+    nativeSync = MockNativeSyncApi();
+    copies = PhoneCopies(LocalAssetRepository(ctx.db), storage, assets, nativeSync);
   });
 
   tearDown(() async {
@@ -57,6 +60,23 @@ void main() {
       ('camera', 'Camera'),
       ('chat', 'WhatsApp Images'),
     ]);
+  });
+
+  test('reads what the backup has not read, where another file is as large', () async {
+    await ctx.newLocalAsset(id: 'camera', checksum: 'same', size: 100);
+    await ctx.newLocalAsset(id: 'chat', checksumOption: const .none(), size: 100);
+    await ctx.newLocalAsset(id: 'as large', checksumOption: const .none(), size: 100);
+    await ctx.newLocalAsset(id: 'alone', checksumOption: const .none(), size: 101);
+    when(() => nativeSync.hashAssets(any())).thenAnswer(
+      (call) async => [
+        for (final id in call.positionalArguments.first as List<String>)
+          HashResult(assetId: id, hash: id == 'chat' ? 'same' : 'other'),
+      ],
+    );
+    final groups = await copies.find();
+    expect(groups.single.map((copy) => copy.asset.id), unorderedEquals(['camera', 'chat']));
+    final read = verify(() => nativeSync.hashAssets(captureAny())).captured.single;
+    expect(read, unorderedEquals(['chat', 'as large']));
   });
 
   test('says nothing about hidden photos', () async {
