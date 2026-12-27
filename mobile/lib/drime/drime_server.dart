@@ -360,6 +360,8 @@ class DrimeServer {
         return _reply(request, {'successful': true, 'redirectUri': ''});
       case 'GET /api/users/me':
         return _reply(request, _userJson(await _me()));
+      case 'GET /api/users/me/preferences':
+        return _reply(request, _preferences);
       case 'GET /api/users':
       case 'GET /api/partners':
       case 'GET /api/memories':
@@ -696,6 +698,27 @@ class DrimeServer {
       RegExp(r'^00000000-0000-4000-8000-[0-9a-f]{12}$').hasMatch(id) ? int.parse(id.substring(24), radix: 16) : null;
 
   static const _epoch = '2020-01-01T00:00:00.000Z';
+
+  /// What Immich's people choose on its web page. The app only looks at the memories.
+  static final Map<String, Object?> _preferences = {
+    'albums': {'defaultAssetOrder': 'desc'},
+    'appriseNotifications': {
+      for (final name in ['albumInvite', 'albumUpdate', 'enabled', 'useServerConfig']) name: false,
+      'tag': '',
+      'urls': const <String>[],
+    },
+    'cast': {'gCastEnabled': false},
+    'download': {'archiveSize': 0, 'includeEmbeddedVideos': false},
+    'emailNotifications': {'albumInvite': false, 'albumUpdate': false, 'enabled': false},
+    'folders': {'enabled': true, 'sidebarWeb': false},
+    'memories': {'duration': 5, 'enabled': true, 'sidebarWeb': false},
+    'people': {'enabled': true, 'sidebarWeb': false, 'updateStrategy': 'self'},
+    'purchase': {'hideBuyButtonUntil': _epoch, 'showSupportBadge': false},
+    'ratings': {'enabled': false},
+    'recentlyAdded': {'sidebarWeb': false},
+    'sharedLinks': {'enabled': false, 'sidebarWeb': false},
+    'tags': {'enabled': false, 'sidebarWeb': false},
+  };
 
   static Map<String, Object?> _userJson(DrimeAccount account) => {
     'id': userId(account.id),

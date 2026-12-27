@@ -151,7 +151,7 @@ def sign_in():
 
 def only_view():
     tap('Only view photos here')
-    check('the timeline opens', wait('Photos', 60) is not None)
+    check('the timeline opens', wait('^Photos', 60) is not None)
     time.sleep(12)
     shot('view-only-timeline')
 
@@ -269,6 +269,6 @@ run(sign_in, only_view, look_around, take_over, back_up, home, edit, home, colle
 check('nothing was asked of Drime that it does not know', not drime()['refused'], len(drime()['refused']))
 log = (OUT / 'logcat.txt').read_text(errors='replace')
 check('no crash', 'FATAL EXCEPTION' not in log and f'Fatal signal' not in log)
-print('\n'.join(line[:300] for line in log.splitlines() if re.search(r'flutter.*(severe|exception|error)', line, re.I))[:6000])
+print('\n'.join(line[:300] for line in log.splitlines() if re.search(r'flutter.*(severe|warning|exception|error)', line, re.I))[:6000])
 print(*drime()['refused'], sep='\n')
 sys.exit(1 if failed else 0)

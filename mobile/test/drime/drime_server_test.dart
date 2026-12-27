@@ -27,6 +27,7 @@ import 'package:immich_mobile/infrastructure/repositories/store.repository.dart'
 import 'package:immich_mobile/infrastructure/repositories/sync_api.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/sync_stream.repository.dart';
 import 'package:immich_mobile/repositories/album_api_repository.dart';
+import 'package:immich_mobile/infrastructure/repositories/user_api.repository.dart';
 import 'package:immich_mobile/services/api.service.dart';
 import 'package:openapi/api.dart' as openapi show AssetVisibility;
 import 'package:openapi/api.dart' hide AssetVisibility;
@@ -217,6 +218,8 @@ void main() {
       expect(store.tokens?.access, drime.access);
       final me = await api.usersApi.getMyUser();
       expect(me?.name, 'Test');
+      // all that signing in asks for
+      expect((await UserApiRepository(api.usersApi).getMyUser())?.memoryEnabled, isTrue);
       expect((await api.authenticationApi.validateAccessToken())?.authStatus, true);
       expect((await api.serverInfoApi.getStorage())?.diskSizeRaw, 1 << 40);
     });

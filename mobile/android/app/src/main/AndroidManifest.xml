@@ -129,6 +129,12 @@
     generate GeneratedPluginRegistrant.java -->
     <meta-data android:name="flutterEmbedding" android:value="2" />
 
+    <!-- ONNX Runtime would tell Microsoft about its use: it never starts -->
+    <provider
+      android:name="ai.onnxruntime.TelemetryInitializer"
+      android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+      tools:node="remove" />
+
     <!-- Widgets -->
     <receiver
       android:name=".widget.RandomReceiver"

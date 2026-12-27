@@ -60,7 +60,7 @@ jobs:
         run: |
           scripts/codegen.sh
           cd mobile
-          flutter build apk --release --target-platform android-x64 --dart-define=DRIME_SITE=http://127.0.0.1:18080
+          flutter build apk --release --target-platform android-x64 --dart-define=DRIME_SITE=http://127.0.0.1:18080 --dart-define=FOTOS_TRIED=true
           cp build/app/outputs/flutter-apk/app-release.apk ../fotos-emulator.apk
       - name: Keep the app for the next run
         if: steps.built.outputs.cache-hit != 'true'

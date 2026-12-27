@@ -562,7 +562,7 @@ void main() {
     });
 
     group('setProfilePicture button', () {
-      test('should show when owner, not locked, and asset is RemoteAsset', () {
+      test('should never show, as Drime has no profile pictures', () {
         final remoteAsset = createRemoteAsset();
         final context = ActionButtonContext(
           asset: remoteAsset,
@@ -575,7 +575,7 @@ void main() {
           source: ActionSource.timeline,
         );
 
-        expect(ActionButtonType.setProfilePicture.shouldShow(context), isTrue);
+        expect(ActionButtonType.setProfilePicture.shouldShow(context), isFalse);
       });
 
       test('should not show when not owner', () {

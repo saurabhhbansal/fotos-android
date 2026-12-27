@@ -140,7 +140,8 @@ enum ActionButtonType {
             context.timelineOrigin != TimelineOrigin.trash &&
             !context.isInLockedView && //
             context.isStacked,
-      ActionButtonType.openInBrowser => context.asset.hasRemote && !context.isInLockedView,
+      // there is no web page of this library, and nothing but this phone can reach its server
+      ActionButtonType.openInBrowser || ActionButtonType.cast || ActionButtonType.setProfilePicture => false,
       ActionButtonType.likeActivity =>
         !context.isInLockedView &&
             context.currentAlbum != null &&
@@ -149,10 +150,6 @@ enum ActionButtonType {
       ActionButtonType.similarPhotos =>
         !context.isInLockedView && //
             context.asset is RemoteAsset,
-      ActionButtonType.setProfilePicture =>
-        !context.isInLockedView && //
-            context.asset is RemoteAsset && //
-            context.isOwner,
       ActionButtonType.openInfo => true,
       ActionButtonType.viewInTimeline =>
         context.timelineOrigin != TimelineOrigin.main &&
@@ -162,7 +159,6 @@ enum ActionButtonType {
             context.timelineOrigin != TimelineOrigin.localAlbum &&
             !context.isExcludedFromTimeline &&
             context.isOwner,
-      ActionButtonType.cast => context.isCasting || context.asset.hasRemote,
       ActionButtonType.slideshow => true,
     };
   }

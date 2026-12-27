@@ -106,6 +106,12 @@ class Onnx {
         ),
       );
       _environment = out.value;
+      // it would tell Microsoft about its use (see also AndroidManifest.xml)
+      _check(
+        _function<Pointer<Void> Function(Pointer<Void>)>(
+          6,
+        ).asFunction<Pointer<Void> Function(Pointer<Void>)>()(_environment),
+      );
       // memory of the arena allocator (0) for the processor (0)
       _check(
         _function<Pointer<Void> Function(Int32, Int32, Pointer<Pointer<Void>>)>(
