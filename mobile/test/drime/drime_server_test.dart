@@ -582,6 +582,21 @@ void main() {
       expect(kept('drime-photos-hidden.json')['entries'], [b.id]);
     });
 
+    test('nothing about a hidden photo is told while the folder is closed', () async {
+      final photo = drime.file('a.jpg', iPhone, [1]);
+      await syncNow();
+      final hide = {
+        'ids': [id(photo)],
+        'visibility': 'locked',
+      };
+      expect(await call('PUT', '/assets', hide), 204);
+      expect(await call('GET', '/assets/${id(photo)}'), 401);
+      await unlock();
+      expect(await call('GET', '/assets/${id(photo)}'), 200);
+      await api.authenticationApi.lockAuthSession();
+      expect(await call('GET', '/assets/${id(photo)}'), 401);
+    });
+
     test('wrong PINs: the sixth has to wait', () async {
       await unlock();
       await api.authenticationApi.lockAuthSession();
