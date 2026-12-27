@@ -369,21 +369,30 @@ class SplashScreenPageState extends ConsumerState<SplashScreenPage> {
                   return;
                 }
 
-                unawaited(ref.read(authProvider.notifier).logout());
-                unawaited(context.router.replaceAll([const LoginRoute()]));
+                unawaited(_signOut());
               },
             ),
       );
     } else {
       log.severe('Missing crucial offline login info - Logging out completely');
-      unawaited(ref.read(authProvider.notifier).logout());
-      unawaited(context.router.replaceAll([const LoginRoute()]));
+      await _signOut();
       return;
     }
 
     if (context.router.current.name == SplashScreenRoute.name) {
       unawaited(context.router.replaceAll([const TabShellRoute(), ?widget.deepLink]));
     }
+  }
+
+  /// To the sign-in, once nothing of the last one can get in its way
+  Future<void> _signOut() async {
+    final router = context.router;
+    try {
+      await ref.read(authProvider.notifier).logout();
+    } catch (error, stack) {
+      log.warning('Could not clean up the last sign-in', error, stack);
+    }
+    unawaited(router.replaceAll([const LoginRoute()]));
   }
 
   Future<void> _resumeBackup(BackupNotifier notifier, AppLifeCycleNotifier lifeCycle) async {

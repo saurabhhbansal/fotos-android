@@ -310,7 +310,7 @@ class DrimeServer {
       case 'POST /api/drime/devices':
         return _reply(request, {'others': await library.otherDevices(), 'canDisconnect': await _canDisconnect()});
       case 'POST /api/drime/disconnect':
-        await _disconnectAll();
+        await _inTurn(_disconnectAll);
         return _reply(request, const <String, Object?>{});
       case 'POST /api/drime/mode':
         _viewOnly = (await _body(request))['viewOnly'] == true;
@@ -363,7 +363,7 @@ class DrimeServer {
         final tokens = await api.tokens.current();
         return _reply(request, {'authStatus': tokens != null && !tokens.ended});
       case 'POST /api/auth/logout':
-        await _forget();
+        await _inTurn(_forget);
         return _reply(request, {'successful': true, 'redirectUri': ''});
       case 'GET /api/users/me':
         return _reply(request, _userJson(await _me()));
@@ -586,7 +586,9 @@ class DrimeServer {
       const Duration(seconds: 20),
       onTimeout: () => (code: null, error: 'interrupted'),
     );
-    _signIn = null;
+    if (identical(_signIn, signIn)) {
+      _signIn = null;
+    }
     final code = answer.code;
     if (code == null || answer.error != null) {
       return _fail(request, HttpStatus.badRequest, switch (answer.error) {
@@ -613,7 +615,7 @@ class DrimeServer {
         'The app may not save photos in your Drime. Sign in again and allow files and folders on the page.',
       );
     }
-    return _connect(request, tokens);
+    return _inTurn(() => _connect(request, tokens));
   }
 
   static String _explain(DrimeSignInException error) => switch (error.failure) {
@@ -628,7 +630,27 @@ class DrimeServer {
     if (token.isEmpty) {
       return _fail(request, HttpStatus.badRequest, 'Enter an access token.');
     }
-    return _connect(request, DrimeTokens.personal(token));
+    return _inTurn(() => _connect(request, DrimeTokens.personal(token)));
+  }
+
+  Future<void> _changing = Future.value();
+
+  /// Signing in waits for a sign-out that is still going on: it would take the new sign-in with it.
+  Future<void> _inTurn(Future<void> Function() change) {
+    final result = _changing.then((_) => change());
+    _changing = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
+  /// What belongs to the person who was signed in, not to the phone
+  void _forgetPerson() {
+    _viewOnly = false;
+    library.isReadOnly = false;
+    _pin = null;
+    _wrongPins = 0;
+    _pinAgain = null;
+    _seen.clear();
+    _notFeatured.clear();
   }
 
   Future<void> _connect(HttpRequest request, DrimeTokens tokens) async {
@@ -647,6 +669,10 @@ class DrimeServer {
     await library.clear();
     await shared.clear(account);
     await _clearRead();
+    _isUnlocked = false;
+    if (_account?.id != account.id) {
+      _forgetPerson();
+    }
     _account = account;
     await _save();
     _openSmart();
@@ -663,12 +689,8 @@ class DrimeServer {
     _synced = null;
     _offered.clear();
     _account = null;
-    _viewOnly = false;
-    library.isReadOnly = false;
-    _pin = null;
     _isUnlocked = false;
-    _seen.clear();
-    _notFeatured.clear();
+    _forgetPerson();
     await library.clear();
     await shared.clear(null);
     await _clearRead();
