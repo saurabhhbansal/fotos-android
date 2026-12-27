@@ -161,7 +161,8 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
 
         ImmichToast.show(context: context, msg: context.t.album_deleted, toastType: ToastType.success);
 
-        unawaited(context.pushRoute(const AlbumsRoute()));
+        // back to where it was opened from
+        unawaited(context.maybePop());
       } catch (e) {
         if (!context.mounted) {
           return;
