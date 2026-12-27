@@ -2,6 +2,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
@@ -123,6 +124,7 @@ class _CopiesState extends ConsumerState<_Copies> with AutomaticKeepAliveClientM
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final isOff = _isBusy || widget.isInDrime && ref.watch(viewOnlyProvider);
     final groups = ref.watch(_provider);
     if (groups.isLoading && !groups.hasValue) {
       return const Center(child: CircularProgressIndicator());
@@ -160,7 +162,7 @@ class _CopiesState extends ConsumerState<_Copies> with AutomaticKeepAliveClientM
                     group: found[index - 1],
                     kept: _kept(found[index - 1]),
                     onKeep: _isBusy ? null : (id) => setState(() => _chosen[found[index - 1].first.id] = id),
-                    onMerge: _isBusy ? null : () => _merge([found[index - 1]]),
+                    onMerge: isOff ? null : () => _merge([found[index - 1]]),
                   ),
           ),
         ),
@@ -170,7 +172,7 @@ class _CopiesState extends ConsumerState<_Copies> with AutomaticKeepAliveClientM
             child: SizedBox(
               width: double.infinity,
               child: FilledButton(
-                onPressed: _isBusy ? null : () => _mergeAll(found),
+                onPressed: isOff ? null : () => _mergeAll(found),
                 child: Text('${context.t.duplicates_merge_all} (${found.length})'),
               ),
             ),

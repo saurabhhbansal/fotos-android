@@ -3,6 +3,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
+import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -35,17 +36,20 @@ class RatingDetails extends ConsumerWidget {
             context.t.rating,
             style: context.textTheme.labelLarge?.copyWith(color: context.colorScheme.onSurfaceSecondary),
           ),
-          RatingBar(
-            initialRating: exifInfo?.rating?.toDouble() ?? 0,
-            filledColor: context.themeData.colorScheme.primary,
-            unfilledColor: context.themeData.colorScheme.onSurface.withAlpha(100),
-            itemSize: 40,
-            onRatingUpdate: (rating) async {
-              await ref.read(actionProvider.notifier).updateRating(ActionSource.viewer, rating);
-            },
-            onClearRating: () async {
-              await ref.read(actionProvider.notifier).updateRating(ActionSource.viewer, null);
-            },
+          IgnorePointer(
+            ignoring: ref.watch(viewOnlyProvider),
+            child: RatingBar(
+              initialRating: exifInfo?.rating?.toDouble() ?? 0,
+              filledColor: context.themeData.colorScheme.primary,
+              unfilledColor: context.themeData.colorScheme.onSurface.withAlpha(100),
+              itemSize: 40,
+              onRatingUpdate: (rating) async {
+                await ref.read(actionProvider.notifier).updateRating(ActionSource.viewer, rating);
+              },
+              onClearRating: () async {
+                await ref.read(actionProvider.notifier).updateRating(ActionSource.viewer, null);
+              },
+            ),
           ),
         ],
       ),

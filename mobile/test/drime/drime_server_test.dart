@@ -1300,6 +1300,67 @@ void main() {
       expect(drime.files.values.where((file) => file.trashed), isEmpty);
     });
 
+    test('a phone that only shows changes nothing in Drime, whatever is asked', () async {
+      final photo = drime.file('a.jpg', phone, [1], taken: taken);
+      final id = await album([photo]);
+      await server.library.share();
+      await client.post(uri('/api/drime/mode'), body: '{"viewOnly":true}');
+      final before = drime.files.length;
+      final asset = DrimeServer.assetId(photo.id);
+      for (final (method, path, body) in [
+        (
+          'PUT',
+          'assets',
+          {
+            'ids': [asset],
+            'isFavorite': true,
+          },
+        ),
+        ('PUT', 'assets/$asset', {'description': 'x'}),
+        (
+          'DELETE',
+          'assets',
+          {
+            'ids': [asset],
+          },
+        ),
+        ('POST', 'trash/empty', null),
+        ('POST', 'trash/restore', null),
+        ('POST', 'albums', {'albumName': 'x'}),
+        ('PATCH', 'albums/$id', {'albumName': 'x'}),
+        (
+          'PUT',
+          'albums/$id/assets',
+          {
+            'ids': [asset],
+          },
+        ),
+        ('DELETE', 'albums/$id', null),
+        (
+          'POST',
+          'stacks',
+          {
+            'assetIds': [asset],
+          },
+        ),
+        (
+          'POST',
+          'drime/duplicates',
+          {
+            'keep': asset,
+            'remove': [asset],
+          },
+        ),
+        ('POST', 'drime/edits', {'id': asset, 'recipe': const EditRecipe(rotation: 90).toJson()}),
+        ('POST', 'drime/backup', const <String, Object?>{}),
+      ]) {
+        final request = http.Request(method, uri('/api/$path'))..body = body == null ? '' : jsonEncode(body);
+        expect((await client.send(request)).statusCode, 403, reason: '$method $path');
+      }
+      expect(photo.trashed, isFalse);
+      expect(drime.files, hasLength(before));
+    });
+
     test('copies that Drime puts elsewhere are taken away again', () async {
       final photo = drime.file('a.jpg', phone, [1], taken: taken);
       final id = await album([photo]);

@@ -8,6 +8,7 @@ import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/drime/shared_notes.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
@@ -192,6 +193,9 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
     }
   }
 
+  /// Nothing can be changed now
+  bool get _isOff => _isBusy || ref.watch(viewOnlyProvider);
+
   @override
   Widget build(BuildContext context) {
     final sharing = _sharing;
@@ -199,6 +203,7 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
       appBar: AppBar(title: Text(context.t.share_album), centerTitle: true),
       body: ListView(
         children: [
+          const ViewOnlyNotice(),
           SizedBox(height: 4, child: _isBusy && _job == null ? const LinearProgressIndicator() : null),
           if (_problem case final problem?)
             Padding(
@@ -258,7 +263,7 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
             child: TextButton.icon(
               icon: const Icon(Icons.add_rounded),
               label: Text(context.t.share_album_add_missing(count: sharing.missing)),
-              onPressed: _isBusy
+              onPressed: _isOff
                   ? null
                   : () => unawaited(
                       _do(() async {
@@ -278,7 +283,7 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
           leading: const Icon(Icons.link_rounded),
           title: Text(context.t.share_link),
           subtitle: Text(context.t.share_album_link_about),
-          enabled: !_isBusy,
+          enabled: !_isOff,
           onTap: _link,
         ),
       ];
@@ -319,9 +324,9 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
               },
               child: Text(context.t.copy_link),
             ),
-            TextButton(onPressed: _isBusy ? null : _link, child: Text(context.t.share_album_link_settings)),
+            TextButton(onPressed: _isOff ? null : _link, child: Text(context.t.share_album_link_settings)),
             TextButton(
-              onPressed: _isBusy ? null : _unlink,
+              onPressed: _isOff ? null : _unlink,
               child: Text(context.t.share_album_link_off, style: TextStyle(color: context.colorScheme.error)),
             ),
           ],
@@ -336,7 +341,7 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
         leading: const Icon(Icons.person_add_rounded),
         title: Text(context.t.invite_people),
         subtitle: sharing.people.isEmpty ? Text(context.t.share_album_invite_first) : null,
-        enabled: !_isBusy,
+        enabled: !_isOff,
         onTap: _invite,
       ),
     for (final person in sharing.people)
@@ -356,20 +361,20 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
       ListTile(
         leading: Icon(Icons.block_rounded, color: context.colorScheme.error),
         title: Text(context.t.share_album_stop),
-        enabled: !_isBusy,
+        enabled: !_isOff,
         onTap: _stop,
       ),
     if (!sharing.isMine)
       ListTile(
         leading: Icon(Icons.exit_to_app_rounded, color: context.colorScheme.error),
         title: Text(context.t.leave_album),
-        enabled: !_isBusy,
+        enabled: !_isOff,
         onTap: _leave,
       ),
   ];
 
   Widget _buildPersonMenu(BuildContext context, AlbumMember person) => PopupMenuButton<VoidCallback>(
-    enabled: !_isBusy,
+    enabled: !_isOff,
     onSelected: (action) => action(),
     itemBuilder: (_) => [
       CheckedPopupMenuItem(
