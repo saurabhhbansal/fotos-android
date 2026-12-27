@@ -20,6 +20,7 @@ import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_records.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
+import 'package:immich_mobile/drime/featured_rules.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/shared_notes.dart';
 import 'package:immich_mobile/drime/smart/face_groups.dart';
@@ -33,6 +34,7 @@ import 'package:immich_mobile/drime/smart/smart_store.dart';
 part 'drime_server_agents.dart';
 part 'drime_server_duplicates.dart';
 part 'drime_server_edits.dart';
+part 'drime_server_featured.dart';
 part 'drime_server_library.dart';
 part 'drime_server_shared.dart';
 part 'drime_server_smart.dart';
@@ -89,6 +91,7 @@ class DrimeServer {
 
   /// Memories the person has looked at
   final Map<String, String> _seen = {};
+  final Set<int> _notFeatured = {};
 
   /// The PIN of the locked folder, salted and hashed, on this phone only
   String? _pin;
@@ -164,6 +167,7 @@ class DrimeServer {
       _viewOnly = json['viewOnly'] == true;
       _pin = json['pin'] as String?;
       _seen.addAll((json['seen'] as Map? ?? const {}).cast<String, String>());
+      _notFeatured.addAll((json['notFeatured'] as List? ?? const []).cast<int>());
       if (json['account'] case final Map account) {
         _account = (id: account['id'] as int, email: account['email'] as String, name: account['name'] as String);
       }
@@ -181,6 +185,7 @@ class DrimeServer {
         'viewOnly': _viewOnly,
         'pin': _pin,
         'seen': _seen,
+        'notFeatured': _notFeatured.toList(),
         'account': account == null ? null : {'id': account.id, 'email': account.email, 'name': account.name},
       }),
       flush: true,
@@ -327,6 +332,8 @@ class DrimeServer {
         return _originals(request);
       case 'POST /api/drime/duplicates':
         return _duplicates(request);
+      case 'POST /api/drime/featured':
+        return _featured(request);
       case 'POST /api/drime/share':
         return _share(request);
       case 'POST /api/drime/agents' when _agents != null:
@@ -654,6 +661,7 @@ class DrimeServer {
     _pin = null;
     _isUnlocked = false;
     _seen.clear();
+    _notFeatured.clear();
     await library.clear();
     await shared.clear(null);
     await _clearRead();

@@ -2,6 +2,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/store.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/extensions/asyncvalue_extensions.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -9,6 +10,7 @@ import 'package:immich_mobile/presentation/widgets/images/local_album_thumbnail.
 import 'package:immich_mobile/presentation/widgets/images/remote_image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/featured.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/trips.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
@@ -137,6 +139,7 @@ class _CollectionCards extends StatelessWidget {
             _PlacesCollectionCard(),
             _LocalAlbumsCollectionCard(),
             _MemoriesCollectionCard(),
+            _FeaturedCollectionCard(),
             _TripsCollectionCard(),
           ],
         ),
@@ -408,9 +411,36 @@ class _TripsCollectionCard extends ConsumerWidget {
   const _TripsCollectionCard();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final trips = ref.watch(tripsProvider);
+  Widget build(BuildContext context, WidgetRef ref) => _PhotosCollectionCard(
+    title: context.t.trips,
+    // the middle one says more about a trip than the way there
+    photos: ref
+        .watch(tripsProvider)
+        .whenData((trips) => [for (final trip in trips.take(4)) trip.assets[trip.assets.length ~/ 2]]),
+    onTap: () => context.pushRoute(const TripsRoute()),
+  );
+}
 
+class _FeaturedCollectionCard extends ConsumerWidget {
+  const _FeaturedCollectionCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => _PhotosCollectionCard(
+    title: context.t.featured_photos,
+    photos: ref.watch(featuredProvider),
+    onTap: () => context.pushRoute(const FeaturedRoute()),
+  );
+}
+
+class _PhotosCollectionCard extends StatelessWidget {
+  final String title;
+  final AsyncValue<List<RemoteAsset>> photos;
+  final VoidCallback onTap;
+
+  const _PhotosCollectionCard({required this.title, required this.photos, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isTablet = constraints.maxWidth > 600;
@@ -418,7 +448,7 @@ class _TripsCollectionCard extends ConsumerWidget {
         final size = context.width * widthFactor - 20.0;
 
         return GestureDetector(
-          onTap: () => context.pushRoute(const TripsRoute()),
+          onTap: onTap,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -433,34 +463,32 @@ class _TripsCollectionCard extends ConsumerWidget {
                     end: Alignment.bottomCenter,
                   ),
                 ),
-                child: trips.widgetWhen(
+                child: photos.widgetWhen(
                   onLoading: () => const Center(child: CircularProgressIndicator()),
-                  onData: (trips) {
-                    return GridView.count(
-                      crossAxisCount: 2,
-                      padding: const EdgeInsets.all(12),
-                      crossAxisSpacing: 8,
-                      mainAxisSpacing: 8,
-                      physics: const NeverScrollableScrollPhysics(),
-                      children: trips.take(4).map((trip) {
-                        final cover = trip.assets[trip.assets.length ~/ 2];
-                        return ClipRRect(
+                  onData: (photos) => GridView.count(
+                    crossAxisCount: 2,
+                    padding: const EdgeInsets.all(12),
+                    crossAxisSpacing: 8,
+                    mainAxisSpacing: 8,
+                    physics: const NeverScrollableScrollPhysics(),
+                    children: [
+                      for (final photo in photos.take(4))
+                        ClipRRect(
                           borderRadius: const BorderRadius.all(Radius.circular(10)),
                           child: Thumbnail.remote(
-                            remoteId: cover.id,
-                            thumbhash: cover.thumbHash ?? "",
+                            remoteId: photo.id,
+                            thumbhash: photo.thumbHash ?? "",
                             fit: BoxFit.cover,
                           ),
-                        );
-                      }).toList(),
-                    );
-                  },
+                        ),
+                    ],
+                  ),
                 ),
               ),
               Padding(
                 padding: const EdgeInsets.all(8.0),
                 child: Text(
-                  context.t.trips,
+                  title,
                   style: context.textTheme.titleSmall?.copyWith(
                     color: context.colorScheme.onSurface,
                     fontWeight: FontWeight.w500,

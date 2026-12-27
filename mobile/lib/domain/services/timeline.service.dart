@@ -36,6 +36,7 @@ enum TimelineOrigin {
   albumActivities,
   folder,
   recentlyAdded,
+  featured,
 }
 
 class TimelineFactory {

@@ -50,6 +50,7 @@ import 'package:immich_mobile/presentation/pages/duplicates.page.dart';
 import 'package:immich_mobile/presentation/pages/edit/edit.page.dart';
 import 'package:immich_mobile/presentation/pages/favorite.page.dart';
 import 'package:immich_mobile/presentation/pages/feature_message/whats_new.page.dart';
+import 'package:immich_mobile/presentation/pages/featured.page.dart';
 import 'package:immich_mobile/presentation/pages/library.page.dart';
 import 'package:immich_mobile/presentation/pages/local_album.page.dart';
 import 'package:immich_mobile/presentation/pages/local_timeline.page.dart';
@@ -178,6 +179,7 @@ class AppRouter extends RootStackRouter {
     AutoRoute(page: PlaceRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: PlaceDetailRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: DuplicatesRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: FeaturedRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: TripsRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: TripRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: PartnerRoute.page, guards: [_authGuard, _duplicateGuard]),

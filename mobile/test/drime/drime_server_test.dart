@@ -26,8 +26,8 @@ import 'package:immich_mobile/infrastructure/repositories/network.repository.dar
 import 'package:immich_mobile/infrastructure/repositories/store.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/sync_api.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/sync_stream.repository.dart';
-import 'package:immich_mobile/repositories/album_api_repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/user_api.repository.dart';
+import 'package:immich_mobile/repositories/album_api_repository.dart';
 import 'package:immich_mobile/services/api.service.dart';
 import 'package:openapi/api.dart' as openapi show AssetVisibility;
 import 'package:openapi/api.dart' hide AssetVisibility;
@@ -1329,6 +1329,45 @@ void main() {
       await api.peopleApi.updatePerson(id, PersonUpdateDto(isHidden: const Optional.present(true)));
       await syncNow();
       expect(await ctx.db.peopleDatabaseRepository.watchAll().first, isEmpty);
+    });
+
+    test('featured photos: nothing unwanted, hidden or not looked at yet', () async {
+      Future<List<String>> featured([Map<String, Object?> body = const {}]) async {
+        final response = await client.post(uri('/api/drime/featured'), body: jsonEncode(body));
+        return [
+          for (final id in jsonDecode(response.body)['ids'] as List? ?? const [])
+            drime.files.values.firstWhere((file) => DrimeServer.assetId(file.id) == id).name,
+        ]..sort();
+      }
+
+      String id(String name) => DrimeServer.assetId(drime.files.values.firstWhere((file) => file.name == name).id);
+
+      await syncNow();
+      expect(await featured(), isEmpty);
+      // 2 looks like a letter, and 5 is full of text
+      eyes.sentences['a photo of a letter'] = direction(2);
+      eyes.pictures[5] = seen(kind: 5, text: [for (var i = 0; i < 6; i++) 'line $i']);
+      await look();
+      expect(await featured(), ['p1.jpg', 'p3.jpg', 'p4.jpg', 'p6.jpg']);
+      await api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(ids: [id('p1.jpg')], visibility: const Optional.present(openapi.AssetVisibility.locked)),
+      );
+      await featured({
+        'remove': [id('p3.jpg')],
+      });
+      expect(await featured(), ['p4.jpg', 'p6.jpg']);
+      final album = await api.albumsApi.createAlbum(
+        CreateAlbumDto(albumName: 'Screens', assetIds: Optional.present([id('p6.jpg')])),
+      );
+      await api.albumsApi.updateAlbumInfo(
+        album!.id,
+        UpdateAlbumDto(isActivityEnabled: const Optional.present(true)),
+      );
+      expect(await featured(), ['p4.jpg']);
+      await server.stop();
+      await startServer();
+      await syncNow();
+      expect(await featured(), ['p4.jpg']);
     });
 
     test('search by a sentence, by text, by person and by another photo', () async {

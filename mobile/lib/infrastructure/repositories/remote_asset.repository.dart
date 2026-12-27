@@ -68,6 +68,16 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
     return query.map((row) => row.toDto()).get();
   }
 
+  /// Those of [ids] that can be seen without unlocking anything, oldest first
+  Future<List<RemoteAsset>> getVisible(List<String> ids) {
+    final query = _db.remoteAssetEntity.select()
+      ..where(
+        (row) => row.id.isIn(ids) & row.deletedAt.isNull() & row.visibility.equalsValue(AssetVisibility.timeline),
+      )
+      ..orderBy([(row) => OrderingTerm.asc(row.createdAt)]);
+    return query.map((row) => row.toDto()).get();
+  }
+
   Future<List<RemoteAsset>> getStackChildren(RemoteAsset asset) {
     final stackId = asset.stackId;
     if (stackId == null) {

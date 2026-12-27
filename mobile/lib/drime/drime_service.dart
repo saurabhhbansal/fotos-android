@@ -450,6 +450,12 @@ class DrimeService {
       call('agents', {...how, 'action': action});
 
   /// Files in Drime with the same content; the one to keep comes first.
+  /// Photos worth another look, other ones each day
+  Future<List<String>> featured() async => ((await call('featured'))['ids'] as List).cast<String>();
+
+  /// These don't come up there any more.
+  Future<void> removeFromFeatured(List<String> ids) => call('featured', {'remove': ids});
+
   Future<List<List<DrimeFileCopy>>> duplicates() async => [
     for (final group in (await call('duplicates'))['groups'] as List)
       [
