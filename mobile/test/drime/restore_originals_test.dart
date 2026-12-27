@@ -17,6 +17,10 @@ class _Place implements RestorePlace {
   final downloads = <String>[];
   final dropped = <String>[];
   final damaged = <String>{};
+
+  /// Android hands out something else than it was given
+  var isSpoiling = false;
+  var isUnreadable = false;
   var free = 100 * RestoreRules.gigabyte;
   var isWifi = true;
   var isOnline = true;
@@ -56,7 +60,7 @@ class _Place implements RestorePlace {
   Future<List<String>> unread(String name) async => [?notRead[name]];
 
   @override
-  Future<String?> hash(String localId) async => phone[localId] == null ? null : _hash(phone[localId]!);
+  Future<String?> hash(String localId) async => phone[localId] == null || isUnreadable ? null : _hash(phone[localId]!);
 
   @override
   Future<void> download(String id, File file) async {
@@ -71,7 +75,7 @@ class _Place implements RestorePlace {
   @override
   Future<String?> save(File file, String name, DateTime taken) async {
     final id = '${Random().nextInt(1 << 30)}';
-    phone[id] = await file.readAsBytes();
+    phone[id] = [...await file.readAsBytes(), if (isSpoiling) 0];
     return id;
   }
 
@@ -146,6 +150,44 @@ void main() {
     expect(place.phone, isEmpty);
     expect((restore.state.done, restore.failed), (0, 1));
     expect(place.dropped, isEmpty);
+  });
+
+  test('what Android did not keep as it was comes again', () async {
+    place
+      ..add('a.jpg', [1, 2])
+      ..add('unknown.jpg', [3, 4], isHashed: false)
+      ..isSpoiling = true;
+    await restore.start({'Galaxy S25'});
+    expect((restore.state.done, restore.failed), (0, 2));
+    expect(place.dropped, isEmpty);
+
+    await restore.stop();
+    restore = open();
+    place.isSpoiling = false;
+    await restore.start({'Galaxy S25'});
+    expect((restore.state.done, restore.failed), (2, 0));
+    expect(
+      place.phone.values,
+      containsAll([
+        [1, 2],
+        [3, 4],
+      ]),
+    );
+    expect(place.dropped, unorderedEquals(['a.jpg', 'unknown.jpg']));
+  });
+
+  test('what could not be read at once is looked at again and does not come twice', () async {
+    place
+      ..add('a.jpg', [1, 2])
+      ..add('unknown.jpg', [3, 4], isHashed: false)
+      ..isUnreadable = true;
+    await restore.start({'Galaxy S25'});
+    expect((restore.state.done, restore.failed), (0, 2));
+
+    place.isUnreadable = false;
+    await restore.start({'Galaxy S25'});
+    // (the app knows the bytes of the first by now)
+    expect((restore.state.done, restore.failed, place.phone.length), (1, 0, 2));
   });
 
   test('nothing comes twice, also when the app has not read it yet', () async {

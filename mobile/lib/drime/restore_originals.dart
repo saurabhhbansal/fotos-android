@@ -61,6 +61,10 @@ class RestoreState {
   /// Brought back, but the app has not read them yet: item → photo on this phone
   final Map<String, String> saved;
 
+  /// Taken by Android, but its bytes were not seen to be right: item → photo on this phone. It is looked at again before
+  /// the item comes a second time.
+  final Map<String, String> unproven;
+
   const RestoreState({
     this.isActive = false,
     this.isPaused = false,
@@ -72,6 +76,7 @@ class RestoreState {
     this.chargingOnly = false,
     this.finished,
     this.saved = const {},
+    this.unproven = const {},
   });
 
   RestoreState copyWith({
@@ -85,6 +90,7 @@ class RestoreState {
     bool? chargingOnly,
     DateTime? finished,
     Map<String, String>? saved,
+    Map<String, String>? unproven,
   }) => RestoreState(
     isActive: isActive ?? this.isActive,
     isPaused: isPaused ?? this.isPaused,
@@ -96,6 +102,7 @@ class RestoreState {
     chargingOnly: chargingOnly ?? this.chargingOnly,
     finished: finished ?? this.finished,
     saved: saved ?? this.saved,
+    unproven: unproven ?? this.unproven,
   );
 
   factory RestoreState.fromJson(Map<String, dynamic> json) => RestoreState(
@@ -109,6 +116,7 @@ class RestoreState {
     chargingOnly: json['chargingOnly'] == true,
     finished: DateTime.tryParse('${json['finished']}'),
     saved: {...?(json['saved'] as Map?)?.cast<String, String>()},
+    unproven: {...?(json['unproven'] as Map?)?.cast<String, String>()},
   );
 
   Map<String, Object?> toJson() => {
@@ -122,6 +130,7 @@ class RestoreState {
     'chargingOnly': chargingOnly,
     'finished': finished?.toIso8601String(),
     'saved': saved,
+    'unproven': unproven,
   };
 }
 
@@ -367,32 +376,47 @@ class RestoreOriginals {
     final file = File('${_parts.path}/${item.id}');
     try {
       final expected = item.sha256 == null ? null : DrimeItem.toBase64(item.sha256!);
-      // there after all, only not read so far?
-      for (final id in await _place.unread(item.name)) {
-        if (expected != null && await _place.hash(id) == expected) {
-          return true;
-        }
+      if (expected != null && await _isThere(item, expected)) {
+        return true;
       }
       await _place.download(item.id, file);
       final hash = base64Encode((await sha256.bind(file.openRead()).first).bytes);
       if (await file.length() != item.size || expected != null && hash != expected) {
         return false;
       }
+      if (expected == null && await _isThere(item, hash)) {
+        return true;
+      }
       final id = await _place.save(file, item.name, item.taken);
       if (id == null) {
         return false;
       }
-      // whatever comes next: not a second time
-      _state = _state.copyWith(saved: {..._state.saved, item.id: id});
+      _state = _state.copyWith(unproven: {..._state.unproven, item.id: id});
       if (await _place.hash(id) != hash) {
         return false;
       }
-      await _place.dropSmallCopy(item.name);
-      return true;
+      return await _count(item, id);
     } finally {
       if (file.existsSync()) {
         await file.delete();
       }
     }
+  }
+
+  /// On the phone after all: from an earlier try, or only not read by the app so far
+  Future<bool> _isThere(RestoreItem item, String hash) async {
+    for (final id in {?_state.unproven[item.id], ...await _place.unread(item.name)}) {
+      if (await _place.hash(id) == hash) {
+        return _count(item, id);
+      }
+    }
+    return false;
+  }
+
+  Future<bool> _count(RestoreItem item, String id) async {
+    // whatever comes next: not a second time
+    _state = _state.copyWith(saved: {..._state.saved, item.id: id}, unproven: {..._state.unproven}..remove(item.id));
+    await _place.dropSmallCopy(item.name);
+    return true;
   }
 }
