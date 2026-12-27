@@ -5,6 +5,7 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/presentation/widgets/images/image_provider.dart';
+import 'package:immich_mobile/presentation/widgets/images/local_image_provider.dart';
 
 class AssetPreloader {
   static final _dummyListener = ImageStreamListener((image, _) => image.dispose());
@@ -51,7 +52,9 @@ class AssetPreloader {
         SettingsRepository.instance.appConfig.image.loadOriginal &&
         asset.isImage &&
         !asset.isAnimatedImage &&
-        decodedBytes > kLargeDecodedImageBytes;
+        decodedBytes > kLargeDecodedImageBytes &&
+        // (what comes from Drime is the original at once)
+        getFullImageProvider(asset, size: size) is LocalFullImageProvider;
     if (previewOnly) {
       final thumbnail = getThumbnailImageProvider(asset, remoteSize: thumbnailSize)?.resolve(ImageConfiguration.empty);
       if (thumbnail != null) {

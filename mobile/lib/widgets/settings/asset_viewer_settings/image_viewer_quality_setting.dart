@@ -21,11 +21,7 @@ class ImageViewerQualitySetting extends HookConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SettingGroupTitle(
-          title: context.t.photos,
-          icon: Icons.image_outlined,
-          subtitle: context.t.setting_image_viewer_help,
-        ),
+        SettingGroupTitle(title: context.t.photos, icon: Icons.image_outlined),
         SettingsSwitchListTile(
           valueNotifier: isOriginal,
           title: context.t.setting_image_viewer_original_title,

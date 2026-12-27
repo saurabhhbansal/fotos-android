@@ -73,6 +73,18 @@ void main() {
     return (await request.load((_, {getTargetSize}) => throw UnimplementedError()))!.image;
   }
 
+  Future<String> picture(int width, int height) async {
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawColor(const ui.Color(0xFF336699), ui.BlendMode.src);
+    final image = await recorder.endRecording().toImage(width, height);
+    final directory = await Directory.systemTemp.createTemp('picture');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/picture.png');
+    await file.writeAsBytes((await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+    image.dispose();
+    return file.path;
+  }
+
   test('passes the requested decode size to the platform', () async {
     final request = RemoteImageRequest(uri: 'https://example.test/thumbnail', decodeSize: const ui.Size(319.1, 179.1));
 
@@ -157,7 +169,7 @@ void main() {
   });
 
   test('keeps portrait cover quality in a wide tile', () async {
-    final image = await loadEncoded('assets/feature_message/ocr.webp', const ui.Size(963, 642));
+    final image = await loadEncoded(await picture(1206, 1819), const ui.Size(963, 642));
 
     expect(image.width, 963);
     expect(image.height, 1453);
@@ -165,16 +177,9 @@ void main() {
   });
 
   test('preserves cover quality for extreme aspect ratios', () async {
-    final recorder = ui.PictureRecorder();
-    ui.Canvas(recorder).drawColor(const ui.Color(0xFF336699), ui.BlendMode.src);
-    final wide = await recorder.endRecording().toImage(2622, 640);
-    final directory = await Directory.systemTemp.createTemp('wide');
-    addTearDown(() => directory.delete(recursive: true));
-    final file = File('${directory.path}/wide.png');
-    await file.writeAsBytes((await wide.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
-    wide.dispose();
+    final path = await picture(2622, 640);
 
-    final image = await loadEncoded(file.path, const ui.Size.square(320));
+    final image = await loadEncoded(path, const ui.Size.square(320));
 
     expect(image.width, 1311);
     expect(image.height, 320);
@@ -182,7 +187,7 @@ void main() {
   });
 
   test('does not upscale encoded fallback', () async {
-    final image = await loadEncoded('assets/feature_message/ocr.webp', const ui.Size.square(2000));
+    final image = await loadEncoded(await picture(1206, 1819), const ui.Size.square(2000));
 
     expect(image.width, 1206);
     expect(image.height, 1819);

@@ -149,11 +149,13 @@ void main() {
     hide();
 
     expect(count(smallLocal, 'original'), 1);
-    expect(count(smallRemote, 'original'), 1);
+    // (Drime's preview is the original)
+    expect(count(smallRemote, 'preview'), 1);
+    expect(count(smallRemote, 'original'), 0);
     expect([smallLocal, smallRemote, video].where(hasPreviewEntry), isEmpty);
   });
 
-  testWidgets('opening a preloaded neighbor only loads its original', (tester) async {
+  testWidgets('opening a preloaded neighbor only loads the original of one on this phone', (tester) async {
     await preloadNeighbors(tester, local, remote);
     requests.clear();
 
@@ -163,8 +165,8 @@ void main() {
       await settle(tester);
       hide();
 
-      expect(widths, stageWidths.values);
-      expect(requests.where((request) => request.$1 == asset.id), [(asset.id, 'original')]);
+      expect(widths, asset == local ? [2, 4, 8] : [4]);
+      expect(requests.where((request) => request.$1 == asset.id), [if (asset == local) (asset.id, 'original')]);
     }
   });
 
@@ -197,7 +199,7 @@ void main() {
       await settle(tester);
       hide();
 
-      expect(widths, stageWidths.values);
+      expect(widths, asset == local ? [2, 4, 8] : [2, 4]);
       expect(count(asset, 'preview'), 1);
     }
   });
@@ -226,7 +228,7 @@ void main() {
       thumbnail.removeListener(grid);
     }
 
-    expect(count(remote, 'original'), 1);
+    expect(count(remote, 'preview'), 1);
   });
 
   testWidgets('swiping on leaves no preloaded thumbnail live', (tester) async {

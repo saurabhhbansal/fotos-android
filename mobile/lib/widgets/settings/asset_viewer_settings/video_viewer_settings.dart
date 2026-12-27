@@ -15,16 +15,12 @@ class VideoViewerSettings extends HookConsumerWidget {
     final viewer = ref.watch(appConfigProvider).viewer;
     final useAutoPlayVideo = useState(viewer.autoPlayVideo);
     final useLoopVideo = useState(viewer.loopVideo);
-    final useOriginalVideo = useState(viewer.loadOriginalVideo);
 
     useValueChanged<bool, void>(useAutoPlayVideo.value, (_, _) {
       unawaited(ref.read(settingsProvider).write(.viewerAutoPlayVideo, useAutoPlayVideo.value));
     });
     useValueChanged<bool, void>(useLoopVideo.value, (_, _) {
       unawaited(ref.read(settingsProvider).write(.viewerLoopVideo, useLoopVideo.value));
-    });
-    useValueChanged<bool, void>(useOriginalVideo.value, (_, _) {
-      unawaited(ref.read(settingsProvider).write(.viewerLoadOriginalVideo, useOriginalVideo.value));
     });
 
     return Column(
@@ -40,11 +36,6 @@ class VideoViewerSettings extends HookConsumerWidget {
           valueNotifier: useLoopVideo,
           title: context.t.setting_video_viewer_looping_title,
           subtitle: context.t.loop_videos_description,
-        ),
-        SettingsSwitchListTile(
-          valueNotifier: useOriginalVideo,
-          title: context.t.setting_video_viewer_original_video_title,
-          subtitle: context.t.setting_video_viewer_original_video_subtitle,
         ),
       ],
     );
