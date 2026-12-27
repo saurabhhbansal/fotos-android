@@ -70,25 +70,26 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 ### Emulator suite (`emulator/run.sh` + `emulator/drive.py`)
 - Graphics switched from SwiftShader (crashed on the Backup switch) to **Mesa + Xvfb** (`for gpu in host lavapipe host` in `emulator/run.sh`).
 - `serve_fake_drime.dart` runs directly with `dart --packages=.dart_tool/package_config.json` to avoid slow native builds on CI.
-- In run `52082547263` (`e716f3e`), **27 / 28 checks passed**, including:
+- **Latest run `52093915096` (`d194681`) — success (28 / 28 checks passed):**
   - Start, iPhone detection, view-only timeline, take over (`Back up from here`)
   - Backup switch & byte-for-byte upload of all 6 phone photos
   - Non-destructive edit (`Mono` look) saved next to original in Drime
   - Library pages (`Trips`, `Duplicates`, `People`, `Places`), `Settings` → `AI assistants`
-  - Hiding photo noted in Drime for iPhone and removed from phone gallery
+  - Hiding photo noted in Drime for iPhone, removed from phone gallery, and visible inside `Locked Folder` after PIN setup + unlock (keeping its `Mono` edit)
   - Free Up Space with a damaged Drime copy (`PXL_0001.jpg` kept; other 4 moved to trash)
   - Restore originals (4 freed photos restored byte-for-byte to `DCIM/Fotos`; hidden photo kept in Drime)
   - Duplicates (`On this device`, including unbacked-up folders: 2 copies → 1 after `Merge all`)
   - Trash & Restore (deleted photo moved to Drime trash, nothing permanently erased, restored cleanly)
   - Zero unknown Drime requests (`0`), zero crashes
-- **The 1 failure in `52082547263`:** `CHECK the hidden photo is in the locked folder: FAILED` — purely a test script bug in `emulator/drive.py`. After tapping `Create` on **Setup a PIN code**, the app shows **Enter your PIN code to access the locked folder** (`PinVerificationForm`, `autoFocus: true`, auto-submits on 6 digits), and `drive.py` did not enter `246802` on that screen. Fixed in `emulator/drive.py`.
+
+### APK download (`app-file.yml`)
+- Run `52093903050` (from `e716f3e07b7c2cdf555eb620ea317b3d92cf9303`) — **success**. Uploaded `Fotos for Android` (`Fotos-0.1.0-beta.1.apk`, SHA-256 `aea6f6dfe65a335dc3b7158a09e041b9349c99cba8dcc20256e271feaeebc7df`, expires `2027-01-03T10:19:21Z`).
 
 ## Known minor items & next steps
 
-1. **Verify the `emulator/drive.py` fix** passes 28/28 on GitHub Actions (`Emulator` workflow triggered automatically on push).
-2. **Distribute beta 1** using `Fotos-0.1.0-beta.1.apk` (from `app-file.yml`) and [`TESTING.md`](TESTING.md).
-3. **First GitHub Release** (`v0.1.0-beta.1`) once beta testing feedback is ready, and update `fotos-website` (`src/release.py`) if/when Android launches publicly.
-4. **Minor polish items (not release blockers):**
+1. **Distribute beta 1** using `Fotos-0.1.0-beta.1.apk` (run `52093903050`, or re-dispatch `app-file.yml` later) and [`TESTING.md`](TESTING.md).
+2. **First GitHub Release** (`v0.1.0-beta.1`) once beta testing feedback is ready, and update `fotos-website` (`src/release.py`) if/when Android launches publicly.
+3. **Minor polish items (not release blockers):**
    - Free Up Space result dialog says *"1 stay on this phone"* when count is 1 (singular/plural wording).
    - `refreshSupportedFileExtensions` returns HTTP `501` in logs (harmless in first version).
    - Initial splash screen logs a `401` logout attempt before first sign-in (harmless).
