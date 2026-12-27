@@ -21,17 +21,20 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 
 ## Current build (ready to distribute)
 
-- **Commit:** `e716f3e07b7c2cdf555eb620ea317b3d92cf9303`
-- **Workflow run:** `Android build` run `52082560797` — **success**
-- **File:** `Fotos-0.1.0-beta.1.apk` (297,592,824 bytes)
-- **SHA-256:** `aea6f6dfe65a335dc3b7158a09e041b9349c99cba8dcc20256e271feaeebc7df`
-- **Certificate check:** `CHECK same key as before: ok`
-- **Startup check (`emulator/start.sh`):**
+- **Commit:** `a4f21025f73a465c0ec8db6b7c375d42362fb44c`
+- **Workflow run (`arm64`):** `Android build` run `52139258778` — **success**
+- **File (`arm64`):** `Fotos-0.1.0-beta.1.apk` (297,526,848 bytes)
+- **SHA-256 (`arm64`):** `f98694266804d4848257a2f35da816329838761ab06f9a9036992fa939a70a5f`
+- **Workflow run (`x86_64`, Windows/PC emulator):** `Android x86_64 APK` run `52139261472` — **success**
+- **File (`x86_64`):** `Fotos-0.1.0-beta.1-x86_64.apk` (403,434,006 bytes)
+- **SHA-256 (`x86_64`):** `082ad2ac6b59422a440ea69acb4dc8465020b0ab2b361ef3811d478b61341ee1`
+- **Certificate check (both):** `CHECK same key as before: ok`
+- **Startup check (`emulator/start.sh`, both):**
   - `CHECK the file installs: ok`
   - `CHECK it starts: ok`
   - `CHECK signing in opens the browser: ok`
   - `CHECK no crash: ok`
-- **Cache key:** `app-file-e716f3e07b7c2cdf555eb620ea317b3d92cf9303` (served via `.github/workflows/app-file.yml`)
+- **Cache key (`arm64`):** `app-file-a4f21025f73a465c0ec8db6b7c375d42362fb44c` (served via `.github/workflows/app-file.yml`, run `52142801237`)
 
 > **Note:** No GitHub Release or tag exists yet. To hand the signed APK to testers without publishing a public release, dispatch `.github/workflows/app-file.yml` with the 40-character `commit` SHA; it uploads `Fotos for Android` as a workflow artifact retained for 7 days (anyone signed in to GitHub can download it).
 
@@ -65,32 +68,34 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 ## Verification status
 
 ### Drime live check
-- Latest run `52077119770` (`4ce3ce4`) — **success**.
+- Latest run `52137610214` (`edf8642`) — **success**.
 
 ### Emulator suite (`emulator/run.sh` + `emulator/drive.py`)
 - Graphics switched from SwiftShader (crashed on the Backup switch) to **Mesa + Xvfb** (`for gpu in host lavapipe host` in `emulator/run.sh`).
 - `serve_fake_drime.dart` runs directly with `dart --packages=.dart_tool/package_config.json` to avoid slow native builds on CI.
-- **Latest run `52093915096` (`d194681`) — success (28 / 28 checks passed):**
+- **Latest run `52139264046` (`a4f2102`) — success (28 / 28 checks passed):**
   - Start, iPhone detection, view-only timeline, take over (`Back up from here`)
+  - Account sheet shows real **`Drime Storage`** (`1.0 KiB of 1.0 TiB used`) instead of `0 B used / ∞`
   - Backup switch & byte-for-byte upload of all 6 phone photos
   - Non-destructive edit (`Mono` look) saved next to original in Drime
   - Library pages (`Trips`, `Duplicates`, `People`, `Places`), `Settings` → `AI assistants`
   - Hiding photo noted in Drime for iPhone, removed from phone gallery, and visible inside `Locked Folder` after PIN setup + unlock (keeping its `Mono` edit)
-  - Free Up Space with a damaged Drime copy (`PXL_0001.jpg` kept; other 4 moved to trash)
+  - Free Up Space with a damaged Drime copy (`PXL_0001.jpg` kept with `"1 stays on this phone"`; other 4 moved to trash)
   - Restore originals (4 freed photos restored byte-for-byte to `DCIM/Fotos`; hidden photo kept in Drime)
   - Duplicates (`On this device`, including unbacked-up folders: 2 copies → 1 after `Merge all`)
   - Trash & Restore (deleted photo moved to Drime trash, nothing permanently erased, restored cleanly)
   - Zero unknown Drime requests (`0`), zero crashes
 
-### APK download (`app-file.yml`)
-- Run `52093903050` (from `e716f3e07b7c2cdf555eb620ea317b3d92cf9303`) — **success**. Uploaded `Fotos for Android` (`Fotos-0.1.0-beta.1.apk`, SHA-256 `aea6f6dfe65a335dc3b7158a09e041b9349c99cba8dcc20256e271feaeebc7df`, expires `2027-01-03T10:19:21Z`).
+### APK downloads
+- **`arm64` (`app-file.yml`):** run `52142801237` (from `a4f2102`) — **success**, `Fotos-0.1.0-beta.1.apk`, SHA-256 `f98694266804d4848257a2f35da816329838761ab06f9a9036992fa939a70a5f`, expires `2027-01-03T17:09:55Z`.
+- **`x86_64` (`x64-apk.yml`):** run `52139261472` (from `a4f2102`) — **success**, `Fotos-0.1.0-beta.1-x86_64.apk`, SHA-256 `082ad2ac6b59422a440ea69acb4dc8465020b0ab2b361ef3811d478b61341ee1`, expires `2027-01-10T17:01:32Z`.
 
 ## Known minor items & next steps
 
-1. **Distribute beta 1** using `Fotos-0.1.0-beta.1.apk` (run `52093903050`, or re-dispatch `app-file.yml` later) and [`TESTING.md`](TESTING.md).
+1. **Distribute beta 1** using `Fotos-0.1.0-beta.1.apk` (run `52142801237`) and [`TESTING.md`](TESTING.md). Windows emulator testers use `Fotos-0.1.0-beta.1-x86_64.apk` (run `52139261472`).
 2. **First GitHub Release** (`v0.1.0-beta.1`) once beta testing feedback is ready, and update `fotos-website` (`src/release.py`) if/when Android launches publicly.
-3. **Minor polish items (not release blockers):**
-   - Free Up Space result dialog says *"1 stay on this phone"* when count is 1 (singular/plural wording).
+3. **Minor polish / cleanup items (not release blockers):**
    - `refreshSupportedFileExtensions` returns HTTP `501` in logs (harmless in first version).
    - Initial splash screen logs a `401` logout attempt before first sign-in (harmless).
    - Full multi-phone concurrent write sync is not supported yet (second phone defaults to view-only mode with explicit handoff).
+   - Larger dead-code / unused-package cleanup (Partners, Immich Shared Links, Activities, Change Password/Passkeys, Networking/Proxy/SSL Cert, Profile Picture Crop, Cast, Immich What's New, unused pubspec packages) can be done in a dedicated follow-up PR.

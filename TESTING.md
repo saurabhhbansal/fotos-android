@@ -18,8 +18,8 @@ Fotos backs up your photos and videos to your own [Drime](https://drime.cloud) a
 1. Open the **App file** run link shared with you on GitHub (you must be signed in to GitHub to download Actions artifacts).
 2. Download the **Fotos for Android** artifact (a `.zip` containing `Fotos-0.1.0-beta.1.apk`, about 284 MB).
 3. Extract the `.zip` on your phone to get `Fotos-0.1.0-beta.1.apk`.
-   - Optional checksum for `0.1.0-beta.1` (build `1`, commit `e716f3e`):
-     `aea6f6dfe65a335dc3b7158a09e041b9349c99cba8dcc20256e271feaeebc7df`
+   - Optional checksum for `0.1.0-beta.1` (build `1`, commit `a4f2102`):
+     `f98694266804d4848257a2f35da816329838761ab06f9a9036992fa939a70a5f`
 4. Tap the `.apk` to install it. If Android asks, allow installs from your browser or file manager.
 5. Open **Fotos**.
 
