@@ -35,7 +35,6 @@ class PhotoWidget : GlanceAppWidget() {
       var bitmap: Bitmap? = null
 
       if (imageUUID != null) {
-        // fetch a random photo from server
         val file = File(context.cacheDir, imageFilename(imageUUID))
 
         if (file.exists()) {
@@ -57,7 +56,7 @@ class PhotoWidget : GlanceAppWidget() {
         if (bitmap != null) {
           Image(
             provider = ImageProvider(bitmap),
-            contentDescription = "Widget Image",
+            contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = GlanceModifier.fillMaxSize()
           )
@@ -94,12 +93,13 @@ class PhotoWidget : GlanceAppWidget() {
               contentDescription = null,
             )
 
-            if (widgetState == WidgetState.LOG_IN.toString()) {
+            if (widgetState == WidgetState.LOG_IN.toString() || widgetState == WidgetState.EMPTY.toString()) {
+              val text = if (widgetState == WidgetState.EMPTY.toString()) R.string.widget_empty else R.string.widget_sign_in
               Box(
                 modifier = GlanceModifier.fillMaxWidth().padding(16.dp),
                 contentAlignment = Alignment.Center
               ) {
-                Text("Log in to your Immich server", style = TextStyle(textAlign = TextAlign.Center, color = GlanceTheme.colors.primary))
+                Text(context.getString(text), style = TextStyle(textAlign = TextAlign.Center, color = GlanceTheme.colors.primary))
               }
             } else {
               Row(
@@ -113,7 +113,7 @@ class PhotoWidget : GlanceAppWidget() {
 
                 Spacer(modifier = GlanceModifier.width(8.dp))
 
-                Text("Loading widget...", style = TextStyle(textAlign = TextAlign.Center, color = GlanceTheme.colors.primary))
+                Text(context.getString(R.string.widget_loading), style = TextStyle(textAlign = TextAlign.Center, color = GlanceTheme.colors.primary))
               }
             }
           }

@@ -28,6 +28,7 @@ import 'package:immich_mobile/services/api.service.dart';
 import 'package:immich_mobile/services/auth.service.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:immich_mobile/services/localization.service.dart';
+import 'package:immich_mobile/services/widget.service.dart';
 import 'package:immich_mobile/utils/bootstrap.dart';
 import 'package:immich_mobile/utils/debug_print.dart';
 import 'package:immich_mobile/wm_executor.dart';
@@ -215,6 +216,9 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
         result = await backupFuture;
       } finally {
         cancelTimer?.cancel();
+      }
+      if (!_isCleanedUp && DrimeService.isRunning) {
+        await _ref?.read(widgetServiceProvider).update(age: const Duration(hours: 12));
       }
       // what is left of the time is for finding people and text in the pictures
       final left = (backupTimeout ?? Duration.zero) - sw.elapsed;

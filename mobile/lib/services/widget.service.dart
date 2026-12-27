@@ -1,37 +1,60 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/infrastructure/repositories/widget_picture.repository.dart';
+import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/repositories/widget.repository.dart';
+import 'package:immich_mobile/services/widget_feeder.dart';
+import 'package:logging/logging.dart';
+import 'package:path_provider/path_provider.dart';
 
 final widgetServiceProvider = Provider((ref) {
-  return WidgetService(ref.watch(widgetRepositoryProvider));
+  return WidgetService(
+    ref.watch(widgetRepositoryProvider),
+    () async => WidgetFeeder(
+      directory: Directory('${(await getApplicationSupportDirectory()).path}/widget'),
+      pictures: WidgetPictureRepository(ref.read(driftProvider)),
+      download: (id, file) => DrimeService.instance.download(id, file, isSmall: true),
+    ),
+  );
 });
 
 class WidgetService {
   final WidgetRepository _repository;
+  final Future<WidgetFeeder> Function() _feeder;
+  static bool _isAtWork = false;
 
-  const WidgetService(this._repository);
+  const WidgetService(this._repository, this._feeder);
 
-  Future<void> writeCredentials(String serverURL, String sessionKey, String? customHeaders) async {
-    await _repository.setAppGroupId();
-    await _repository.saveData(kWidgetServerEndpoint, serverURL);
-    await _repository.saveData(kWidgetAuthToken, sessionKey);
-
-    if (customHeaders != null && customHeaders.isNotEmpty) {
-      await _repository.saveData(kWidgetCustomHeaders, customHeaders);
+  /// Lays out new pictures if those there are older than [age]. What was hidden since goes at once in any case.
+  Future<void> update({Duration age = const Duration(minutes: 30)}) async {
+    if (_isAtWork) {
+      return;
     }
-
-    // wait 3 seconds to ensure the widget is updated, dont block
-    Future.delayed(const Duration(seconds: 3), refreshWidgets);
+    _isAtWork = true;
+    try {
+      final feeder = await _feeder();
+      if (await feeder.check()) {
+        await refreshWidgets();
+      }
+      final chosen = (await _repository.readData(kWidgetAlbums) ?? '').split(',').where((id) => id.isNotEmpty).toSet();
+      if (await feeder.fill(chosen, age: age)) {
+        await refreshWidgets();
+      }
+    } catch (error, stack) {
+      Logger('WidgetService').warning('The widgets could not be updated', error, stack);
+    } finally {
+      _isAtWork = false;
+    }
   }
 
-  Future<void> clearCredentials() async {
-    await _repository.setAppGroupId();
-    await _repository.saveData(kWidgetServerEndpoint, "");
-    await _repository.saveData(kWidgetAuthToken, "");
-    await _repository.saveData(kWidgetCustomHeaders, "");
-
-    // wait 3 seconds to ensure the widget is updated, dont block
-    Future.delayed(const Duration(seconds: 3), refreshWidgets);
+  /// After signing out
+  Future<void> clear() async {
+    await (await _feeder()).clear();
+    await refreshWidgets();
   }
 
   Future<void> refreshWidgets() async {

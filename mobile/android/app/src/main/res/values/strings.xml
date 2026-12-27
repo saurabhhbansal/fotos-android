@@ -6,6 +6,20 @@
   <string name="memory_widget_description">See memories from Fotos.</string>
   <string name="random_widget_description">View a random image from your library or a specific album.</string>
 
+  <string name="widget_sign_in">Open Fotos and sign in to see your photos here.</string>
+  <string name="widget_empty">Your photos appear here once they are in Drime.</string>
+  <string name="widget_loading">Loading…</string>
+  <string name="widget_all_photos">All Photos</string>
+  <string name="widget_favorites">Favorites</string>
+  <string name="widget_album">Album</string>
+  <string name="widget_album_note">Choose what this widget shows. Photos of an album you just chose appear after you have used Fotos once more.</string>
+  <string name="widget_show_album">Show album name</string>
+  <string name="widget_done">Done</string>
+  <plurals name="widget_years_ago">
+    <item quantity="one">%d year ago</item>
+    <item quantity="other">%d years ago</item>
+  </plurals>
+
   <string name="bg_downloader_notification_channel_name">Uploads and downloads</string>
   <string name="bg_downloader_notification_channel_description">Progress updates for uploads and downloads</string>
 

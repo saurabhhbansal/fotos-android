@@ -491,11 +491,13 @@ class DrimeService {
     }
   }
 
-  /// The file as it is in Drime
-  Future<void> download(String asset, File file) async {
+  /// The file as it is in Drime, or a small picture of it
+  Future<void> download(String asset, File file, {bool isSmall = false}) async {
     final client = HttpClient();
     try {
-      final request = await client.getUrl(site.resolve('/api/assets/$asset/original?edited=false'));
+      final request = await client.getUrl(
+        site.resolve('/api/assets/$asset/${isSmall ? 'thumbnail?size=thumbnail' : 'original?edited=false'}'),
+      );
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $secret');
       final response = await request.close();
       if (response.statusCode != HttpStatus.ok) {

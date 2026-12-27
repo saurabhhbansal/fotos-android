@@ -16,6 +16,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
+import app.alextran.immich.R
 import app.alextran.immich.widget.model.*
 import java.time.LocalDate
 
@@ -27,12 +28,6 @@ class ImageDownloadWorker(
   companion object {
 
     private val uniqueWorkName = ImageDownloadWorker::class.java.simpleName
-
-    private fun buildConstraints(): Constraints {
-      return Constraints.Builder()
-        .setRequiredNetworkType(NetworkType.CONNECTED)
-        .build()
-    }
 
     private fun buildInputData(appWidgetId: Int, widgetType: WidgetType): Data {
       return Data.Builder()
@@ -47,7 +42,6 @@ class ImageDownloadWorker(
       val workRequest = PeriodicWorkRequestBuilder<ImageDownloadWorker>(
         20, TimeUnit.MINUTES
       )
-        .setConstraints(buildConstraints())
         .setInputData(buildInputData(appWidgetId, widgetType))
         .addTag(appWidgetId.toString())
         .build()
@@ -63,7 +57,6 @@ class ImageDownloadWorker(
       val manager = WorkManager.getInstance(context)
 
       val workRequest = OneTimeWorkRequestBuilder<ImageDownloadWorker>()
-        .setConstraints(buildConstraints())
         .setInputData(buildInputData(appWidgetId, widgetType))
         .addTag(appWidgetId.toString())
         .build()
@@ -76,7 +69,7 @@ class ImageDownloadWorker(
     }
 
     suspend fun cancel(context: Context, appWidgetId: Int) {
-      WorkManager.getInstance(context).cancelAllWorkByTag("$uniqueWorkName-$appWidgetId")
+      WorkManager.getInstance(context).cancelAllWorkByTag(appWidgetId.toString())
 
       // delete cached image
       val glanceId = GlanceAppWidgetManager(context).getGlanceIdBy(appWidgetId)
@@ -98,28 +91,17 @@ class ImageDownloadWorker(
       val widgetConfig = getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)
       val currentImgUUID = widgetConfig[kImageUUID]
 
-      val serverConfig = ImmichAPI.getServerConfig(context)
-
-      // clear any image caches and go to "login" state if no credentials
-      if (serverConfig == null) {
-        if (!currentImgUUID.isNullOrEmpty()) {
-          deleteImage(currentImgUUID)
-          updateWidget(
-            glanceId,
-            "",
-            "",
-            "fotos://home",
-            WidgetState.LOG_IN
-          )
-        }
-
-        return Result.success()
+      val pack = WidgetPack.load(context)
+      val entry = when (widgetType) {
+        WidgetType.RANDOM -> pack?.let { random(it, widgetConfig) }
+        WidgetType.MEMORIES -> pack?.let(::memory)
       }
 
-      // fetch new image
-      val entry = when (widgetType) {
-        WidgetType.RANDOM -> fetchRandom(serverConfig, widgetConfig)
-        WidgetType.MEMORIES -> fetchMemory(serverConfig)
+      if (entry == null) {
+        // signed out, or nothing is left that may be shown
+        currentImgUUID?.let { deleteImage(it) }
+        updateWidget(glanceId, "", "", "fotos://home", if (pack == null) WidgetState.LOG_IN else WidgetState.EMPTY)
+        return Result.success()
       }
 
       // clear current image if it exists
@@ -163,71 +145,27 @@ class ImageDownloadWorker(
     PhotoWidget().update(context,glanceId)
   }
 
-  private suspend fun fetchRandom(
-    serverConfig: ServerConfig,
-    widgetConfig: Preferences
-  ): WidgetEntry {
-    val api = ImmichAPI(serverConfig)
-
-    val filters = SearchFilters()
-    val albumId = widgetConfig[kSelectedAlbum]
-    val showSubtitle = widgetConfig[kShowAlbumName]
-    val albumName = widgetConfig[kSelectedAlbumName]
-    var subtitle: String? = if (showSubtitle == true) albumName else ""
-
-
-    if (albumId == "FAVORITES") {
-      filters.isFavorite = true
-    } else if (albumId != null) {
-      filters.albumIds = listOf(albumId)
-    }
-
-    var randomSearch = api.fetchSearchResults(filters)
-
-    // handle an empty album, fallback to random
-    if (randomSearch.isEmpty() && albumId != null) {
-      randomSearch = api.fetchSearchResults(SearchFilters())
-      subtitle = ""
-    }
-
-    val random = randomSearch.first()
-    val image = api.fetchImage(random)
-
-    return WidgetEntry(
-      image,
-      subtitle,
-      assetDeeplink(random)
-    )
+  private fun random(pack: WidgetPack, widgetConfig: Preferences): WidgetEntry? {
+    val album = widgetConfig[kSelectedAlbum].orEmpty()
+    val name = if (widgetConfig[kShowAlbumName] == true) widgetConfig[kSelectedAlbumName] else null
+    // an album that was just chosen has no pictures here before the app was used once more
+    val (chosen, subtitle) = pack.any(album)?.let { it to name } ?: (pack.any(WidgetPack.ALL) to null)
+    val (id, image) = chosen ?: return null
+    return WidgetEntry(image, subtitle, assetDeeplink(id))
   }
 
-  private suspend fun fetchMemory(
-    serverConfig: ServerConfig
-  ): WidgetEntry {
-    val api = ImmichAPI(serverConfig)
-
+  private fun memory(pack: WidgetPack): WidgetEntry? {
     val today = LocalDate.now()
-    val memories = api.fetchMemory(today)
-    val asset: Asset
-    var subtitle: String? = null
-
-    if (memories.isNotEmpty()) {
-      // pick a random asset from a random memory
-      val memory = memories.random()
-      asset = memory.assets.random()
-
-      val yearDiff = today.year - memory.data.year
-      subtitle = "$yearDiff ${if (yearDiff == 1) "year" else "years"} ago"
-    } else {
-      val filters = SearchFilters(size=1)
-      asset = api.fetchSearchResults(filters).first()
+    pack.memory(today)?.let { (memory, image) ->
+      val years = today.year - memory.year
+      return WidgetEntry(
+        image,
+        context.resources.getQuantityString(R.plurals.widget_years_ago, years, years),
+        assetDeeplink(memory.id)
+      )
     }
-
-    val image = api.fetchImage(asset)
-    return WidgetEntry(
-      image,
-      subtitle,
-      assetDeeplink(asset)
-    )
+    val (id, image) = pack.any(WidgetPack.ALL) ?: return null
+    return WidgetEntry(image, null, assetDeeplink(id))
   }
 
   private suspend fun deleteImage(uuid: String) = withContext(Dispatchers.IO) {

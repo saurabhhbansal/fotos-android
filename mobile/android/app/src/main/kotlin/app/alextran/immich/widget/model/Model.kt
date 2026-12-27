@@ -3,36 +3,22 @@ package app.alextran.immich.widget.model
 import android.graphics.Bitmap
 import androidx.datastore.preferences.core.*
 
-// MARK: Immich Entities
-
-enum class AssetType {
-  IMAGE, VIDEO, AUDIO, OTHER
-}
-
-data class Asset(
-  val id: String,
-  val type: AssetType,
-)
-
-data class SearchFilters(
-  var type: AssetType = AssetType.IMAGE,
-  val size: Int = 1,
-  var albumIds: List<String> = listOf(),
-  var isFavorite: Boolean? = null
-)
-
-data class MemoryResult(
-  val id: String,
-  var assets: List<Asset>,
-  val type: String,
-  val data: MemoryData
-) {
-  data class MemoryData(val year: Int)
-}
-
 data class Album(
   val id: String,
-  val albumName: String
+  val name: String
+)
+
+// `pictures.json` of the app. Read by the names of the fields, which only stay the same in this package (proguard-rules.pro)
+
+data class PackPicture(val file: String, val local: String?)
+
+data class PackMemory(val id: String, val year: Int)
+
+data class PackIndex(
+  val albums: List<Album>,
+  val sets: Map<String, List<String>>,
+  val memories: Map<String, List<PackMemory>>,
+  val pictures: Map<String, PackPicture>
 )
 
 // MARK: Widget Specific
@@ -42,11 +28,11 @@ enum class WidgetType {
 }
 
 enum class WidgetState {
-  LOADING, SUCCESS, LOG_IN;
+  LOADING, SUCCESS, LOG_IN, EMPTY;
 }
 
 enum class WidgetConfigState {
-  LOADING, SUCCESS, LOG_IN, NO_CONNECTION
+  LOADING, SUCCESS, LOG_IN
 }
 
 data class WidgetEntry (
@@ -55,11 +41,8 @@ data class WidgetEntry (
   val deeplink: String?
 )
 
-data class ServerConfig(
-  val serverEndpoint: String,
-  val sessionKey: String,
-  val customHeaders: Map<String, String>
-)
+/// The albums that widgets show, for the app (`kWidgetAlbums`)
+const val kChosenAlbums = "widget_albums"
 
 // MARK: Widget State Keys
 val kImageUUID = stringPreferencesKey("uuid")
@@ -79,6 +62,6 @@ fun imageFilename(id: String): String {
   return "widget_image_$id.jpg"
 }
 
-fun assetDeeplink(asset: Asset): String {
-  return "fotos://asset?id=${asset.id}"
+fun assetDeeplink(id: String): String {
+  return "fotos://asset?id=$id"
 }

@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/store/passkey.dart';
@@ -97,7 +95,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void> logout() async {
     try {
       await _secureStorageService.delete(kSecuredPinCode);
-      await _widgetService.clearCredentials();
+      await _widgetService.clear();
 
       await _authService.logout();
       await _ref.read(backgroundUploadServiceProvider).cancel();
@@ -134,11 +132,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<bool> saveAuthInfo({required String accessToken}) async {
     await Store.put(StoreKey.accessToken, accessToken);
     await _apiService.updateHeaders();
-
-    final serverEndpoint = Store.get(StoreKey.serverEndpoint);
-    final headerMap = _ref.read(appConfigProvider).network.customHeaders;
-    final customHeaders = headerMap.isEmpty ? null : jsonEncode(headerMap);
-    await _widgetService.writeCredentials(serverEndpoint, accessToken, customHeaders);
 
     UserDto? user = _userService.tryGetMyUser();
 

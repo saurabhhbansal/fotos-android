@@ -2,8 +2,8 @@ package app.alextran.immich.widget.configure
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -11,24 +11,25 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
+import app.alextran.immich.R
 import app.alextran.immich.widget.ImageDownloadWorker
-import app.alextran.immich.widget.ImmichAPI
+import app.alextran.immich.widget.PhotoWidget
+import app.alextran.immich.widget.WidgetPack
 import app.alextran.immich.widget.model.*
+import es.antonborri.home_widget.HomeWidgetPlugin
 import kotlinx.coroutines.launch
-import java.io.FileNotFoundException
 
 class RandomConfigure : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,8 +51,9 @@ class RandomConfigure : ComponentActivity() {
     setContent {
       LightDarkTheme {
         RandomConfiguration(applicationContext, appWidgetId, glanceId, onDone = {
+          // without this, older versions of Android take the new widget away again
+          setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
           finish()
-          Log.w("WIDGET_ACTIVITY", "SAVING")
         })
       }
     }
@@ -70,35 +72,19 @@ fun RandomConfiguration(context: Context, appWidgetId: Int, glanceId: GlanceId, 
   val scope = rememberCoroutineScope()
 
   LaunchedEffect(Unit) {
-    // get albums from server
-    val serverCfg = ImmichAPI.getServerConfig(context)
-
-    if (serverCfg == null) {
+    val pack = WidgetPack.load(context)
+    if (pack == null) {
       state = WidgetConfigState.LOG_IN
       return@LaunchedEffect
     }
 
-    val api = ImmichAPI(serverCfg)
-
     val currentState = getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)
-    val currentAlbumId = currentState[kSelectedAlbum] ?: "NONE"
-    val currentAlbumName = currentState[kSelectedAlbumName] ?: "None"
-    var albumItems: List<DropdownItem>
-
-    try {
-      albumItems = api.fetchAlbums().map {
-        DropdownItem(it.albumName, it.id)
-      }
-
-      state = WidgetConfigState.SUCCESS
-    } catch (e: FileNotFoundException) {
-      Log.e("WidgetWorker", "Error fetching albums: ${e.message}")
-
-      state = WidgetConfigState.NO_CONNECTION
-      albumItems = listOf(DropdownItem(currentAlbumName, currentAlbumId))
-    }
-
-    availableAlbums = listOf(DropdownItem("None", "NONE"), DropdownItem("Favorites", "FAVORITES")) + albumItems
+    val currentAlbumId = currentState[kSelectedAlbum]
+    availableAlbums = listOf(
+      DropdownItem(context.getString(R.string.widget_all_photos), WidgetPack.ALL),
+      DropdownItem(context.getString(R.string.widget_favorites), "FAVORITES")
+    ) + pack.albums.map { DropdownItem(it.name, it.id) }
+    state = WidgetConfigState.SUCCESS
 
     // load selected configuration
     val albumEntity = availableAlbums.firstOrNull { it.id == currentAlbumId }
@@ -115,13 +101,21 @@ fun RandomConfiguration(context: Context, appWidgetId: Int, glanceId: GlanceId, 
       prefs[kShowAlbumName] = showAlbumName
     }
 
+    // the app lays out pictures of these albums the next time it is used
+    val manager = GlanceAppWidgetManager(context)
+    val albums = manager.getGlanceIds(PhotoWidget::class.java)
+      .mapNotNull { getAppWidgetState(context, PreferencesGlanceStateDefinition, it)[kSelectedAlbum] }
+      .filter { it.contains('-') }
+      .toSet()
+    HomeWidgetPlugin.getData(context).edit().putString(kChosenAlbums, albums.joinToString(",")).apply()
+
     ImageDownloadWorker.singleShot(context, appWidgetId, WidgetType.RANDOM)
   }
 
   Scaffold(
     topBar = {
       TopAppBar (
-        title = { Text("Widget Configuration") },
+        title = { Text(stringResource(R.string.random_widget_title)) },
         actions = {
           IconButton(onClick = {
             scope.launch {
@@ -129,7 +123,7 @@ fun RandomConfiguration(context: Context, appWidgetId: Int, glanceId: GlanceId, 
               onDone()
             }
           }) {
-            Icon(Icons.Default.Check, contentDescription = "Close", tint = MaterialTheme.colorScheme.primary)
+            Icon(Icons.Default.Check, contentDescription = stringResource(R.string.widget_done), tint = MaterialTheme.colorScheme.primary)
           }
         }
       )
@@ -144,33 +138,10 @@ fun RandomConfiguration(context: Context, appWidgetId: Int, glanceId: GlanceId, 
       Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         when (state) {
           WidgetConfigState.LOADING -> CircularProgressIndicator(modifier = Modifier.size(48.dp))
-          WidgetConfigState.LOG_IN -> Text("You must log in inside the Immich App to configure this widget.")
+          WidgetConfigState.LOG_IN -> Text(stringResource(R.string.widget_sign_in))
           else -> {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              Text("View a random image from your library or a specific album.", style = MaterialTheme.typography.bodyMedium)
-
-              // no connection warning
-              if (state == WidgetConfigState.NO_CONNECTION) {
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.errorContainer)
-                    .padding(12.dp),
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.Warning,
-                    contentDescription = "Warning",
-                    modifier = Modifier.size(24.dp)
-                  )
-                  Spacer(modifier = Modifier.width(12.dp))
-                  Text(
-                    text = "No connection to the server is available. Please try again later.",
-                    style = MaterialTheme.typography.bodyMedium
-                  )
-                }
-              }
+              Text(stringResource(R.string.widget_album_note), style = MaterialTheme.typography.bodyMedium)
 
               Column(
                 modifier = Modifier
@@ -179,12 +150,12 @@ fun RandomConfiguration(context: Context, appWidgetId: Int, glanceId: GlanceId, 
                   .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
               ) {
-                Text("Album")
+                Text(stringResource(R.string.widget_album))
                 Dropdown(
                   items = availableAlbums,
                   selectedItem = selectedAlbum,
                   onItemSelected = { selectedAlbum = it },
-                  enabled = (state != WidgetConfigState.NO_CONNECTION)
+                  enabled = true
                 )
 
                 Row(
@@ -192,11 +163,11 @@ fun RandomConfiguration(context: Context, appWidgetId: Int, glanceId: GlanceId, 
                   horizontalArrangement = Arrangement.SpaceBetween,
                   modifier = Modifier.fillMaxWidth()
                 ) {
-                  Text(text = "Show Album Name")
+                  Text(text = stringResource(R.string.widget_show_album))
                   Switch(
                     checked = showAlbumName,
                     onCheckedChange = { showAlbumName = it },
-                    enabled = (state != WidgetConfigState.NO_CONNECTION)
+                    enabled = true
                   )
                 }
               }
