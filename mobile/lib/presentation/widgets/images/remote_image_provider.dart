@@ -136,7 +136,6 @@ class RemoteFullImageProvider extends ImageProvider<RemoteFullImageProvider> {
     }
 
     // Drime has no separate medium preview: /thumbnail?size=preview already returns the original image.
-    const loadOriginal = false;
     final previewOnlyKey = RemoteFullImageProvider(
       assetId: key.assetId,
       thumbhash: key.thumbhash,
@@ -149,19 +148,8 @@ class RemoteFullImageProvider extends ImageProvider<RemoteFullImageProvider> {
       yield* loader.loadProvider(previewOnlyKey);
     } else {
       final previewRequest = loader.request = _previewRequest(key);
-      yield* loader.loadRequest(previewRequest, decode, isFinal: !loadOriginal || key.previewOnly);
+      yield* loader.loadRequest(previewRequest, decode, isFinal: true);
     }
-
-    if (!loadOriginal || key.previewOnly) {
-      return;
-    }
-
-    if (loader.isCancelled) {
-      return;
-    }
-
-    final originalRequest = loader.request = _originalRequest(key);
-    yield* loader.loadRequest(originalRequest, decode, isFinal: true);
   }
 
   Stream<Object> _animatedCodec(ImageLoader loader, RemoteFullImageProvider key, ImageDecoderCallback decode) async* {

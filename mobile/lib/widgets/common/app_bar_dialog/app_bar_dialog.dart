@@ -146,7 +146,7 @@ class ImmichAppBarDialog extends HookConsumerWidget {
     }
 
     Widget buildStorageInformation() {
-      final hasTotal = backupState.diskSizeRaw > 0;
+      final hasTotal = backupState.diskSize.isNotEmpty && backupState.diskSize != '0 B' && backupState.diskSize != '0.0 B';
       final percentage = hasTotal ? (backupState.diskUsagePercentage / 100).clamp(0.0, 1.0) : 0.0;
       final usedDiskSpace = backupState.diskUse;
       final totalDiskSpace = backupState.diskSize;
