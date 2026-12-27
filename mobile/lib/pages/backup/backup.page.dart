@@ -117,13 +117,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           icon: const Icon(Icons.arrow_back_ios_rounded),
         ),
         actions: [
-          IconButton(
-            onPressed: () {
-              unawaited(context.pushRoute(const BackupOptionsRoute()));
-            },
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: context.t.backup_options,
-          ),
+          if (!isViewOnly)
+            IconButton(
+              onPressed: () {
+                unawaited(context.pushRoute(const BackupOptionsRoute()));
+              },
+              icon: const Icon(Icons.settings_outlined),
+              tooltip: context.t.backup_options,
+            ),
         ],
       ),
       body: Stack(

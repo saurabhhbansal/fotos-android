@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
+import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/presentation/widgets/bottom_sheet/remote_album_bottom_sheet.widget.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../factories/remote_album_factory.dart';
 import '../factories/remote_asset_factory.dart';
 import 'presentation_context.dart';
+
+class _ViewOnly extends ViewOnlyNotifier {
+  @override
+  bool build() => true;
+}
 
 void main() {
   late PresentationContext context;
@@ -19,7 +25,7 @@ void main() {
     await context.dispose();
   });
 
-  Future<void> pumpSheet(WidgetTester tester, {required AlbumUserRole role}) async {
+  Future<void> pumpSheet(WidgetTester tester, {required AlbumUserRole role, bool isViewOnly = false}) async {
     final album = RemoteAlbumFactory.create();
     when(
       () => context.service.album.service.getUserRole(album.id, context.currentUser.id),
@@ -28,7 +34,10 @@ void main() {
     await tester.pumpTestWidget(
       context,
       RemoteAlbumBottomSheet(album: album),
-      overrides: context.selected({RemoteAssetFactory.create()}),
+      overrides: [
+        ...context.selected({RemoteAssetFactory.create()}),
+        if (isViewOnly) viewOnlyProvider.overrideWith(_ViewOnly.new),
+      ],
     );
   }
 
@@ -40,6 +49,12 @@ void main() {
 
   testWidgets('a viewer cannot remove an asset', (tester) async {
     await pumpSheet(tester, role: AlbumUserRole.viewer);
+
+    expect(find.byIcon(Icons.remove_circle_outline), findsNothing);
+  });
+
+  testWidgets('nobody can remove one on a phone that only shows the photos', (tester) async {
+    await pumpSheet(tester, role: AlbumUserRole.editor, isViewOnly: true);
 
     expect(find.byIcon(Icons.remove_circle_outline), findsNothing);
   });

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -201,9 +202,10 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
-    final isOwner = user != null ? user.id == _album.ownerId : false;
+    final isViewOnly = ref.watch(viewOnlyProvider);
+    final isOwner = user != null && user.id == _album.ownerId && !isViewOnly;
     final isShared = SharedAlbums.isId(_album.id);
-    final canEdit = ref.watch(canEditAlbumProvider(_album.id)).valueOrNull ?? false;
+    final canEdit = (ref.watch(canEditAlbumProvider(_album.id)).valueOrNull ?? false) && !isViewOnly;
 
     return ProviderScope(
       overrides: [
@@ -225,7 +227,7 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
             onEditAlbum: isOwner ? () => showEditTitleAndDescription(context) : null,
             onTogglePinned: isOwner ? () => togglePinned() : null,
             // what is shared is never in All Photos
-            onToggleExcludedFromTimeline: isShared ? null : () => toggleExcludedFromTimeline(),
+            onToggleExcludedFromTimeline: isShared || isViewOnly ? null : () => toggleExcludedFromTimeline(),
             onShowOptions: () => context.pushRoute(AlbumOptionsRoute(album: _album)),
           ),
           onEditTitle: isOwner ? () => showEditTitleAndDescription(context) : null,
@@ -437,7 +439,7 @@ class _AlbumKebabMenu extends ConsumerWidget {
     ];
 
     final user = ref.watch(currentUserProvider);
-    final isOwner = user != null && user.id == album.ownerId;
+    final isOwner = user != null && user.id == album.ownerId && !ref.watch(viewOnlyProvider);
 
     final canPin = ref.watch(serverInfoProvider.select((state) => state.serverVersion.supportsAlbumPinning));
 
