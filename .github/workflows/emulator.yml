@@ -74,7 +74,8 @@ jobs:
           cd mobile && flutter pub get --enforce-lockfile >/dev/null
       - name: Use it
         run: |
-          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-vulkan-drivers libpulse0 >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-vulkan-drivers >/dev/null
           emulator/run.sh fotos-emulator.apk
       - uses: actions/upload-artifact@v4
         if: always()
