@@ -68,7 +68,7 @@ class _SyncStatusAndActionsState extends ConsumerState<SyncStatusAndActions> {
         final size = MediaQuery.of(context).size;
         await Share.shareXFiles(
           [XFile(exportFile.path)],
-          text: 'Immich Database Export',
+          text: 'Fotos Database Export',
           sharePositionOrigin: Rect.fromPoints(Offset.zero, Offset(size.width / 3, size.height)),
         );
 

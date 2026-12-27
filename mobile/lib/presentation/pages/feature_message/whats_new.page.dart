@@ -43,19 +43,9 @@ class _HighlightCard extends StatelessWidget {
               borderRadius: const BorderRadius.all(Radius.circular(18)),
               border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
             ),
-            child: ClipRRect(
-              borderRadius: const BorderRadius.all(Radius.circular(18)),
-              child: SizedBox(
-                width: double.infinity,
-                height: 256,
-                child: highlight.image == null
-                    ? const FeatureMessagePlaceholder()
-                    : Image.asset(
-                        highlight.image!,
-                        fit: BoxFit.contain,
-                        errorBuilder: (context, _, _) => const FeatureMessagePlaceholder(),
-                      ),
-              ),
+            child: const ClipRRect(
+              borderRadius: BorderRadius.all(Radius.circular(18)),
+              child: SizedBox(width: double.infinity, height: 256, child: FeatureMessagePlaceholder()),
             ),
           ),
           const SizedBox(height: 12),
