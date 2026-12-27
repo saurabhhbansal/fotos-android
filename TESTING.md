@@ -18,8 +18,8 @@ Fotos backs up your photos and videos to your own [Drime](https://drime.cloud) a
 1. Open the **App file** run link shared with you on GitHub (you must be signed in to GitHub to download Actions artifacts).
 2. Download the **Fotos for Android** artifact (a `.zip` containing `Fotos-0.1.0-beta.1.apk`, about 284 MB).
 3. Extract the `.zip` on your phone to get `Fotos-0.1.0-beta.1.apk`.
-   - Optional checksum for `0.1.0-beta.1` (build `1`, commit `a4f2102`):
-     `f98694266804d4848257a2f35da816329838761ab06f9a9036992fa939a70a5f`
+   - Optional checksum for `0.1.0-beta.1` (build `1`, commit `e1f2bc0`):
+     `d13d8245831120b20b20d9aa2ba01a14a86f11dc1fe9966a38d535c8e590d2ec`
 4. Tap the `.apk` to install it. If Android asks, allow installs from your browser or file manager.
 5. Open **Fotos**.
 
@@ -52,7 +52,7 @@ Bottom tabs: **Photos**, **Search**, **Albums**, **Library**.
 Top bar on **Photos**:
 
 - **Backup** (cloud icon) — open backup settings and progress.
-- **Profile circle** (top right) — opens the account sheet showing **Server Storage**, **App Version**, **Logs**, **Free Up Space**, **Settings**, and **Sign Out**.
+- **Profile circle** (top right) — opens the account sheet showing **Drime Storage**, **App Version**, **Logs**, **Free Up Space**, **Settings**, and **Sign Out**.
 
 ## 4. What to test
 
@@ -94,8 +94,8 @@ Top bar on **Photos**:
 1. Open your profile circle (top right) → **Free Up Space** (also available under **Settings** → **Free Up Space**).
 2. Review **Keep on device** (keeps **Favorites** by default).
 3. Under **1 Select cutoff date**, choose a preset (`30 days`, `60 days`, `90 days`, `1 year`, `2 years`, `3 years`) or **Custom date**, then tap **Continue**.
-4. Wait for **2 Scan** to finish. It verifies each local copy against Drime before counting it.
-5. Review **Preview**, then tap **Move to device trash** → **Confirm** in **Remove from this device?**.
+4. Wait for **2 Scan** to finish. It lists what the backup has already put in Drime.
+5. Review **Preview**, then tap **Move to device trash** → **Confirm** in **Remove from this device?**. Only now each photo is compared with its copy in Drime, so fewer may move than were found.
 6. On the **Success** dialog, verify the count moved and tap **Done**. To actually reclaim storage on Android, empty the system gallery's trash.
 7. **Check:** any photo that could not be verified byte-for-byte against Drime stays on the phone.
 
@@ -135,12 +135,13 @@ Top bar on **Photos**:
    - What you tapped and what you expected to happen
    - Whether you signed in with **Sign in with Drime** or **Use an access token**
    - Whether another phone (e.g. iPhone) also uses the same Drime account
-3. Open an issue at <https://github.com/saurabhhbansal/fotos-android/issues> (also linked from **Settings** → **About** → **Report a problem**).
+3. The list of problems is public: leave out private photos, email addresses and access tokens, and look through the log before you share it.
+4. Open an issue at <https://github.com/saurabhhbansal/fotos-android/issues> (also linked from **Settings** → **About** → **Report a problem**).
 
 ## Known notes in `0.1.0-beta.1`
 
 - Changing the same Drime library from two phones at the same time is not supported yet (use **Only view photos here** on the second phone).
-- On the **Free Up Space** result popup, when exactly 1 file cannot be verified it says *"1 stay on this phone"* (minor wording issue).
+- After **Restore originals** has finished, its page can still list the photos as missing, with **Start** to press again. They are back in `DCIM/Fotos` and don't come twice. (Fixed for the next file.)
 - In logs, `refreshSupportedFileExtensions` returning HTTP `501` and an initial `401` logout check before sign-in are expected and harmless in this beta.
 - Official release builds are arm64 only (`app-arm64-v8a-release.apk`). For testing in an Android emulator on a Windows laptop, use the native `x86_64` build from the **Android x86_64 APK** workflow (`.github/workflows/x64-apk.yml`), which runs much faster without arm64 translation.
 
