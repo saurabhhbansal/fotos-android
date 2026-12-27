@@ -96,5 +96,8 @@ void main() {
     expect(names.find(-33.8688, 151.2093), (city: 'Sydney', country: 'Australia'));
     expect(names.find(0, -140), isNull);
     expect(names.find(23, 12)?.city, isNull);
+    for (final (latitude, longitude) in [(double.nan, 5.0), (5.0, double.infinity), (120.0, 5.0), (5.0, -181.0)]) {
+      expect(names.find(latitude, longitude), isNull);
+    }
   });
 }

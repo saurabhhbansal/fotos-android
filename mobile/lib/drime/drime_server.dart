@@ -285,6 +285,9 @@ class DrimeServer {
       return _fail(request, HttpStatus.unauthorized, 'Not signed in.');
     }
     final parts = path.split('/').skip(2).toList();
+    if (parts.isEmpty) {
+      return _fail(request, HttpStatus.notFound, 'There is nothing here.');
+    }
     final isPhotoCall = const {
       'assets',
       'albums',

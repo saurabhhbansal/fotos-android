@@ -458,7 +458,11 @@ extension _Photos on DrimeServer {
           await _save();
         }
         final owner = DrimeServer.userId((await _me()).id);
-        await DrimeServer._reply(request, {...?_memories(owner)[id]?.json, 'assets': const <Object>[]});
+        final memory = _memories(owner)[id];
+        if (memory == null) {
+          throw const DrimeException(404, 'This memory is over.');
+        }
+        await DrimeServer._reply(request, {...memory.json, 'assets': const <Object>[]});
 
       case ('GET', ['view', 'folder', 'unique-paths']):
         await DrimeServer._reply(
@@ -553,7 +557,11 @@ extension _Photos on DrimeServer {
   Future<void> _search(HttpRequest request, {bool isSmart = false}) async {
     final body = await DrimeServer._body(request);
     final inAlbum = {for (final album in _notes.sets(DrimeNotes.albums)) ...album.photos};
-    DateTime? date(String key) => DateTime.tryParse('${body[key] ?? ''}')?.toUtc();
+    // a day as the person sees it here, to compare with the clock where the photo was taken
+    DateTime? date(String key) => switch (DateTime.tryParse('${body[key] ?? ''}')?.toLocal()) {
+      final day? => DateTime.utc(day.year, day.month, day.day, day.hour, day.minute, day.second, day.millisecond),
+      null => null,
+    };
     final after = date('takenAfter');
     final before = date('takenBefore');
     bool has(Object? text, String key) {
@@ -619,8 +627,8 @@ extension _Photos on DrimeServer {
       };
       mergeSort(found, compare: (a, b) => score(b).compareTo(score(a)));
     }
-    final size = (body['size'] as num? ?? 250).toInt();
-    final page = (body['page'] as num? ?? 1).toInt();
+    final size = max(1, (body['size'] as num? ?? 250).toInt());
+    final page = max(1, (body['page'] as num? ?? 1).toInt());
     final shown = found.skip((page - 1) * size).take(size);
     await DrimeServer._reply(request, {
       'assets': {

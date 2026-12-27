@@ -220,7 +220,12 @@ extension DrimeSharing on DrimeApi {
       retries: 0,
     );
     final link = DrimeLink.of(reply['link']) ?? (throw const DrimeException.unexpected());
-    return DrimeLink(hash: link.hash, download: download, expires: expires?.toUtc(), isLocked: password != null);
+    return DrimeLink(
+      hash: link.hash,
+      download: download,
+      expires: expires?.toUtc(),
+      isLocked: password?.isNotEmpty ?? false,
+    );
   }
 
   Future<void> removeLink(int entry) async {

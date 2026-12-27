@@ -840,6 +840,46 @@ void main() {
       expect(await find(MetadataSearchDto(description: const Optional.present('sun'))), ['beach.jpg']);
     });
 
+    test('a day in the search is the day here, and odd questions do no harm', () async {
+      drime.file('evening before.jpg', iPhone, [1], taken: DateTime(2024, 5, 4, 23).toUtc());
+      drime.file('morning.jpg', iPhone, [2], taken: DateTime(2024, 5, 5, 1).toUtc());
+      drime.file('night.jpg', iPhone, [3], taken: DateTime(2024, 5, 5, 23).toUtc());
+      await syncNow();
+      final found = await api.searchApi.searchAssets(
+        MetadataSearchDto(
+          takenAfter: Optional.present(DateTime(2024, 5, 5)),
+          takenBefore: Optional.present(DateTime(2024, 5, 5, 23, 59, 59)),
+        ),
+      );
+      expect(found!.assets.items.map((item) => item.originalFileName), ['night.jpg', 'morning.jpg']);
+
+      expect(await call('POST', '/search/metadata', {'page': 0, 'size': -5}), 200);
+      expect((await client.get(uri('/api'))).statusCode, 404);
+      expect(await call('PATCH', '/memories/00000000-0000-4000-8002-200101012000', {'seenAt': '2026-12-27T00:00:00Z'}), 404);
+    });
+
+    test('damaged notes on this phone: nothing hidden comes to light', () async {
+      final photo = drime.file('a.jpg', iPhone, [1]);
+      drime.file('b.jpg', iPhone, [2]);
+      await syncNow();
+      expect(
+        await call('PATCH', '/assets', {
+          'ids': [id(photo)],
+          'visibility': 'locked',
+        }),
+        204,
+      );
+      await server.library.share();
+      await server.stop();
+      File('${directory.path}/kept.json').writeAsStringSync('{"hidden":');
+      await startServer();
+      expect(server.library.items, isEmpty, reason: 'not before Drime has said what is hidden');
+      await syncNow();
+      final assets = await appAssets();
+      expect(assets['a.jpg'].visibility, AssetVisibility.locked);
+      expect(assets['b.jpg'].visibility, AssetVisibility.timeline);
+    });
+
     test('folders are those in Drime, also ones another device chose elsewhere', () async {
       drime.file('a.jpg', drime.folder('Paris', iPhone), [1]);
       final place = drime.folder('Backup', drime.folder('Mine'));
