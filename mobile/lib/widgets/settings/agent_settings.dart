@@ -31,6 +31,9 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
   Map<String, dynamic> _server = const {};
   String? _lookedAt;
   String? _problem;
+
+  /// [_problem] is that the last look failed: it goes when one works again
+  bool _isUnread = false;
   bool _isBusy = false;
   Timer? _again;
 
@@ -60,7 +63,13 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
       if (!mounted) {
         return;
       }
-      setState(() => _state = state);
+      setState(() {
+        _state = state;
+        if (_isUnread) {
+          _isUnread = false;
+          _problem = null;
+        }
+      });
       final setup = state['setup'] as Map?;
       if (resumes && setup?['step'] == 'address' && state['isViewOnly'] != true) {
         await DrimeService.instance.agents('resume');
@@ -75,7 +84,10 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
       }
     } on Exception catch (error) {
       if (mounted) {
-        setState(() => _problem = _explain(error));
+        setState(() {
+          _isUnread = true;
+          _problem = _explain(error);
+        });
       }
     } finally {
       _later();
@@ -90,6 +102,7 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
     }
     setState(() {
       _isBusy = true;
+      _isUnread = false;
       _problem = null;
     });
     Map<String, dynamic>? state;
@@ -291,7 +304,7 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
     return [
       if (state['isSignedOut'] == true) ...[
         _About(t.agents_signed_out),
-        _Button(t.agents_allow_again, () => _browser('allow')),
+        if (_server['canAllow'] != false) _Button(t.agents_allow_again, () => _browser('allow')),
         TextButton(onPressed: _drimeToken, child: Text(t.agents_drime_token)),
       ],
       ListTile(title: Text(t.agents_server), subtitle: Text('${link['host']}')),
@@ -437,7 +450,7 @@ class _Button extends StatelessWidget {
   );
 }
 
-/// Text to copy. A key is shown only in part, and Android is told not to show it either.
+/// Text to copy. A key is shown only in part.
 class AgentCopyTile extends StatelessWidget {
   final String title;
   final String value;

@@ -105,7 +105,7 @@ class _LocationDetailsState extends ConsumerState<LocationDetails> {
                 ],
               ),
             ),
-          if (!hasCoordinates)
+          if (!hasCoordinates && editLocation != null)
             SheetTile(
               title: context.t.add_a_location,
               titleStyle: context.textTheme.bodyMedium?.copyWith(
@@ -113,7 +113,7 @@ class _LocationDetailsState extends ConsumerState<LocationDetails> {
                 color: context.primaryColor,
               ),
               leading: const Icon(Icons.location_off),
-              onTap: editLocation?.onAction,
+              onTap: editLocation.onAction,
             ),
         ],
       ),

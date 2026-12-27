@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/widgets/settings/agent_activity.dart';
 import 'package:immich_mobile/widgets/settings/agent_request.page.dart';
@@ -9,6 +10,7 @@ import '../unit/presentation/presentation_context.dart';
 
 class _Drime extends DrimeService {
   final asked = <(String, Map<String, Object?>)>[];
+  Exception? problem;
   final state = <String, dynamic>{
     'isViewOnly': false,
     'sharing': {'changes': false, 'people': false, 'locations': false, 'originals': false, 'pictures': 0},
@@ -20,6 +22,9 @@ class _Drime extends DrimeService {
 
   @override
   Future<Map<String, dynamic>> agents([String action = 'state', Map<String, Object?> how = const {}]) async {
+    if (problem case final problem?) {
+      throw problem;
+    }
     if (action != 'state') {
       asked.add((action, how));
     }
@@ -149,5 +154,41 @@ void main() {
     await tester.tap(find.text('Undo'));
     await tester.pump();
     expect(drime.asked.single.$1, 'undo');
+  });
+
+  testWidgets('an album goes as a whole: nothing to choose', (tester) async {
+    await show(
+      tester,
+      const AgentRequestPage(
+        request: {
+          'id': 'r',
+          'kind': 'delete_album',
+          'album': 'album-1',
+          'items': ['p5'],
+          'client': 'Claude',
+          'received': 0,
+        },
+      ),
+    );
+    expect(find.byKey(const ValueKey('p5')), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('p5')));
+    await tester.pump();
+    expect(find.byIcon(Icons.circle_outlined), findsNothing);
+  });
+
+  testWidgets('says why there is no activity to show, and forgets a problem that is over', (tester) async {
+    drime.problem = const DrimeException(0, 'No connection to Drime.');
+    await show(tester, const AgentActivityPage());
+    expect(find.text('No connection to Drime.'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    await show(tester, const Scaffold(body: AgentSettings()));
+    expect(find.text('No connection to Drime.'), findsOneWidget);
+    drime.problem = null;
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump();
+    expect(find.text('No connection to Drime.'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
 }

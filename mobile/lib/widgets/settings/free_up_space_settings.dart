@@ -633,28 +633,27 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
                   content: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: context.colorScheme.errorContainer.withValues(alpha: 0.3),
-                          borderRadius: const BorderRadius.all(Radius.circular(12)),
-                          border: Border.all(color: context.colorScheme.error.withValues(alpha: 0.3)),
+                      if (hasAssets)
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: context.colorScheme.errorContainer.withValues(alpha: 0.3),
+                            borderRadius: const BorderRadius.all(Radius.circular(12)),
+                            border: Border.all(color: context.colorScheme.error.withValues(alpha: 0.3)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                context.t.cleanup_step4_summary(
+                                  count: state.assetsToDelete.length,
+                                  date: DateFormat.yMMMd(resolvedDateTimeLocale()).format(state.selectedDate!),
+                                ),
+                                style: context.textTheme.labelLarge?.copyWith(fontSize: 15),
+                              ),
+                            ],
+                          ),
                         ),
-                        child: hasAssets
-                            ? Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    context.t.cleanup_step4_summary(
-                                      count: state.assetsToDelete.length,
-                                      date: DateFormat.yMMMd(resolvedDateTimeLocale()).format(state.selectedDate!),
-                                    ),
-                                    style: context.textTheme.labelLarge?.copyWith(fontSize: 15),
-                                  ),
-                                ],
-                              )
-                            : null,
-                      ),
                       const SizedBox(height: 16),
                       OutlinedButton.icon(
                         onPressed: () => _showAssetsPreview(state.assetsToDelete),

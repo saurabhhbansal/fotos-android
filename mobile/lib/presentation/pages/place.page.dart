@@ -122,14 +122,11 @@ class _PlaceList extends ConsumerWidget {
           child: Padding(padding: EdgeInsets.all(20.0), child: CircularProgressIndicator()),
         ),
       ),
-      error: (error, stack) => SliverToBoxAdapter(
+      error: (_, _) => SliverToBoxAdapter(
         child: Center(
           child: Padding(
             padding: const EdgeInsets.all(20.0),
-            child: Text(
-              'Error loading places: $error, stack: $stack',
-              style: TextStyle(color: context.colorScheme.error),
-            ),
+            child: Text(context.t.scaffold_body_error_occurred, style: TextStyle(color: context.colorScheme.error)),
           ),
         ),
       ),

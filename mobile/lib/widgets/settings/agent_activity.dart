@@ -82,6 +82,9 @@ class AgentActivityPage extends StatefulWidget {
 
 class _AgentActivityPageState extends State<AgentActivityPage> {
   List<Map<String, dynamic>>? _history;
+
+  /// Why there is nothing to show
+  String? _problem;
   bool _isBusy = false;
 
   @override
@@ -91,22 +94,29 @@ class _AgentActivityPageState extends State<AgentActivityPage> {
   }
 
   Future<void> _do(String action, [Map<String, Object?> how = const {}]) async {
-    setState(() => _isBusy = true);
+    if (_history != null) {
+      setState(() => _isBusy = true);
+    }
     String? problem;
     Map<String, dynamic>? state;
     try {
       state = await DrimeService.instance.agents(action, how);
-    } on DrimeException catch (error) {
-      problem = error.message;
+    } on Exception catch (error) {
+      problem = error is DrimeException
+          ? error.message
+          : mounted
+          ? context.t.scaffold_body_error_occurred
+          : null;
     }
     if (!mounted) {
       return;
     }
     setState(() {
       _isBusy = false;
-      _history = (state?['history'] as List?)?.cast<Map<String, dynamic>>() ?? _history ?? const [];
+      _history = (state?['history'] as List?)?.cast<Map<String, dynamic>>() ?? _history;
+      _problem = _history == null ? problem : null;
     });
-    if (problem != null) {
+    if (problem != null && _history != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
     }
   }
@@ -118,7 +128,15 @@ class _AgentActivityPageState extends State<AgentActivityPage> {
     return Scaffold(
       appBar: AppBar(centerTitle: false, title: Text(t.agents_activity)),
       body: history == null
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(
+              child: switch (_problem) {
+                null => const CircularProgressIndicator(),
+                final problem => Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(problem, textAlign: TextAlign.center),
+                ),
+              },
+            )
           : history.isEmpty
           ? Center(
               child: Padding(padding: const EdgeInsets.all(24), child: Text(t.agents_activity_empty)),
