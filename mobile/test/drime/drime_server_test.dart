@@ -1359,10 +1359,7 @@ void main() {
       final album = await api.albumsApi.createAlbum(
         CreateAlbumDto(albumName: 'Screens', assetIds: Optional.present([id('p6.jpg')])),
       );
-      await api.albumsApi.updateAlbumInfo(
-        album!.id,
-        UpdateAlbumDto(isActivityEnabled: const Optional.present(true)),
-      );
+      await api.albumsApi.updateAlbumInfo(album!.id, UpdateAlbumDto(isActivityEnabled: const Optional.present(true)));
       expect(await featured(), ['p4.jpg']);
       await server.stop();
       await startServer();
@@ -1555,7 +1552,30 @@ void main() {
           'Camera uploads/Galaxy S25/A2',
         ]),
       );
-      expect(drime.files.values.where((file) => !file.folder), hasLength(10));
+      expect(
+        drime.named('same.jpg').length + drime.files.values.where((file) => file.name.startsWith('same (')).length,
+        10,
+      );
+      expect(drime.named('fotos-android.json'), hasLength(1));
+    });
+
+    test('an iPhone can tell that there is an Android phone before its folder is there', () async {
+      // the file can't be sent: no folder either, and the next try makes both
+      drime.failures['s3/simple/presign'] = List.filled(5, 500, growable: true);
+      expect((await backUp(phoneFile('a.jpg', [1]))).last['error'], isNotEmpty);
+      expect(drime.named('Galaxy S25'), isEmpty);
+      expect((await backUp(phoneFile('a.jpg', [1]))).last['id'], isNotNull);
+      expect(drime.path(drime.named('fotos-android.json').single), 'Camera uploads/fotos-android.json');
+      expect(jsonDecode(utf8.decode(drime.named('fotos-android.json').single.data)), isA<Map<String, dynamic>>());
+
+      // a phone whose folder is older than the file
+      drime.files.remove(drime.named('fotos-android.json').single.id);
+      await client.post(uri('/api/drime/mode'), body: jsonEncode({'viewOnly': true}));
+      await server.library.refresh(force: true);
+      expect(drime.named('fotos-android.json'), isEmpty);
+      await client.post(uri('/api/drime/mode'), body: jsonEncode({'viewOnly': false}));
+      await server.library.refresh(force: true);
+      expect(drime.named('fotos-android.json'), hasLength(1));
     });
 
     test('a file that changed since it was checked is not sent', () async {

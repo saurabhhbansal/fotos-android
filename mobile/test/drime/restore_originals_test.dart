@@ -134,7 +134,8 @@ void main() {
         [2],
       ]),
     );
-    expect(place.dropped, ['c.jpg', 'b.jpg']);
+    // (two at a time: which one is done first is open)
+    expect(place.dropped, unorderedEquals(['c.jpg', 'b.jpg']));
     expect((restore.state.isActive, restore.state.done, restore.failed), (false, 2, 0));
     expect(Directory('${directory.path}/parts').listSync(), isEmpty);
   });

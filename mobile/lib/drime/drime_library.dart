@@ -391,8 +391,18 @@ class DrimeLibrary {
     final copies = notesRead.copies;
     if (!notes.isEmpty && (copies.length != 1 || DrimeNotes(copies.single.json).merge(notes.toJson()))) {
       await _notesFile.write(notes.toJson(), top, copies);
+    } else if (children.any((entry) => entry.isFolder && entry.name == folderName(device))) {
+      await _mark(top, children);
     }
     return news;
+  }
+
+  /// An iPhone that is set up new takes over the only folder it finds in "Camera uploads", unless this file says that
+  /// there is an Android phone. So it is there before the folder of this phone, even with nothing in it.
+  Future<void> _mark(DrimeEntry top, List<DrimeEntry> children) async {
+    if (!children.any((entry) => !entry.isFolder && DrimeNotes.isFile(entry.name))) {
+      await _notesFile.write(notes.toJson(), top, const []);
+    }
   }
 
   /// The folders of other phones and tablets in "Camera uploads"
@@ -660,12 +670,23 @@ class DrimeLibrary {
     }
     final folder = () async {
       final parent = parts.length == 1 ? null : (await _folder(parts.sublist(0, parts.length - 1))).entry;
+      if (parent != null && parts.length == 2 && parts.first == root) {
+        await _mark(parent, await api.children(parent));
+      }
       final entry = await api.folder(parts.last, parent);
       final names = (await api.children(entry)).map((child) => child.name.toLowerCase()).toSet();
       return (entry: entry, names: names);
     }();
     _folders[path] = folder;
-    unawaited(folder.then((_) {}, onError: (_) => _folders.remove(path)));
+    unawaited(
+      folder.then(
+        (_) {},
+        onError: (_) {
+          // (its failed future must not be the answer here)
+          unawaited(_folders.remove(path));
+        },
+      ),
+    );
     return folder;
   }
 

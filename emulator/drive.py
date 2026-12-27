@@ -255,6 +255,79 @@ def settings():
     back(2)
 
 
+def free_up():
+    # one copy in Drime goes bad: that photo has to stay
+    drime('damage', name='PXL_0001.jpg')
+    account()
+    tap('^Free Up Space')
+    time.sleep(2)
+    shot('free-up')
+    if node := seek('Custom date|Select cutoff', 3):
+        press(node)
+        shot('free-up-date')
+    for pattern in ('^Continue', '^Scan$'):
+        if node := seek(pattern, 4):
+            press(node)
+            time.sleep(3)
+    shot('free-up-found')
+    if node := seek('^Move to device trash', 4):
+        press(node)
+    time.sleep(2)
+    shot('free-up-asks')
+    tap('^Confirm$', 10)
+    until(lambda: len(on_phone()) < 6, 60)
+    time.sleep(5)
+    shot('freed')
+    left = on_phone()
+    check('the photo whose copy is damaged stays', 'PXL_0001.jpg' in left, len(left))
+    check('the others leave the phone', len([n for n in left if n.startswith('PXL_')]) == 1, len(left))
+    back(3)
+
+
+def hide():
+    home()
+    shell('input tap 180 800')
+    time.sleep(3)
+    before = {f['path']: f.get('text') for f in drime()['files'] if 'hidden' in f['path']}
+    more = find('more|menu') or next((n for n in reversed(nodes()) if n[1][1] < 260 and n[1][0] > 900 and n[2].get('clickable') == 'true'), None)
+    press(more)
+    shot('photo-menu')
+    tap('^Move to locked folder', 10)
+    time.sleep(1)
+    shot('hide-asks')
+    tap('^Confirm$', 10)
+    hidden = lambda: {f['path']: f.get('text') for f in drime()['files'] if 'hidden' in f['path']} != before
+    check('what is hidden is noted in Drime, for the iPhone too', until(hidden, 40))
+    shot('hidden')
+    back()
+
+
+def search():
+    tap('^Search')
+    time.sleep(2)
+    field = next((n for n in nodes() if n[2].get('class') == 'android.widget.EditText'), None)
+    press(field) if field else shell('input tap 540 200')
+    shell('input text IMG_0005')
+    shell('input keyevent ENTER')
+    time.sleep(6)
+    shot('search-results')
+    back()
+    home()
+
+
+def assistants():
+    account()
+    tap('^Settings')
+    node = seek('^AI assistants')
+    if check('AI assistants are in the settings', node is not None):
+        press(node)
+        time.sleep(3)
+        shot('assistants')
+        check('they can be set up', find('Set up with Cloudflare') is not None)
+        back()
+    back(2)
+
+
 def run(*steps):
     for step in steps:
         try:
@@ -265,7 +338,7 @@ def run(*steps):
             shell(f'am start -n {APP}/.MainActivity')
 
 
-run(sign_in, only_view, look_around, take_over, back_up, home, edit, home, collections, settings)
+run(sign_in, only_view, look_around, take_over, back_up, home, edit, home, collections, settings, assistants, search, hide, home, free_up)
 check('nothing was asked of Drime that it does not know', not drime()['refused'], len(drime()['refused']))
 log = (OUT / 'logcat.txt').read_text(errors='replace')
 check('no crash', 'FATAL EXCEPTION' not in log and f'Fatal signal' not in log)
