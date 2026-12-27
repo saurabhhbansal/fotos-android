@@ -390,6 +390,44 @@ void main() {
       expect(assets['IMG_3.HEIC'].visibility, AssetVisibility.timeline);
     });
 
+    test('a photo hidden only by its content stays hidden when the list is written again', () async {
+      final photo = drime.file('IMG_1.HEIC', iPhone, [1]);
+      final other = drime.file('IMG_2.HEIC', iPhone, [2]);
+      drime.file(
+        'drime-photos-hidden.json',
+        root,
+        utf8.encode(
+          jsonEncode({
+            'version': 1,
+            'entries': <int>[],
+            'hashes': [photo.sha],
+          }),
+        ),
+        mime: 'application/json',
+      );
+      await syncNow();
+      expect((await appAssets())['IMG_1.HEIC'].visibility, AssetVisibility.locked);
+      await api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(
+          ids: [DrimeServer.assetId(other.id)],
+          visibility: const Optional.present(openapi.AssetVisibility.locked),
+        ),
+      );
+      await server.library.share();
+      final list = utf8.decode(drime.named('drime-photos-hidden.json').singleWhere((file) => !file.trashed).data);
+      expect((jsonDecode(list) as Map)['hashes'], unorderedEquals([photo.sha, other.sha]));
+
+      // another start, and another phone
+      await server.stop();
+      await startServer();
+      await syncNow();
+      expect((await appAssets())['IMG_1.HEIC'].visibility, AssetVisibility.locked);
+      await server.library.clear();
+      now = now.add(const Duration(hours: 1));
+      await syncNow();
+      expect((await appAssets())['IMG_1.HEIC'].visibility, AssetVisibility.locked);
+    });
+
     test('a hidden list that cannot be read shows nothing instead of too much', () async {
       drime.file('IMG_1.HEIC', iPhone, [1]);
       drime.file('drime-photos-hidden.json', root, utf8.encode('broken'), mime: 'application/json');

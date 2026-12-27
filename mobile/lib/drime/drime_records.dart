@@ -27,6 +27,7 @@ class DrimeHidden {
 
   DrimeHidden.read(List<DrimeCopy> copies) {
     var newest = 0.0;
+    final marked = <String>{};
     for (final copy in copies) {
       final marks = copy.json['marks'];
       if (marks is! List) {
@@ -35,7 +36,17 @@ class DrimeHidden {
       newest = max(newest, copy.written);
       for (final mark in marks.whereType<Map>()) {
         final flag = (hidden: mark['h'] != false, at: (mark['t'] as num?)?.toDouble() ?? 0);
-        _add((mark['e'] as num).toInt(), mark['s'] as String?, flag);
+        final hash = mark['s'] as String?;
+        _add((mark['e'] as num).toInt(), hash, flag);
+        marked.add('$hash'.toLowerCase());
+      }
+    }
+    // hidden, but in no mark: known by its content only. It would come to light when the list is written the next time.
+    for (final copy in copies.where((copy) => copy.json['marks'] is List)) {
+      for (final hash in (copy.json['hashes'] as List? ?? const []).whereType<String>()) {
+        if (!marked.contains(hash.toLowerCase())) {
+          _later(_hashes, hash.toLowerCase(), (hidden: true, at: copy.written));
+        }
       }
     }
     // a list of version 1 is whole by itself: only the newest counts, and only when it is newer than those of version 2
@@ -75,6 +86,8 @@ class DrimeHidden {
 
   bool get isEmpty => _entries.isEmpty && _hashes.isEmpty;
 
+  /// As in the iPhone app: what is said about the file itself counts. Its content only hides what no mark speaks of, such
+  /// as the same photo under another entry after a new upload.
   bool hides(DrimeEntry entry) => (_entries[entry.id] ?? _hashes[entry.fileHash])?.hidden ?? false;
 
   /// Takes over what [other] knows better. true: something changed here.
