@@ -71,6 +71,11 @@ class FakeDrime {
   final calls = <String>[];
   final refused = <String>[];
 
+  /// Tokens that were ended
+  final givenBack = <String>[];
+  int account = 7;
+  var scope = 'files.write folders.write analytics.read';
+
   /// Deleted for good
   final erased = <int>[];
 
@@ -226,7 +231,9 @@ class FakeDrime {
       return _storage(request, path, bytes);
     }
     if (path.startsWith('/oauth/revoke')) {
-      if (Uri.splitQueryString(utf8.decode(bytes))['token'] == refresh) {
+      final token = Uri.splitQueryString(utf8.decode(bytes))['token'];
+      givenBack.add(token!);
+      if (token == refresh) {
         authorizationEnded = true;
         access = 'none';
       }
@@ -242,14 +249,18 @@ class FakeDrime {
       final parts = path.split('/');
       final file = files[int.parse(parts[2])]!;
       return '${file.pictureVersion}' == parts[3]
-          ? (200, file.picture ?? Uint8List.fromList(utf8.encode('small ${file.name}')), const {'content-type': 'image/webp'})
+          ? (
+              200,
+              file.picture ?? Uint8List.fromList(utf8.encode('small ${file.name}')),
+              const {'content-type': 'image/webp'},
+            )
           : _missing;
     }
     final json = bytes.isEmpty ? const <String, dynamic>{} : jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
     switch ('${request.method} $path') {
       case 'GET users/me':
         return _ok({
-          'user': {'id': 7, 'email': 'test@example.invalid', 'display_name': 'Test'},
+          'user': {'id': account, 'email': 'test@example.invalid', 'display_name': 'Test'},
         });
       case 'GET user/space-usage':
         return _ok({'used': 1024, 'available': 1 << 40});
@@ -320,7 +331,12 @@ class FakeDrime {
       case 'POST uploads':
         // as the server for assistants sends it, taken out of its form by test/drime/agent_worker.mjs
         final stored = _put(
-          FakeFile(_next++, json['name'] as String, json['parentId'] as int, data: base64Decode(json['data'] as String)),
+          FakeFile(
+            _next++,
+            json['name'] as String,
+            json['parentId'] as int,
+            data: base64Decode(json['data'] as String),
+          ),
         );
         return _ok({'status': 'success', 'fileEntry': stored.json});
       case 'POST file-entries/hash/check':
@@ -478,7 +494,9 @@ class FakeDrime {
   /// As Drime: a renewal ends both old tokens at once, and a refresh token that comes twice ends everything.
   (int, Object, Map<String, String>) _token(Map<String, String> form) {
     if (form['client_id'] == _serverClient) {
-      final proof = base64Url.encode(sha256.convert(utf8.encode(form['code_verifier'] ?? '')).bytes).replaceAll('=', '');
+      final proof = base64Url
+          .encode(sha256.convert(utf8.encode(form['code_verifier'] ?? '')).bytes)
+          .replaceAll('=', '');
       return form['code'] == 'for-server' && proof == serverChallenge
           ? _ok({
               'access_token': serverAccess,
@@ -502,11 +520,6 @@ class FakeDrime {
     _generation++;
     access = 'access-$_generation';
     refresh = 'refresh-$_generation';
-    return _ok({
-      'access_token': access,
-      'refresh_token': refresh,
-      'expires_in': expiresIn,
-      'scope': 'files.write folders.write analytics.read',
-    });
+    return _ok({'access_token': access, 'refresh_token': refresh, 'expires_in': expiresIn, 'scope': scope});
   }
 }

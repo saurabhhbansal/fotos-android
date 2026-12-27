@@ -234,6 +234,49 @@ void main() {
       expect(jsonDecode(finished.body)['message'], contains('access token instead'));
     });
 
+    test('one that is not used is given back, without ending the others', () async {
+      Future<int> signIn() async {
+        final url = Uri.parse(jsonDecode((await client.post(uri('/api/drime/sign-in'))).body)['url'] as String);
+        drime.challenge = url.queryParameters['code_challenge'];
+        await browser({'state': url.queryParameters['state']!, 'code': 'good'});
+        final status = (await client.post(uri('/api/drime/sign-in/finish'))).statusCode;
+        for (var i = 0; i < 50 && drime.givenBack.isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        return status;
+      }
+
+      final before = store.tokens;
+      drime.scope = 'files.write';
+      expect(await signIn(), 403);
+      expect(drime.givenBack, [drime.access]);
+
+      drime
+        ..scope = 'files.write folders.write'
+        ..givenBack.clear()
+        ..failures['users/me'] = [400];
+      expect(await signIn(), isNot(200));
+      expect(drime.givenBack, [drime.access]);
+      expect(store.tokens, same(before));
+      expect(drime.authorizationEnded, isFalse);
+    });
+
+    test('another account: what was changed for the last one is sent first', () async {
+      final photo = drime.file('a.jpg', drime.folder('iPhone', drime.folder('Camera uploads')), [1]);
+      await syncNow();
+      await api.usersApi.getMyUser();
+      await api.assetsApi.updateAsset(
+        DrimeServer.assetId(photo.id),
+        UpdateAssetDto(description: const Optional.present('At the lake')),
+      );
+      expect(drime.named('fotos-android.json'), isEmpty);
+      drime.account = 8;
+      final answer = await client.post(uri('/api/drime/token'), body: jsonEncode({'token': drime.access}));
+      expect(answer.statusCode, 200);
+      expect(utf8.decode(drime.named('fotos-android.json').single.data), contains('At the lake'));
+      expect(server.library.notes.isEmpty, isTrue);
+    });
+
     test('with an access token, a wrong one changes nothing', () async {
       final before = store.tokens;
       final wrong = await client.post(uri('/api/drime/token'), body: jsonEncode({'token': 'nonsense'}));

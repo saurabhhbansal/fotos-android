@@ -609,6 +609,7 @@ class DrimeServer {
     });
     final tokens = DrimeTokens.fromReply(status, body, now: DateTime.now());
     if (DrimeOAuth.missing(DrimeOAuth.needed, tokens.scope).isNotEmpty && tokens.scope.isNotEmpty) {
+      unawaited(_giveBack(tokens));
       return _fail(
         request,
         HttpStatus.forbidden,
@@ -653,15 +654,32 @@ class DrimeServer {
     _notFeatured.clear();
   }
 
+  /// A sign-in that is not used. Only this access token: ending the other one would sign out every device of the account.
+  Future<void> _giveBack(DrimeTokens tokens) async {
+    if (tokens.isPersonal) {
+      return;
+    }
+    try {
+      await api.form('/oauth/revoke', {'token': tokens.access, 'client_id': DrimeOAuth.clientId});
+    } catch (_) {
+      // it runs out by itself
+    }
+  }
+
   Future<void> _connect(HttpRequest request, DrimeTokens tokens) async {
     final DrimeAccount account;
     try {
       account = await api.me(token: tokens.access);
-    } on DrimeException catch (error) {
-      if (error.status == 401) {
+    } catch (error) {
+      unawaited(_giveBack(tokens));
+      if (error is DrimeException && error.status == 401) {
         return _fail(request, HttpStatus.forbidden, 'Drime rejected the access token.');
       }
       rethrow;
+    }
+    if (_account != null) {
+      // what was changed here a moment ago belongs to the last sign-in
+      await _sendRest();
     }
     await api.tokens.replace(tokens);
     _synced = null;
@@ -679,12 +697,14 @@ class DrimeServer {
     return _reply(request, {'accessToken': secret});
   }
 
+  /// Albums, captions and what is hidden, as far as Drime does not have them yet
+  Future<void> _sendRest() => library.share().timeout(const Duration(seconds: 5), onTimeout: () {}).catchError((_) {});
+
   /// Signs this phone out. The authorization stays at Drime: ending it there would end it on every device of the account.
   Future<void> _forget() async {
     await _agents?.signedOut();
     await _agentSide.forget();
-    // what was changed here a moment ago
-    await library.share().timeout(const Duration(seconds: 5), onTimeout: () {}).catchError((_) {});
+    await _sendRest();
     await api.tokens.replace(null);
     _synced = null;
     _offered.clear();
