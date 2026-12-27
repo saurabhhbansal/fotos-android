@@ -13,32 +13,52 @@ rm -rf out && mkdir -p out "$ANDROID_AVD_HOME"
 python3 pictures.py pictures
 yes 2>/dev/null | sdkmanager --install platform-tools emulator "$image" >/dev/null || true
 echo no | avdmanager create avd --force -n fotos -k "$image" -d pixel_7 >/dev/null
-emulator -avd fotos -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 \
-  >out/emulator.log 2>&1 &
-trap 'adb emu kill >/dev/null 2>&1 || true; kill $(jobs -p) 2>/dev/null || true' EXIT
+stop() {
+  adb emu kill >/dev/null 2>&1 || true
+  kill $(jobs -p) 2>/dev/null || true
+  pkill -f serve_fake_drime 2>/dev/null || true
+  wait 2>/dev/null || true
+}
+trap stop EXIT
 
-(cd ../mobile && exec dart run test/drime/serve_fake_drime.dart ../emulator/pictures/drime 18080 18081) >out/drime.log 2>&1 &
-timeout 300 adb wait-for-device || { cat out/emulator.log; exit 1; }
-timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
-timeout 120 bash -c 'until grep -q ready out/drime.log; do sleep 1; done'
-echo "booted"
+# start <what draws>
+start() {
+  rm -rf out && mkdir -p out
+  emulator -avd fotos -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -gpu "$1" -memory 4096 -cores 4 \
+    >out/emulator.log 2>&1 &
 
-adb reverse tcp:18080 tcp:18080
-adb reverse tcp:18081 tcp:18081
-adb shell settings put global window_animation_scale 0
-adb shell settings put global transition_animation_scale 0
-adb shell settings put secure immersive_mode_confirmations confirmed
-# the storage starts a while after the phone, and is swapped once while it does
-timeout 180 bash -c 'until adb shell "mkdir -p /sdcard/DCIM/Camera && touch /sdcard/ready" >/dev/null 2>&1; do sleep 2; done'
-sleep 15
-for try in 1 2 3 4 5; do
-  if adb shell mkdir -p /sdcard/DCIM/Camera && adb push pictures/phone/. /sdcard/DCIM/Camera/ >/dev/null; then break; fi
-  [ "$try" != 5 ] && adb wait-for-device && sleep 10
+  (cd ../mobile && exec dart run test/drime/serve_fake_drime.dart ../emulator/pictures/drime 18080 18081) >out/drime.log 2>&1 &
+  timeout 300 adb wait-for-device || { cat out/emulator.log; exit 1; }
+  timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+  timeout 120 bash -c 'until grep -q ready out/drime.log; do sleep 1; done'
+  echo "booted"
+
+  adb reverse tcp:18080 tcp:18080
+  adb reverse tcp:18081 tcp:18081
+  adb shell settings put global window_animation_scale 0
+  adb shell settings put global transition_animation_scale 0
+  adb shell settings put secure immersive_mode_confirmations confirmed
+  # the storage starts a while after the phone, and is swapped once while it does
+  timeout 180 bash -c 'until adb shell "mkdir -p /sdcard/DCIM/Camera && touch /sdcard/ready" >/dev/null 2>&1; do sleep 2; done'
+  sleep 15
+  for try in 1 2 3 4 5; do
+    if adb shell mkdir -p /sdcard/DCIM/Camera && adb push pictures/phone/. /sdcard/DCIM/Camera/ >/dev/null; then break; fi
+    [ "$try" != 5 ] && adb wait-for-device && sleep 10
+  done
+  adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null
+  adb install -g "$apk" >/dev/null
+  adb shell appops set dev.saurabhbansal.fotos MANAGE_MEDIA allow
+  adb logcat -c
+  adb logcat -v time >out/logcat.txt &
+}
+
+# now and then the emulator itself falls over: then once more from the start, drawn by something else
+for gpu in swiftshader_indirect swangle_indirect swiftshader_indirect; do
+  start "$gpu"
+  result=0
+  python3 drive.py || result=$?
+  [ "$result" = 3 ] || exit "$result"
+  echo "The emulator ($gpu) fell over. Once more."
+  stop
 done
-adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null
-adb install -g "$apk" >/dev/null
-adb shell appops set dev.saurabhbansal.fotos MANAGE_MEDIA allow
-adb logcat -c
-adb logcat -v time >out/logcat.txt &
-
-python3 drive.py
+exit 3

@@ -34,6 +34,8 @@ def drime(path='state', **query):
 def check(what, ok, detail=''):
     print(f"CHECK {what}: {'ok' if ok else 'FAILED'}{f' ({detail})' if detail != '' else ''}", flush=True)
     if not ok:
+        if gone():
+            sys.exit(3)
         failed.append(what)
         shot('failed')
     return ok
@@ -127,6 +129,8 @@ def until(test, seconds):
     while time.time() < end:
         if test():
             return True
+        if gone():
+            sys.exit(3)
         time.sleep(2)
     return test()
 
@@ -328,11 +332,18 @@ def assistants():
     back(2)
 
 
+def gone():
+    """The emulator is no more: nothing that follows says anything about the app."""
+    return adb('get-state').strip() != 'device'
+
+
 def run(*steps):
     for step in steps:
         try:
             step()
         except Exception as error:  # noqa: BLE001 - every step gets its try, and its trace
+            if gone():
+                sys.exit(3)
             traceback.print_exc()
             check(step.__name__.replace('_', ' '), False, error)
             shell(f'am start -n {APP}/.MainActivity')

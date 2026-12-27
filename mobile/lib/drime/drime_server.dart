@@ -470,7 +470,8 @@ class DrimeServer {
     if (!WebSocketTransformer.isUpgradeRequest(request)) {
       return _fail(request, HttpStatus.badRequest, 'Only for web sockets.');
     }
-    final socket = await WebSocketTransformer.upgrade(request);
+    // OkHttp hangs up on Dart's answer about compression (client_max_window_bits), and would come back every second
+    final socket = await WebSocketTransformer.upgrade(request, compression: CompressionOptions.compressionOff);
     final id = DrimeOAuth.random(15);
     socket.add(
       '0${jsonEncode({'sid': id, 'upgrades': const <String>[], 'pingInterval': 25000, 'pingTimeout': 20000, 'maxPayload': 1000000})}',

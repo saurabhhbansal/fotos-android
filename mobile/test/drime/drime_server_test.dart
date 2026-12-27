@@ -31,6 +31,8 @@ import 'package:immich_mobile/repositories/album_api_repository.dart';
 import 'package:immich_mobile/services/api.service.dart';
 import 'package:openapi/api.dart' as openapi show AssetVisibility;
 import 'package:openapi/api.dart' hide AssetVisibility;
+import 'package:socket_io_client/socket_io_client.dart' hide Socket;
+import 'package:web_socket/io_web_socket.dart';
 
 import '../infrastructure/repository.mock.dart';
 import '../medium/repository_context.dart';
@@ -1781,6 +1783,8 @@ void main() {
       uri('/api/socket.io/?EIO=4&transport=websocket').replace(scheme: 'ws').toString(),
       headers: {'cookie': 'immich_access_token=secret'},
     );
+    // OkHttp, which the app uses on the phone, hangs up if it is told a window size
+    expect(socket.extensions, isEmpty);
     final messages = StreamIterator(socket.cast<String>());
     await messages.moveNext();
     expect(messages.current, startsWith('0{'));
@@ -1791,6 +1795,34 @@ void main() {
     await messages.moveNext();
     expect(messages.current, '42["on_asset_update",{}]');
     await socket.close();
+  });
+
+  test('the app’s own Socket.IO client connects once and stays', () async {
+    final events = <String>[];
+    final socket = io(
+      uri('').origin,
+      OptionBuilder()
+          .setPath('/api/socket.io')
+          .setTransports(['websocket'])
+          .setWebSocketConnector(
+            (address, {headers, protocols}) async => IOWebSocket.fromWebSocket(
+              await WebSocket.connect('$address', headers: {'cookie': 'immich_access_token=secret'}),
+            ),
+          )
+          .enableReconnection()
+          .enableForceNew()
+          .build(),
+    );
+    socket
+      ..onConnect((_) => events.add('connected'))
+      ..onDisconnect((_) => events.add('gone'))
+      ..on('on_asset_update', (_) => events.add('news'));
+    await Future<void>.delayed(const Duration(seconds: 3));
+    expect(events, ['connected']);
+    await backUp(phoneFile('new.jpg', bytes(10)));
+    await Future<void>.delayed(const Duration(seconds: 5));
+    expect(events.toSet(), {'connected', 'news'});
+    socket.dispose();
   });
 
   test('a cancelled upload leaves nothing in Drime', () async {
