@@ -19,6 +19,7 @@ import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_server.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
+import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
@@ -1275,6 +1276,30 @@ void main() {
       expect(drime.sharedWithMe, isNotEmpty);
     });
 
+    test('two photos with the same motion keep their copies', () async {
+      final mine = drime.folder('Summer', drime.folder('Shared', drime.folder('Fotos')));
+      final motion = drime.file('IMG_1.MOV', phone, [9], mime: 'video/quicktime', taken: taken);
+      final photos = [
+        for (final (index, name) in ['IMG_1.HEIC', 'IMG_1.JPG'].indexed) drime.file(name, phone, [index], taken: taken),
+      ];
+      await syncNow();
+      await server.shared.refresh(force: true);
+      SharedSource source(FakeFile photo) => (
+        main: server.library.entry(photo.id)!,
+        motion: server.library.entry(motion.id),
+        edited: null,
+        taken: taken,
+        offset: null,
+        ratio: null,
+        duration: null,
+      );
+      final result = await server.shared.add(mine.id, photos.map(source).toList());
+      expect((result.done, result.failed), (2, 0));
+      final copies = inFolder(mine).where((file) => !file.trashed && !file.name.endsWith('.json'));
+      expect(copies.map((file) => file.name), unorderedEquals(['IMG_1.HEIC', 'IMG_1.JPG', 'IMG_1.MOV']));
+      expect(drime.files.values.where((file) => file.trashed), isEmpty);
+    });
+
     test('copies that Drime puts elsewhere are taken away again', () async {
       final photo = drime.file('a.jpg', phone, [1], taken: taken);
       final id = await album([photo]);
@@ -1647,10 +1672,15 @@ void main() {
     test('copies in the trash and in shared albums are no backup', () async {
       drime.file('a.jpg', null, [1]).trashed = true;
       drime.file('b.jpg', drime.folder('Summer', drime.folder('Shared', drime.folder('Fotos'))), [2]);
-      await backUp(phoneFile('a.jpg', [1]));
-      await backUp(phoneFile('b.jpg', [2]));
-      expect(drime.named('a.jpg'), hasLength(2));
-      expect(drime.named('b.jpg'), hasLength(2));
+      // in a folder of somebody else, before the app has read the shared albums
+      await api.usersApi.getMyUser();
+      final theirs = drime.folder('Party');
+      drime.sharedWithMe.add(theirs.id);
+      drime.file('c.jpg', theirs, [3]);
+      for (final (index, name) in ['a.jpg', 'b.jpg', 'c.jpg'].indexed) {
+        await backUp(phoneFile(name, [index + 1]));
+        expect(drime.named(name), hasLength(2));
+      }
     });
 
     test('a taken name gets a number instead of replacing the other file', () async {

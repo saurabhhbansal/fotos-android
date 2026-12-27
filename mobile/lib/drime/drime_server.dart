@@ -135,6 +135,7 @@ class DrimeServer {
     library
       ..changed = _libraryChanged
       ..isShared = shared.holds
+      ..sharedKnown = shared.known
       ..isReadOnly = _viewOnly;
     shared.changed = _tellChange;
     _openSmart();

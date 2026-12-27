@@ -200,6 +200,9 @@ class DrimeLibrary {
   /// Whether a file is a copy in a shared album. It is no backup and no photo of the library, also not in the trash.
   bool Function(DrimeEntry entry)? isShared;
 
+  /// Done once [isShared] knows the shared albums
+  Future<void> Function()? sharedKnown;
+
   final Map<int, (DrimeEntry, String?)> _files = {};
   final Map<int, (DrimeEntry, String?)> _trash = {};
 
@@ -817,6 +820,7 @@ class DrimeLibrary {
     if (_files[entry.id] case (final known, _)) {
       return known;
     }
+    await sharedKnown?.call();
     if (await isTrashed(entry.id) || await _isAppFile(entry)) {
       return null;
     }
