@@ -620,6 +620,20 @@ void main() {
       expect((exif.latitude, exif.longitude), (1.5, 2.5));
     });
 
+    test('sending twice at once leaves one list', () async {
+      final photo = drime.file('a.jpg', iPhone, [1]);
+      await syncNow();
+      for (final isFavorite in [true, false]) {
+        await call('PATCH', '/assets', {
+          'ids': [id(photo)],
+          'isFavorite': isFavorite,
+        });
+        final library = server.library;
+        await Future.wait([library.share(), library.share(), library.refresh(force: true)]);
+        expect(drime.named('fotos-android.json').where((file) => !file.trashed), hasLength(1));
+      }
+    });
+
     test('changes made without Drime are sent when it is back', () async {
       final photo = drime.file('a.jpg', iPhone, [1]);
       await syncNow();

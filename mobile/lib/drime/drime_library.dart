@@ -356,13 +356,25 @@ class DrimeLibrary {
       return;
     }
     try {
-      final top = await api.folder(root, null);
-      if (await _exchange(top, await api.children(top))) {
+      final hasNews = await _oneByOne(() async {
+        final top = await api.folder(root, null);
+        return _exchange(top, await api.children(top));
+      });
+      if (hasNews) {
         changed?.call();
       }
     } on DrimeException catch (error) {
       unsent?.call(error);
     }
+  }
+
+  Future<void> _exchanging = Future.value();
+
+  /// Reading and writing the lists must not overlap: each would replace what it read, and two copies would be left.
+  Future<T> _oneByOne<T>(Future<T> Function() work) {
+    final result = _exchanging.then((_) => work());
+    _exchanging = result.then((_) {}, onError: (_) {});
+    return result;
   }
 
   /// true: another phone had news
@@ -476,8 +488,11 @@ class DrimeLibrary {
     }
 
     if (top != null) {
-      final children = await api.children(top);
-      if (await _exchange(top, children)) {
+      final (children, hasNews) = await _oneByOne(() async {
+        final children = await api.children(top);
+        return (children, await _exchange(top, children));
+      });
+      if (hasNews) {
         changed?.call();
       }
       sort(children, '');
@@ -671,7 +686,7 @@ class DrimeLibrary {
     final folder = () async {
       final parent = parts.length == 1 ? null : (await _folder(parts.sublist(0, parts.length - 1))).entry;
       if (parent != null && parts.length == 2 && parts.first == root) {
-        await _mark(parent, await api.children(parent));
+        await _oneByOne(() async => _mark(parent, await api.children(parent)));
       }
       final entry = await api.folder(parts.last, parent);
       final names = (await api.children(entry)).map((child) => child.name.toLowerCase()).toSet();

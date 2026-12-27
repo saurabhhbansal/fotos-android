@@ -452,12 +452,19 @@ Future<void> main() async {
             other.notes.photo(item.entry, 'description') == 'Check',
       null => false,
     });
+    String? unsent;
+    library.unsent = (error) => unsent = _plain(error);
     check('a second change replaces the lists', await () async {
       await change('PATCH', '/assets', {
         'ids': [one],
         'isFavorite': false,
       });
       await library.share();
+      if (unsent != null) {
+        // Drime was too busy: the app sends it again later, as here
+        stdout.writeln('sent again after: $unsent');
+        await library.share();
+      }
       final top = await api.findFolder(root, null);
       final names = [
         for (final entry in await api.children(top))
