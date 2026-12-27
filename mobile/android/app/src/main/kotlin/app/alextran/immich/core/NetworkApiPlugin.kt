@@ -87,5 +87,6 @@ private class NetworkApiImpl(private val context: Context) : NetworkApi {
 
   override fun clearCookies() {
     HttpClientManager.clearCookies()
+    HttpClientManager.clearAnswers()
   }
 }

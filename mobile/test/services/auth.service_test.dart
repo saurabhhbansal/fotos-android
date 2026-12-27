@@ -8,6 +8,7 @@ import 'package:immich_mobile/infrastructure/repositories/settings.repository.da
 import 'package:immich_mobile/infrastructure/repositories/store.repository.dart';
 import 'package:immich_mobile/models/auth/auxilary_endpoint.model.dart';
 import 'package:immich_mobile/platform/network_api.g.dart';
+import 'package:immich_mobile/platform/remote_image_api.g.dart';
 import 'package:immich_mobile/services/auth.service.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:openapi/api.dart';
@@ -44,6 +45,28 @@ void main() {
 
   tearDownAll(() async {
     await db.close();
+  });
+
+  test('signing out leaves none of the pictures behind', () async {
+    final asked = <String>[];
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    for (final (name, reply) in [('RemoteImageApi.clearCache', 1), ('NetworkApi.clearCookies', null)]) {
+      final channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.immich_mobile.$name',
+        RemoteImageApi.pigeonChannelCodec,
+      );
+      messenger.setMockDecodedMessageHandler(channel, (_) async {
+        asked.add(name);
+        return [reply];
+      });
+      addTearDown(() => messenger.setMockDecodedMessageHandler(channel, null));
+    }
+    when(() => backgroundSyncManager.cancel()).thenAnswer((_) async {});
+    when(() => authRepository.clearLocalData()).thenAnswer((_) async {});
+
+    await sut.clearLocalData();
+
+    expect(asked, unorderedEquals(['RemoteImageApi.clearCache', 'NetworkApi.clearCookies']));
   });
 
   group('validateServerUrl', () {
