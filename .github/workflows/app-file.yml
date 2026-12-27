@@ -1,0 +1,30 @@
+name: App file
+# Puts the signed file of an "Android build" where it can be downloaded: on the page of this run, for a week.
+# Anybody who is signed in to GitHub can download it there, as the repository is public.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The commit it was built from (all 40 characters)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  file:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: app-file
+          key: app-file-${{ inputs.commit }}
+          fail-on-cache-miss: true
+      - run: sha256sum app-file/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fotos for Android
+          path: app-file/*.apk
+          retention-days: 7
+          compression-level: 0
