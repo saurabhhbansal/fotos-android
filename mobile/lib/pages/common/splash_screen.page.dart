@@ -169,7 +169,7 @@ class _BottomPanelState extends State<_BottomPanel> {
               icon: Icons.bug_report_outlined,
               label: context.t.profile_drawer_github,
               onTap: () => launchUrl(
-                Uri.parse('https://github.com/saurabhhbansal/fotos/issues'),
+                Uri.parse('https://github.com/saurabhhbansal/fotos-android/issues'),
                 mode: LaunchMode.externalApplication,
               ),
             ),

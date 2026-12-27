@@ -31,7 +31,8 @@ class RestoreNotifier extends AsyncNotifier<RestoreOriginals?> {
     final place = _Phone(
       ref.watch(driftProvider).localAssetRepository,
       ref.watch(storageRepositoryProvider),
-      () => ref.read(galleryPermissionNotifier.notifier).hasPermission,
+      // (asked for anew: what the app knows of it is "denied" until it has asked once)
+      () async => (await ref.read(galleryPermissionNotifier.notifier).getGalleryPermissionStatus()).hasAccess,
     );
     final support = await getApplicationSupportDirectory();
     final cache = await getTemporaryDirectory();
@@ -59,7 +60,7 @@ final restoreOverviewProvider = FutureProvider.autoDispose<RestoreOverview?>(
 class _Phone implements RestorePlace {
   final LocalAssetRepository _localAssets;
   final StorageRepository _storage;
-  final bool Function() _mayRead;
+  final Future<bool> Function() _mayRead;
   final _phone = SmartApi();
   final _smallCopies = SmallCopies();
   final _connectivity = ConnectivityApi();
@@ -107,5 +108,5 @@ class _Phone implements RestorePlace {
   Future<bool> isReachable() => DrimeService.instance.isReachable();
 
   @override
-  Future<bool> mayRead() async => _mayRead();
+  Future<bool> mayRead() => _mayRead();
 }
