@@ -259,10 +259,13 @@ class SmartApiImpl(context: Context) : SmartApi {
       try {
         // Android lets an app remove what it made itself; anything else fails here and stays
         val all = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATA)
+        val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.DATE_ADDED)
         val found = mutableListOf<Long>()
         ctx.contentResolver.query(all, columns, "${MediaStore.MediaColumns.DISPLAY_NAME} = ?", arrayOf(name), null)?.use {
-          while (it.moveToNext()) if (it.getString(1)?.endsWith("/$folder/$name") == true) found.add(it.getLong(0))
+          while (it.moveToNext()) {
+            val path = it.getString(1) ?: continue
+            if (path.endsWith("/$folder/$name") && !isEdited(File(path), it.getLong(2))) found.add(it.getLong(0))
+          }
         }
         for (id in found) ctx.contentResolver.delete(ContentUris.withAppendedId(all, id), null, null)
       } catch (e: Exception) {
@@ -271,6 +274,12 @@ class SmartApiImpl(context: Context) : SmartApi {
       handler.post { callback(Result.success(Unit)) }
     }
   }
+
+  /**
+   * Another app wrote over it: that is somebody's work, and only there. store() gives a file the time of its picture,
+   * which lies before the day it came to the phone.
+   */
+  private fun isEdited(file: File, addedSeconds: Long): Boolean = file.lastModified() / 1000 > addedSeconds + 60
 
   override fun freeSpace(): Long = StatFs(Environment.getExternalStorageDirectory().path).availableBytes
 
