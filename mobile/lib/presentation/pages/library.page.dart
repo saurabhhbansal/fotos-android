@@ -3,13 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/drime/category_rules.dart';
 import 'package:immich_mobile/extensions/asyncvalue_extensions.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/presentation/pages/category.page.dart';
 import 'package:immich_mobile/presentation/widgets/images/local_album_thumbnail.widget.dart';
 import 'package:immich_mobile/presentation/widgets/images/remote_image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/categories.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/featured.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/trips.provider.dart';
@@ -32,6 +35,8 @@ class LibraryPage extends StatelessWidget {
           ImmichSliverAppBar(snap: false, floating: false, pinned: true, showUploadButton: false),
           _ActionButtonGrid(),
           _CollectionCards(),
+          _KindList(isUtility: false),
+          _KindList(isUtility: true),
           _QuickAccessButtonList(),
         ],
       ),
@@ -506,18 +511,66 @@ class _PhotosCollectionCard extends StatelessWidget {
 class _QuickAccessItem {
   final Widget leading;
   final String title;
+  final int? count;
   final VoidCallback onTap;
 
-  const _QuickAccessItem({required this.leading, required this.title, required this.onTap});
+  const _QuickAccessItem({required this.leading, required this.title, this.count, required this.onTap});
 }
 
-class _QuickAccessButtonList extends ConsumerWidget {
-  const _QuickAccessButtonList();
+/// Media Types or Utilities. As in Photos a kind is there as long as it has photos. Favourites, duplicates, the trash and the
+/// locked folder have their buttons above and below.
+class _KindList extends ConsumerWidget {
+  final bool isUtility;
 
-  static const _tileRadius = 20.0;
+  const _KindList({required this.isUtility});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final counts = ref.watch(photoKindsProvider).value ?? const <PhotoKind, int>{};
+    final items = [
+      for (final kind in counts.keys)
+        if (kind.isUtility == isUtility)
+          _QuickAccessItem(
+            leading: Icon(kind.icon, size: 26),
+            title: kind.title(context),
+            count: counts[kind],
+            onTap: () async {
+              await context.pushRoute(CategoryRoute(kind: kind));
+              // its last photo may be gone, and others were looked at
+              if (context.mounted) {
+                ref.invalidate(photoKindsProvider);
+              }
+            },
+          ),
+    ];
+    if (items.isEmpty) {
+      return const SliverToBoxAdapter(child: SizedBox.shrink());
+    }
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.only(left: 24, top: 20, right: 24),
+          sliver: SliverToBoxAdapter(
+            child: Text(
+              isUtility ? context.t.utilities : context.t.media_types,
+              style: context.textTheme.titleSmall?.copyWith(
+                color: context.colorScheme.onSurface,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ),
+        _QuickAccessList(items: items, bottom: 0),
+      ],
+    );
+  }
+}
+
+class _QuickAccessButtonList extends StatelessWidget {
+  const _QuickAccessButtonList();
+
+  @override
+  Widget build(BuildContext context) {
     final items = [
       _QuickAccessItem(
         leading: const Icon(Icons.folder_outlined, size: 26),
@@ -530,9 +583,22 @@ class _QuickAccessButtonList extends ConsumerWidget {
         onTap: () => context.pushRoute(const LockedFolderRoute()),
       ),
     ];
+    return _QuickAccessList(items: items, bottom: 32);
+  }
+}
 
+class _QuickAccessList extends StatelessWidget {
+  final List<_QuickAccessItem> items;
+  final double bottom;
+
+  const _QuickAccessList({required this.items, required this.bottom});
+
+  static const _tileRadius = 20.0;
+
+  @override
+  Widget build(BuildContext context) {
     return SliverPadding(
-      padding: const EdgeInsets.only(left: 16, top: 12, right: 16, bottom: 32),
+      padding: EdgeInsets.only(left: 16, top: 12, right: 16, bottom: bottom),
       sliver: SliverToBoxAdapter(
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -568,6 +634,7 @@ class _QuickAccessButtonList extends ConsumerWidget {
                 ),
                 leading: item.leading,
                 title: Text(item.title, style: context.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w500)),
+                trailing: item.count == null ? null : Text('${item.count}', style: context.textTheme.bodyMedium),
                 onTap: item.onTap,
               );
             },
