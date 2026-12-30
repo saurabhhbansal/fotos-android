@@ -125,7 +125,7 @@ void main() {
       await free('1', 'r1', 'IMG_1.jpg', first, copyId: '11');
       await free('2', 'r2', 'IMG_1.heic', second, copyId: '12');
 
-      await sut.remove(['r2']);
+      await sut.replaced(['r2']);
 
       expect(phone.files.keys, ['11']);
       expect(await recorded(['r1', 'r2']), {'r1': '11'});
@@ -139,7 +139,7 @@ void main() {
         '12': _file('IMG_1 (Drime preview) (1).jpg', second),
       });
 
-      await sut.remove(['r1']);
+      await sut.replaced(['r1']);
 
       expect(phone.files.keys, ['12']);
       expect(await recorded(['r1', 'r2']), {'r2': '12'});
@@ -151,7 +151,7 @@ void main() {
       phone.files['11'] = _file('IMG_1 (Drime preview).jpg', first);
       phone.files['12'] = _file('IMG_2 (Drime preview).jpg', first);
 
-      await sut.remove(['r1', 'r2']);
+      await sut.replaced(['r1', 'r2']);
 
       expect(phone.files.keys, ['11', '12']);
       expect(await recorded(['r1', 'r2']), isEmpty);
@@ -165,10 +165,33 @@ void main() {
       await free('1', 'r1', 'A.jpg', first, copyId: '11');
       await free('2', 'r2', 'B.jpg', first, copyId: '12');
 
-      await sut.remove(['r1', 'r2']);
+      await sut.replaced(['r1', 'r2']);
 
       expect(phone.files.keys, ['11', '12']);
       expect(await recorded(['r1', 'r2']), {'r2': '12'});
+    });
+
+    test('Hide and Delete find the one of their photo, and say when it is not clear', () async {
+      await newDrimePhoto('r3', 'IMG_3.jpg', first);
+      await newDrimePhoto('r4', 'IMG_3.heic', first);
+      phone.files.addAll({
+        '11': _file('IMG_1 (Drime preview).jpg', first),
+        '12': _file('IMG_1 (Drime preview) (1).jpg', second),
+        '13': _file('IMG_3 (Drime preview).jpg', first),
+      });
+      await free('1', 'r1', 'IMG_1.jpg', first, copyId: '11');
+      await free('2', 'r2', 'IMG_1.heic', second, copyId: '12');
+
+      final (:copies, :unclear) = await sut.look(['r2', 'r3']);
+      expect(copies.single.asset.copyId, '12');
+      expect(unclear, {'r3'});
+
+      expect(await sut.remove([copies.single.asset], trash: true), isEmpty);
+      expect(phone.files.keys, ['11', '13']);
+      expect((await sut.look(['r2'])).copies, isEmpty);
+
+      await sut.restore(['r2']);
+      expect((await sut.look(['r2'])).copies.single.asset.copyId, '12');
     });
 
     test('goes too when the original came back on another way', () async {
@@ -193,6 +216,18 @@ void main() {
 
 class _Phone extends Fake implements SmartApi {
   final files = <String, ({SmallCopyFile file, SmallCopyState state})>{};
+  final trashed = <String, ({SmallCopyFile file, SmallCopyState state})>{};
+
+  @override
+  Future<List<SmallCopyState>> copyStates(List<SmallCopyFile> copies, String folder) async => [
+    for (final copy in copies) files[copy.id]?.state ?? SmallCopyState.gone,
+  ];
+
+  @override
+  Future<List<String>> restoreCopies(List<String> ids) async {
+    files.addAll({for (final id in ids) id: trashed.remove(id)!});
+    return ids;
+  }
 
   @override
   Future<List<SmallCopyFile>> smallCopies(String folder) async => [
@@ -205,8 +240,16 @@ class _Phone extends Fake implements SmartApi {
     for (final copy in copies)
       switch (files[copy.id]?.state) {
         null => SmallCopyState.gone,
-        SmallCopyState.own => files.remove(copy.id) == null ? SmallCopyState.gone : SmallCopyState.removed,
+        SmallCopyState.own => _take(copy.id, trash),
         final other => other,
       },
   ];
+
+  SmallCopyState _take(String id, bool trash) {
+    final file = files.remove(id)!;
+    if (trash) {
+      trashed[id] = file;
+    }
+    return SmallCopyState.removed;
+  }
 }

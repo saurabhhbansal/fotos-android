@@ -92,7 +92,7 @@ class _Phone implements RestorePlace {
       _phone.save(file.path, name, taken.millisecondsSinceEpoch, 'Fotos');
 
   @override
-  Future<void> dropSmallCopy(String id) => _smallCopies.remove([id]);
+  Future<void> dropSmallCopy(String id) => _smallCopies.replaced([id]);
 
   @override
   Future<bool> has(String localId) async => await AssetEntity.fromId(localId) != null;

@@ -79,6 +79,7 @@ class DeleteAction extends AssetActionBuilder {
     final (localIds: known, :remote, :trash, :isLocalOnly) = state;
     final remoteIds = remote.map((asset) => asset.id).toList(growable: false);
     final assetService = ref.read(assetServiceProvider);
+    final cleanupService = ref.read(cleanupServiceProvider);
     final toastService = ref.read(toastServiceProvider);
     final clearSelection = ref.read(clearSelectionProvider(source));
 
@@ -98,7 +99,12 @@ class DeleteAction extends AssetActionBuilder {
         message = await _removeLocalAssets(context, ref, localIds, isLocalOnly: isLocalOnly);
       } else if (trash) {
         message = await _moveToTrash(context, ref, remoteIds, localIds, isLocalOnly: isLocalOnly);
-        undo = .new(onUndo: () => assetService.restoreTrash(remoteIds));
+        undo = .new(
+          onUndo: () async {
+            await assetService.restoreTrash(remoteIds);
+            await cleanupService.restoreSmallCopies(remoteIds);
+          },
+        );
       } else {
         message = await _deletePermanently(context, ref, remoteIds, localIds);
       }
@@ -136,16 +142,23 @@ class DeleteAction extends AssetActionBuilder {
     required bool isLocalOnly,
   }) async {
     final assetService = ref.read(assetServiceProvider);
+    final cleanupService = ref.read(cleanupServiceProvider);
+    // small copies that Android has to ask about join its question about the photos
+    final onPhone = [...localIds, ...await cleanupService.foreignSmallCopies(remoteIds)];
+    if (!context.mounted) {
+      return null;
+    }
     final message = context.t.trash_action_prompt(count: remoteIds.length);
-    if (localIds.isNotEmpty) {
-      final count = await _cleanupLocalAssets(context, ref, localIds, isLocalOnly: isLocalOnly);
+    if (onPhone.isNotEmpty) {
+      final count = await _cleanupLocalAssets(context, ref, onPhone, isLocalOnly: isLocalOnly);
       if (count <= 0) {
         return null;
       }
     }
 
     await assetService.trash(remoteIds);
-    return message;
+    final copies = await cleanupService.trashSmallCopies(remoteIds);
+    return context.mounted ? [message, ?smallCopiesStay(context, copies)].join('. ') : message;
   }
 
   Future<String?> _deletePermanently(
@@ -155,6 +168,7 @@ class DeleteAction extends AssetActionBuilder {
     List<String> localIds,
   ) async {
     final assetService = ref.read(assetServiceProvider);
+    final cleanupService = ref.read(cleanupServiceProvider);
     final clearSelection = ref.read(clearSelectionProvider(source));
     final confirmed = await showDialog<bool>(
       context: context,
@@ -182,8 +196,9 @@ class DeleteAction extends AssetActionBuilder {
     if (localIds.isNotEmpty && context.mounted) {
       await _cleanupLocalAssets(context, ref, localIds, requestCustomPrompt: false);
     }
+    final copies = await cleanupService.trashSmallCopies(remoteIds);
 
-    return message;
+    return context.mounted ? [message, ?smallCopiesStay(context, copies)].join('. ') : message;
   }
 }
 

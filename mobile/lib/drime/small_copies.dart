@@ -8,6 +8,9 @@ import 'package:path_provider/path_provider.dart';
 
 typedef SmallCopy = ({File file, String name, DateTime taken});
 
+/// One that is on the phone, with the record of its photo
+typedef HeldCopy = ({FreedAsset asset, SmallCopyState state});
+
 /// The small copy that stays on the phone in place of a photo that is only in Drime, so that other apps still have
 /// something to show and send. It has the marker of the iPhone app in its name: neither app takes it for a photo of its
 /// own, shows it twice or backs it up.
@@ -61,29 +64,69 @@ class SmallCopies {
     }
   }
 
-  /// The original of these items in Drime is back: their small copies go, by the ID each has in the phone's photos. One
-  /// that was edited in another app since then stays, as a photo of its own.
-  Future<void> remove(Iterable<String> remoteIds) async {
+  /// The small copies of these items in Drime that are on the phone now, and how it is with each. `unclear`: those of the
+  /// items that a small copy may belong to, which fits another photo just as well.
+  Future<({List<HeldCopy> copies, Set<String> unclear})> look(Iterable<String> remoteIds) async {
     await _adopt();
-    final copies = [
-      for (final asset in await _freed.get(remoteIds))
-        if (asset.copyId case final id?) SmallCopyFile(id: id, name: nameOf(asset.name)),
-    ];
-    if (copies.isNotEmpty) {
-      final states = await _phone.removeCopies(copies, folder, false);
+    final assets = (await _freed.get(remoteIds)).where((asset) => asset.copyId != null).toList();
+    final states = assets.isEmpty ? const <SmallCopyState>[] : await _phone.copyStates(_files(assets), folder);
+    return (
+      copies: [
+        for (final (index, state) in states.indexed)
+          if (state != SmallCopyState.gone) (asset: assets[index], state: state),
+      ],
+      unclear: _unclear.values.expand((ids) => ids).toSet().intersection(remoteIds.toSet()),
+    );
+  }
+
+  static List<SmallCopyFile> _files(List<FreedAsset> assets) => [
+    for (final asset in assets) SmallCopyFile(id: asset.copyId!, name: nameOf(asset.name)),
+  ];
+
+  /// Takes the small copies of these off the phone, by the ID each has in the phone's photos. Returns those that stay: one
+  /// that was edited in another app is a photo of its own from now on, and one from before the app was installed again
+  /// can go only when Android asked the person.
+  ///
+  /// With [trash] they go to the phone's trash, and [restore] brings them back.
+  Future<List<FreedAsset>> remove(List<FreedAsset> assets, {bool trash = false}) async {
+    if (assets.isEmpty) {
+      return const [];
+    }
+    final states = await _phone.removeCopies(_files(assets), folder, trash);
+    if (!trash) {
       await _freed.forgetCopies([
         for (final (index, state) in states.indexed)
-          if (state != SmallCopyState.foreign && state != SmallCopyState.failed) copies[index].id,
+          if (state != SmallCopyState.foreign && state != SmallCopyState.failed) assets[index].copyId!,
       ]);
     }
+    return [
+      for (final (index, state) in states.indexed)
+        if (state != SmallCopyState.removed && state != SmallCopyState.gone) assets[index],
+    ];
+  }
+
+  /// Back from the phone's trash
+  Future<void> restore(Iterable<String> remoteIds) async {
+    final ids = [for (final asset in await _freed.get(remoteIds)) ?asset.copyId];
+    if (ids.isNotEmpty) {
+      await _phone.restoreCopies(ids);
+    }
+  }
+
+  /// The originals of these items are on the phone again: their small copies go.
+  Future<void> replaced(Iterable<String> remoteIds) async {
+    await _adopt();
+    await remove((await _freed.get(remoteIds)).where((asset) => asset.copyId != null).toList());
     await _freed.forget(remoteIds);
   }
 
   /// Small copies beside an original that came back on another way, for example out of the phone's trash
   Future<void> tidy() async {
+    _unclear.clear();
+    await _adopt();
     final returned = await _freed.getReturned();
     if (returned.isNotEmpty) {
-      await remove(returned);
+      await replaced(returned);
     }
   }
 
@@ -92,11 +135,16 @@ class SmallCopies {
     return (dot <= 0 ? name : name.substring(0, dot)).replaceFirst(_counter, '');
   }
 
+  /// Small copies without a record, looked at since the last [tidy] → the items they fit: none, or several
+  final _unclear = <String, List<String>>{};
+
   /// Small copies that no record names: of an earlier version, or from before the app was installed again. Name and date
   /// say whose it is. One that fits no photo in Drime, or several, is left alone.
   Future<void> _adopt() async {
     final known = await _freed.getCopyIds();
-    final unknown = (await _phone.smallCopies(folder)).where((copy) => !known.contains(copy.id)).toList();
+    final unknown = (await _phone.smallCopies(
+      folder,
+    )).where((copy) => !known.contains(copy.id) && !_unclear.containsKey(copy.id)).toList();
     if (unknown.isEmpty) {
       return;
     }
@@ -124,6 +172,8 @@ class SmallCopies {
             copySize: copy.size,
           ),
         );
+      } else {
+        _unclear[copy.id] = [for (final picture in fitting) picture.id];
       }
     }
     await _freed.add(found);

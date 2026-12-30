@@ -127,6 +127,49 @@ void main() {
         verify(() => assetService.trash([asset.id])).called(1);
       });
 
+      testWidgets('takes the small copy of a photo that left the phone before, and Undo brings it back', (
+        tester,
+      ) async {
+        final asset = owned();
+
+        await pumpDelete(tester, {asset});
+        await tester.pumpAndSettle();
+
+        verifyInOrder([
+          () => assetService.trash([asset.id]),
+          () => cleanupService.trashSmallCopies([asset.id]),
+        ]);
+
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+        verifyInOrder([
+          () => assetService.restoreTrash([asset.id]),
+          () => cleanupService.restoreSmallCopies([asset.id]),
+        ]);
+      });
+
+      testWidgets('a small copy that Android asks about: after a no both stay', (tester) async {
+        final asset = owned();
+        when(context.service.cleanup.foreignSmallCopies).thenAnswer((_) async => ['copy']);
+
+        await pumpDelete(tester, {asset});
+        await tester.pumpAndSettle();
+
+        verify(() => cleanupService.deleteLocalAssets(['copy'])).called(1);
+        verifyNever(() => assetService.trash(any()));
+        verifyNever(context.service.cleanup.trashSmallCopies);
+      });
+
+      testWidgets('says that a small copy is still on the phone', (tester) async {
+        final asset = owned();
+        when(context.service.cleanup.trashSmallCopies).thenAnswer((_) async => {asset.id});
+
+        await pumpDelete(tester, {asset});
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining(StaticTranslations.instance.small_copies_stay(count: 1)), findsOneWidget);
+      });
+
       testWidgets('does not trash a merged asset when the MANAGE_MEDIA prompt is cancelled', (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         await StoreService.I.put(StoreKey.deleteWithoutAsking, true);

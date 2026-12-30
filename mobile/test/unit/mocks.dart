@@ -202,6 +202,10 @@ class ServiceMocks {
   void _stubCleanupService() {
     when(cleanup.deleteLocalAssets).thenAnswer((_) async => 0);
     when(cleanup.removeStoredInDrime).thenAnswer((_) async => (deleted: 0, kept: 0));
+    when(cleanup.hideSmallCopies).thenAnswer((_) async => const {});
+    when(cleanup.foreignSmallCopies).thenAnswer((_) async => const []);
+    when(cleanup.trashSmallCopies).thenAnswer((_) async => const {});
+    when(cleanup.restoreSmallCopies).thenAnswer((_) async {});
   }
 
   void _stubTagApi() {
@@ -411,6 +415,18 @@ extension type const CleanupServiceStub(MockCleanupService service) implements S
         trash: any(named: 'trash'),
         smallCopies: any(named: 'smallCopies'),
       );
+
+  Future<Set<String>> Function() get hideSmallCopies =>
+      () => service.hideSmallCopies(any());
+
+  Future<List<String>> Function() get foreignSmallCopies =>
+      () => service.foreignSmallCopies(any());
+
+  Future<Set<String>> Function() get trashSmallCopies =>
+      () => service.trashSmallCopies(any());
+
+  Future<void> Function() get restoreSmallCopies =>
+      () => service.restoreSmallCopies(any());
 }
 
 extension type const NativeSyncApiStub(MockNativeSyncApi api) implements Stub<MockNativeSyncApi> {

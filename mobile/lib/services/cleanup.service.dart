@@ -9,6 +9,7 @@ import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/freed_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
+import 'package:immich_mobile/platform/smart_api.g.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/small_copies.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/storage.provider.dart';
@@ -189,6 +190,58 @@ class CleanupService {
     }
     return (deleted: deleted, kept: kept);
   }
+
+  /// Hide, for photos that left this phone before: their small copies go as well, for good, once Drime was asked that it
+  /// still has the original. Returns those of [remoteIds] of which one is still on the phone.
+  Future<Set<String>> hideSmallCopies(Iterable<String> remoteIds) async {
+    final (:copies, :unclear) = await _smallCopies.look(remoteIds);
+    if (copies.isEmpty) {
+      return unclear;
+    }
+    final Set<String> held;
+    try {
+      held = await _proof.held({for (final (:asset, state: _) in copies) asset.remoteId: asset.checksum});
+    } on DrimeException catch (error, stack) {
+      _log.warning('Drime could not be asked about the originals of small copies', error, stack);
+      return {...unclear, for (final (:asset, state: _) in copies) asset.remoteId};
+    }
+    final safe = copies.where((copy) => held.contains(copy.asset.remoteId)).toList();
+    final left = [
+      for (final copy in copies)
+        if (!held.contains(copy.asset.remoteId)) copy.asset,
+      ...await _smallCopies.remove([
+        for (final (:asset, :state) in safe)
+          if (state != SmallCopyState.foreign) asset,
+      ]),
+    ];
+    final foreign = {
+      for (final (:asset, :state) in safe)
+        if (state == SmallCopyState.foreign) asset.copyId!: asset,
+    };
+    if (foreign.isNotEmpty) {
+      final gone = await _assetMediaRepository.deleteAll(foreign.keys.toList(), trash: false);
+      await _freed.forgetCopies(gone);
+      left.addAll((foreign..removeWhere((id, _) => gone.contains(id))).values);
+    }
+    return {...unclear, for (final asset in left) asset.remoteId};
+  }
+
+  /// Small copies of these items that this app may only remove after Android asked, by their ID in the phone's photos: from
+  /// before it was installed again. They can go with [deleteLocalAssets].
+  Future<List<String>> foreignSmallCopies(Iterable<String> remoteIds) async => [
+    for (final (:asset, :state) in (await _smallCopies.look(remoteIds)).copies)
+      if (state == SmallCopyState.foreign) asset.copyId!,
+  ];
+
+  /// Delete: into the phone's trash with them, as their photos go to that of Drime. Returns those of [remoteIds] of which
+  /// one is still on the phone.
+  Future<Set<String>> trashSmallCopies(Iterable<String> remoteIds) async {
+    final (:copies, :unclear) = await _smallCopies.look(remoteIds);
+    final left = await _smallCopies.remove([for (final copy in copies) copy.asset], trash: true);
+    return {...unclear, for (final asset in left) asset.remoteId};
+  }
+
+  Future<void> restoreSmallCopies(Iterable<String> remoteIds) => _smallCopies.restore(remoteIds);
 
   Future<SmallCopy?> _smallCopy(LocalAsset asset) async {
     try {

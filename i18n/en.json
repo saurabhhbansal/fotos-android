@@ -2408,6 +2408,7 @@
   "slideshow_title": "Slideshow",
   "slo_mo": "Slo-mo",
   "small_copies": "Leave a small copy of photos",
+  "small_copies_stay": "{count, plural, one {A small copy of # photo is still on this phone, in the folder Fotos previews.} other {Small copies of # photos are still on this phone, in the folder Fotos previews.}}",
   "small_copies_subtitle": "Other apps can still show and send it. It is in the folder “Fotos previews” and goes when the original comes back. Videos leave none.",
   "smart_album": "Smart album",
   "some_assets_already_have_a_location_warning": "Some of the selected assets already have a location",

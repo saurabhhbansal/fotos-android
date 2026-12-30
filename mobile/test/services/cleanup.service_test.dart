@@ -7,6 +7,7 @@ import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_proof.dart';
 import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
+import 'package:immich_mobile/platform/smart_api.g.dart';
 import 'package:immich_mobile/services/cleanup.service.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -281,6 +282,67 @@ void main() {
 
       expect(await sut.removeStoredInDrime(['a'], isCancelled: () => true), (deleted: 0, kept: 0));
       verifyZeroInteractions(assetMediaRepository);
+    });
+  });
+
+  group('small copies of photos that left the phone before', () {
+    HeldCopy copy(String id, SmallCopyState state) => (
+      asset: FreedAsset(
+        id: id,
+        remoteId: 'r$id',
+        checksum: 'c$id',
+        name: 'IMG_1.jpg',
+        takenAt: DateTime(2026),
+        copyId: 'copy $id',
+      ),
+      state: state,
+    );
+    final own = copy('own', .own);
+    final edited = copy('edited', .edited);
+    final foreign = copy('foreign', .foreign);
+    final lost = copy('lost', .own);
+    final all = ['rown', 'redited', 'rforeign', 'rlost', 'runclear', 'rnone'];
+
+    setUp(() {
+      registerFallbackValue(const <FreedAsset>[]);
+      when(
+        () => smallCopies.look(any()),
+      ).thenAnswer((_) async => (copies: [own, edited, foreign, lost], unclear: {'runclear'}));
+      when(() => smallCopies.remove(any(), trash: any(named: 'trash'))).thenAnswer(
+        (call) async => [
+          for (final asset in call.positionalArguments.first as List<FreedAsset>)
+            if (asset.id != 'own' && asset.id != 'lost') asset,
+        ],
+      );
+      when(() => freed.forgetCopies(any())).thenAnswer((_) async {});
+      when(() => proof.held(any())).thenAnswer((_) async => {'rown', 'redited', 'rforeign'});
+    });
+
+    test('Hide removes them for good, once Drime was asked for the originals', () async {
+      when(
+        () => assetMediaRepository.deleteAll(['copy foreign'], trash: false),
+      ).thenAnswer((_) async => ['copy foreign']);
+
+      expect(await sut.hideSmallCopies(all), {'redited', 'rlost', 'runclear'});
+      verify(
+        () => proof.held({'rown': 'cown', 'redited': 'cedited', 'rforeign': 'cforeign', 'rlost': 'clost'}),
+      ).called(1);
+      verify(() => smallCopies.remove([own.asset, edited.asset])).called(1);
+      verify(() => freed.forgetCopies(['copy foreign'])).called(1);
+    });
+
+    test('Hide leaves them when Drime can not be asked', () async {
+      when(() => proof.held(any())).thenThrow(const DrimeException(502, 'No connection.'));
+
+      expect(await sut.hideSmallCopies(all), {'rown', 'redited', 'rforeign', 'rlost', 'runclear'});
+      verifyNever(() => smallCopies.remove(any(), trash: any(named: 'trash')));
+      verifyZeroInteractions(assetMediaRepository);
+    });
+
+    test('Delete puts them into the trash of the phone', () async {
+      expect(await sut.foreignSmallCopies(all), ['copy foreign']);
+      expect(await sut.trashSmallCopies(all), {'redited', 'rforeign', 'runclear'});
+      verify(() => smallCopies.remove([own.asset, edited.asset, foreign.asset, lost.asset], trash: true)).called(1);
     });
   });
 

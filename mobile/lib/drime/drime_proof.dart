@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:immich_mobile/drime/drime_api.dart';
@@ -85,6 +86,15 @@ class DrimeProof {
     });
     return unchanged(asked.where((id) => held.contains(proven[id]!.remoteId)), proven);
   }
+
+  /// Which of these items Drime still holds, each with the content it had on this phone (base64 of the SHA-256). Throws a
+  /// [DrimeException] if Drime can't be asked.
+  Future<Set<String>> held(Map<String, String> checksums) => DrimeService.instance.stillHolds({
+    for (final MapEntry(key: id, value: checksum) in checksums.entries)
+      // (Drime has no hash of some files, and the app gives them one of its own)
+      if (!checksum.startsWith('drime:'))
+        id: base64Decode(checksum).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join(),
+  });
 
   /// Those of [ids] whose file is still the one that was compared. One that is gone meanwhile is not among them.
   Future<List<String>> unchanged(Iterable<String> ids, Map<String, ProvenFile> proven) async {

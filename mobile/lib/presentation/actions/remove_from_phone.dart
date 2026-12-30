@@ -53,6 +53,10 @@ Future<({int deleted, int kept})> removeFromPhone(
   }
 }
 
+/// What to tell when a small copy of these photos is still on the phone; null when there is none
+String? smallCopiesStay(BuildContext context, Set<String> remoteIds) =>
+    remoteIds.isEmpty ? null : context.t.small_copies_stay(count: remoteIds.length);
+
 class _ComparingDialog extends StatelessWidget {
   final ValueNotifier<int> done;
   final int total;

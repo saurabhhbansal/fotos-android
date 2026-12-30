@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
 import 'package:immich_mobile/presentation/actions/lock.action.dart';
@@ -130,6 +131,49 @@ void main() {
         ['camera', 'chat'],
         const <String, String>{},
       ]);
+    });
+
+    testWidgets('takes the small copy of a photo that left the phone before', (tester) async {
+      final asset = owned();
+
+      await pumpLock(tester, {asset});
+      await tester.pumpAndSettle();
+
+      verifyInOrder([
+        () => assetService.update([asset.id], visibility: const .some(.locked)),
+        () => cleanupService.hideSmallCopies([asset.id]),
+      ]);
+      expect(find.text(StaticTranslations.instance.move_to_lock_folder_action_prompt(count: 1)), findsOneWidget);
+    });
+
+    testWidgets('says that a small copy is still on the phone', (tester) async {
+      final asset = owned();
+      when(context.service.cleanup.hideSmallCopies).thenAnswer((_) async => {asset.id});
+
+      await pumpLock(tester, {asset});
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining(StaticTranslations.instance.small_copies_stay(count: 1)), findsOneWidget);
+    });
+
+    testWidgets('leaves small copies alone when unlocking', (tester) async {
+      await pumpLock(tester, {owned(visibility: .locked)});
+
+      verifyNever(context.service.cleanup.hideSmallCopies);
+    });
+
+    testWidgets('hides, and says what stays, when Drime can not be asked', (tester) async {
+      final merged = RemoteAssetFactory.create(ownerId: context.currentUser.id, localId: 'local-1');
+      when(context.service.cleanup.removeStoredInDrime).thenThrow(const DrimeException(502, 'No connection.'));
+
+      await pumpLock(tester, {merged});
+      await respondToDialog(tester, confirm: true);
+
+      verify(() => assetService.update([merged.id], visibility: const .some(.locked))).called(1);
+      expect(
+        find.textContaining(StaticTranslations.instance.move_to_lock_folder_partial_prompt(count: 1)),
+        findsOneWidget,
+      );
     });
 
     testWidgets('backs up what is only on the phone, then hides and removes it', (tester) async {
