@@ -12,5 +12,11 @@ abstract class BackupConfig with _$BackupConfig {
     @Default(false) bool requireCharging,
     @Default(30) int triggerDelay,
     @Default(false) bool syncAlbums,
+
+    /// See `BackupScope`. null: nobody chose yet
+    String? scope,
+
+    /// The person was asked whether to back up, and answered
+    @Default(false) bool decided,
   }) = _BackupConfig;
 }

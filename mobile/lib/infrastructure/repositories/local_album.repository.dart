@@ -11,6 +11,8 @@ import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/backup_scope.dart';
+import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.drift.dart';
@@ -79,14 +81,8 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     final assetsToDelete = CurrentPlatform.isIOS ? await _getUniqueAssetsInAlbum(albumId) : await getAssetIds(albumId);
     await _deleteAssets(assetsToDelete);
 
-    await _db.managers.localAlbumEntity
-        .filter(
-          (a) =>
-              a.id.equals(albumId) &
-              a.backupSelection.equals(BackupSelection.none) &
-              a.isExcludedFromTimeline.equals(false),
-        )
-        .delete();
+    final mayGo = await _mayGo();
+    await _db.localAlbumEntity.deleteWhere((row) => row.id.equals(albumId) & mayGo(row));
   });
 
   Future<void> syncDeletes(String albumId, Iterable<String> assetIdsToKeep) async {
@@ -130,6 +126,42 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     return isEdited && (await getBackupAlbums()).isNotEmpty ? BackupSelection.selected : album.backupSelection;
   }
 
+  Future<BackupScope?> _scope() async {
+    final query = _db.settingsEntity.select()..where((row) => row.key.equals(SettingsKey.backupScope.name));
+    return BackupScope.read((await query.getSingleOrNull())?.value);
+  }
+
+  /// Brings the folders in line with what the person chose to back up. Called whenever the folders of the phone were read
+  /// too, so that a new one is backed up right away if everything is.
+  Future<void> applyBackupScope() => _db.transaction(() async {
+    final scope = await _scope();
+    if (scope == null) {
+      return;
+    }
+    final albums = await _db.localAlbumEntity.select().get();
+    final selections = scope.selections([for (final album in albums) (id: album.id, name: album.name)]);
+    for (final album in albums) {
+      final selection = selections[album.id]!;
+      if (selection != album.backupSelection) {
+        await (_db.localAlbumEntity.update()..where((row) => row.id.equals(album.id))).write(
+          LocalAlbumEntityCompanion(backupSelection: Value(selection)),
+        );
+      }
+    }
+  });
+
+  /// Folders that are gone from the phone and that nothing depends on. The choice of the person is not lost with them: the
+  /// scope has it. But while only some folders are backed up, those stay listed, and one linked to an album does.
+  Future<Expression<bool> Function($LocalAlbumEntityTable row)> _mayGo() async {
+    final scope = await _scope();
+    final isAll = scope != null && !scope.only;
+    return ($LocalAlbumEntityTable row) {
+      final isUnchosen = row.backupSelection.equalsValue(BackupSelection.none);
+      final isUnlinked = row.backupSelection.equalsValue(BackupSelection.selected) & row.linkedRemoteAlbumId.isNull();
+      return (isAll ? isUnchosen | isUnlinked : isUnchosen) & row.isExcludedFromTimeline.equals(false);
+    };
+  }
+
   Future<void> upsert(
     LocalAlbum localAlbum, {
     Iterable<LocalAsset> toUpsert = const [],
@@ -156,6 +188,7 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
         );
       }
       await _removeAssets(localAlbum.id, toDelete);
+      await applyBackupScope();
     });
   }
 
@@ -214,12 +247,9 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
 
       // Only remove albums that are not explicitly selected or excluded from backups or excluded from the timeline.
       // Freeing up space can empty an album, and its photos in the cloud must stay out of the timeline then.
-      await _db.localAlbumEntity.deleteWhere(
-        (f) =>
-            f.marker_.isNotNull() &
-            f.backupSelection.equalsValue(BackupSelection.none) &
-            f.isExcludedFromTimeline.equals(false),
-      );
+      final mayGo = await _mayGo();
+      await _db.localAlbumEntity.deleteWhere((row) => row.marker_.isNotNull() & mayGo(row));
+      await applyBackupScope();
     });
   }
 

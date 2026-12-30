@@ -1,12 +1,15 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/constants/constants.dart';
+import 'package:immich_mobile/data/db/main/table/app/settings.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/album.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/exif.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/backup_scope.dart';
+import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 
@@ -24,6 +27,55 @@ void main() {
   tearDown(() async {
     debugDefaultTargetPlatformOverride = null;
     await ctx.dispose();
+  });
+
+  group('what to back up', () {
+    LocalAlbum folder(String id) => LocalAlbum(id: id, name: 'Folder $id', updatedAt: DateTime(2026));
+
+    Future<void> choose(BackupScope scope) async {
+      await ctx.db
+          .into(ctx.db.settingsEntity)
+          .insertOnConflictUpdate(
+            SettingsEntityCompanion.insert(key: SettingsKey.backupScope.name, value: .new(scope.write())),
+          );
+      await sut.applyBackupScope();
+    }
+
+    Future<Map<String, BackupSelection>> selections() async => {
+      for (final album in await sut.getAll()) album.id: album.backupSelection,
+    };
+
+    test('without a choice nothing changes', () async {
+      await sut.updateAll([folder('1')]);
+      expect(await selections(), {'1': BackupSelection.none});
+    });
+
+    test('a new folder is backed up at once, whichever way it is found', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await sut.updateAll([folder('1'), folder('2')]);
+      await choose(const BackupScope(leftOut: [(id: '2', name: 'Folder 2')]));
+      await sut.updateAll([folder('1'), folder('2'), folder('3')]);
+      await sut.upsert(folder('4'));
+      expect(await selections(), {
+        '1': BackupSelection.selected,
+        '2': BackupSelection.excluded,
+        '3': BackupSelection.selected,
+        '4': BackupSelection.selected,
+      });
+      // what is gone from the phone leaves the list, what is left out stays known
+      await sut.updateAll([folder('1')]);
+      expect(await selections(), {'1': BackupSelection.selected, '2': BackupSelection.excluded});
+      await sut.deleteAlbum('1');
+      expect((await selections()).keys, ['2']);
+    });
+
+    test('where only some are chosen a new folder is not', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await sut.updateAll([folder('1'), folder('2')]);
+      await choose(const BackupScope(only: true, chosen: [(id: '1', name: 'Folder 1')]));
+      await sut.updateAll([folder('2'), folder('3')]);
+      expect(await selections(), {'1': BackupSelection.selected, '2': BackupSelection.none, '3': BackupSelection.none});
+    });
   });
 
   group('upsert', () {

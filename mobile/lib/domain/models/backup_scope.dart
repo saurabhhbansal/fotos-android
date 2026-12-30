@@ -1,0 +1,122 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:immich_mobile/domain/models/album/local_album.model.dart';
+import 'package:immich_mobile/drime/small_copies.dart';
+
+typedef BackupFolder = ({String id, String name});
+
+/// What the person wants backed up, as in the iPhone app: everything but some folders, or only some folders. Kept as JSON
+/// in the settings; the folders say which of them that means now ([selections]).
+@immutable
+class BackupScope {
+  /// true: only [chosen]; else everything but [leftOut]. Both lists are kept when the person changes between the two.
+  final bool only;
+  final List<BackupFolder> chosen;
+  final List<BackupFolder> leftOut;
+
+  const BackupScope({this.only = false, this.chosen = const [], this.leftOut = const []});
+
+  /// Not simply everything
+  bool get limits => only || leftOut.isNotEmpty;
+
+  /// Only what is chosen, and nothing is
+  bool get isEmpty => only && chosen.isEmpty;
+
+  /// The list that counts now
+  List<BackupFolder> get picks => only ? chosen : leftOut;
+
+  BackupScope copyWith({bool? only, List<BackupFolder>? chosen, List<BackupFolder>? leftOut}) =>
+      BackupScope(only: only ?? this.only, chosen: chosen ?? this.chosen, leftOut: leftOut ?? this.leftOut);
+
+  /// Whether [folder] is meant by [list]: by its id, or, if no folder has that id any more, by its name.
+  static bool _has(List<BackupFolder> list, BackupFolder folder, Set<String> ids) => list.any(
+    (pick) => pick.id == folder.id || !ids.contains(pick.id) && pick.name.isNotEmpty && pick.name == folder.name,
+  );
+
+  /// Ticked in the list that counts now
+  bool isPicked(BackupFolder folder, Iterable<BackupFolder> all) => _has(picks, folder, {for (final f in all) f.id});
+
+  /// The folders as they count now, by id. New ones are backed up unless only some are.
+  Map<String, BackupSelection> selections(Iterable<BackupFolder> all) {
+    final ids = {for (final folder in all) folder.id};
+    return {
+      for (final folder in all)
+        folder.id: only
+            ? _has(chosen, folder, ids) || _isEditedCopies(folder, ids)
+                  ? BackupSelection.selected
+                  : BackupSelection.none
+            : _has(leftOut, folder, ids)
+            ? BackupSelection.excluded
+            : BackupSelection.selected,
+    };
+  }
+
+  /// The folder of the small copies is only listed once it holds one that was edited, and that is a photo like any other.
+  bool _isEditedCopies(BackupFolder folder, Set<String> ids) =>
+      folder.name == SmallCopies.folder && chosen.isNotEmpty && !_has(leftOut, folder, ids);
+
+  /// With [folder] ticked or not in the list that counts now
+  BackupScope pick(BackupFolder folder, bool isPicked, Iterable<BackupFolder> all) {
+    final ids = {for (final f in all) f.id};
+    List<BackupFolder> without(List<BackupFolder> list) =>
+        list.where((pick) => !_has([pick], folder, ids)).toList(growable: false);
+    final list = [...without(picks), if (isPicked) folder];
+    if (!only) {
+      return copyWith(leftOut: list);
+    }
+    // taken off by hand, so it does not come back by itself
+    final isCopies = folder.name == SmallCopies.folder;
+    return copyWith(chosen: list, leftOut: isCopies ? [...without(leftOut), if (!isPicked) folder] : null);
+  }
+
+  static List<BackupFolder> _folders(Object? json) => [
+    for (final folder in json as List? ?? const [])
+      (id: (folder as Map)['id'] as String, name: folder['name'] as String? ?? ''),
+  ];
+
+  /// What can't be read must not turn into "everything": nothing is backed up then until the person has chosen again.
+  static BackupScope? read(String? text) {
+    if (text == null) {
+      return null;
+    }
+    try {
+      final json = jsonDecode(text) as Map<String, dynamic>;
+      return BackupScope(
+        only: json['only'] as bool? ?? false,
+        chosen: _folders(json['chosen']),
+        leftOut: _folders(json['leftOut']),
+      );
+    } catch (_) {
+      return const BackupScope(only: true);
+    }
+  }
+
+  /// The choice made before there was a scope. null: none was made.
+  static BackupScope? ofFolders(Iterable<LocalAlbum> folders, {required bool isEnabled}) {
+    List<BackupFolder> those(BackupSelection selection) => [
+      for (final folder in folders)
+        if (folder.backupSelection == selection) (id: folder.id, name: folder.name),
+    ];
+    final chosen = those(BackupSelection.selected);
+    final leftOut = those(BackupSelection.excluded);
+    return isEnabled || chosen.isNotEmpty ? BackupScope(only: true, chosen: chosen, leftOut: leftOut) : null;
+  }
+
+  String write() {
+    List<Map<String, String>> list(List<BackupFolder> folders) => [
+      for (final folder in folders) {'id': folder.id, 'name': folder.name},
+    ];
+    return jsonEncode({'only': only, 'chosen': list(chosen), 'leftOut': list(leftOut)});
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is BackupScope &&
+      other.only == only &&
+      listEquals(other.chosen, chosen) &&
+      listEquals(other.leftOut, leftOut);
+
+  @override
+  int get hashCode => Object.hash(only, Object.hashAll(chosen), Object.hashAll(leftOut));
+}
