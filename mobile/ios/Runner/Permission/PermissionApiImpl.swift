@@ -1,6 +1,8 @@
 import Foundation
 
 class PermissionApiImpl: PermissionApi {
+  func setPrivate(isPrivate: Bool) throws {}
+
   func isIgnoringBatteryOptimizations() throws -> PermissionStatus {
     return PermissionStatus.granted;
   }

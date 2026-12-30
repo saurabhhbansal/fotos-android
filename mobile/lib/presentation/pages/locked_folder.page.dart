@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/drime/privacy_shield.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/bottom_sheet/locked_folder_bottom_sheet.widget.dart';
 import 'package:immich_mobile/presentation/widgets/hidden_on_phone_banner.widget.dart';
@@ -10,6 +11,7 @@ import 'package:immich_mobile/presentation/widgets/timeline/timeline.widget.dart
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
+import 'package:immich_mobile/providers/privacy_shield.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/common/mesmerizing_sliver_app_bar.dart';
@@ -26,12 +28,15 @@ class LockedFolderPage extends ConsumerStatefulWidget {
 class _LockedFolderPageState extends ConsumerState<LockedFolderPage> with WidgetsBindingObserver {
   static final _log = Logger('LockedFolderPage');
 
+  late final PrivacyShield _shield = ref.read(privacyShieldProvider);
+  bool _isShielded = false;
   bool _showOverlay = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_shield.raise().whenComplete(() => mounted ? setState(() => _isShielded = true) : null));
     unawaited(_finishHiding());
   }
 
@@ -47,6 +52,7 @@ class _LockedFolderPageState extends ConsumerState<LockedFolderPage> with Widget
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _shield.lower();
     super.dispose();
   }
 
@@ -80,7 +86,7 @@ class _LockedFolderPageState extends ConsumerState<LockedFolderPage> with Widget
           return timelineService;
         }),
       ],
-      child: _showOverlay
+      child: _showOverlay || !_isShielded
           ? const SizedBox()
           : PopScope(
               onPopInvokedWithResult: (didPop, _) => didPop ? ref.read(authProvider.notifier).lockPinCode() : null,
