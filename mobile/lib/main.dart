@@ -173,10 +173,12 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
     await _setNavigationBarColor();
 
     await FlutterLocalNotificationsPlugin().initialize(
-      settings: const InitializationSettings(
-        android: AndroidInitializationSettings('@drawable/notification_icon'),
-        iOS: DarwinInitializationSettings(),
-      ),
+      settings: ReconnectNotice.settings,
+      onDidReceiveNotificationResponse: (response) {
+        if (response.payload == ReconnectNotice.payload && ref.read(reconnectProvider)) {
+          unawaited(ref.read(appRouterProvider).push(const ReconnectRoute()));
+        }
+      },
     );
   }
 

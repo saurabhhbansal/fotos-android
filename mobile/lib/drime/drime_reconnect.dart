@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
@@ -41,11 +42,67 @@ class ReconnectNotifier extends Notifier<bool> {
       await worker.disable();
     } else {
       await worker.enable();
+      await ReconnectNotice.clear();
     }
   }
 }
 
 final reconnectProvider = NotifierProvider<ReconnectNotifier, bool>(ReconnectNotifier.new);
+
+/// The notification that the backup waits for a new sign-in. It comes once for each ended sign-in, only from the
+/// background, and only if notifications are allowed anyway.
+abstract final class ReconnectNotice {
+  static const _id = 7139;
+  static const payload = 'reconnect';
+
+  static const settings = InitializationSettings(
+    android: AndroidInitializationSettings('@drawable/notification_icon'),
+    iOS: DarwinInitializationSettings(),
+  );
+
+  /// For the work in the background. Returns whether the sign-in has ended, so that there is nothing to do any more.
+  static Future<bool> tell() async {
+    final drime = DrimeService.instance;
+    if ((await drime.call('state'))['needsReconnect'] != true) {
+      return false;
+    }
+    final plugin = FlutterLocalNotificationsPlugin();
+    final android = plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    if (await android?.areNotificationsEnabled() != true || (await drime.call('state/tell'))['tell'] != true) {
+      return true;
+    }
+    final t = StaticTranslations.instance;
+    await plugin.initialize(settings: settings);
+    await plugin.show(
+      id: _id,
+      title: t.reconnect_drime,
+      body: t.reconnect_drime_notice,
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          'drime_sign_in',
+          t.reconnect_drime_channel,
+          styleInformation: BigTextStyleInformation(t.reconnect_drime_notice),
+        ),
+      ),
+      payload: payload,
+    );
+    return true;
+  }
+
+  static Future<void> clear() => FlutterLocalNotificationsPlugin().cancel(id: _id).catchError((_) {});
+
+  /// Whether the app was opened with this notification
+  static Future<bool> hasOpenedApp() async {
+    try {
+      final details = await FlutterLocalNotificationsPlugin().getNotificationAppLaunchDetails();
+      return details?.didNotificationLaunchApp == true &&
+          details?.notificationResponse?.payload == payload &&
+          (await DrimeService.instance.call('state'))['needsReconnect'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+}
 
 /// Says that Drime wants a new sign-in, with the way there. Takes no space otherwise.
 class ReconnectCard extends ConsumerWidget {

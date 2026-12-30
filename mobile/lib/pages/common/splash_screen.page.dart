@@ -9,6 +9,7 @@ import 'package:immich_mobile/constants/locales.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/config/app_config.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
+import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/codegen_loader.g.dart';
@@ -382,8 +383,9 @@ class SplashScreenPageState extends ConsumerState<SplashScreenPage> {
       return;
     }
 
-    if (context.router.current.name == SplashScreenRoute.name) {
-      unawaited(context.router.replaceAll([const TabShellRoute(), ?widget.deepLink]));
+    final reconnect = await ReconnectNotice.hasOpenedApp() ? const ReconnectRoute() : null;
+    if (mounted && context.router.current.name == SplashScreenRoute.name) {
+      unawaited(context.router.replaceAll([const TabShellRoute(), ?widget.deepLink, ?reconnect]));
     }
   }
 
