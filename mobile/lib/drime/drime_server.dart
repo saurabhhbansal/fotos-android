@@ -316,6 +316,12 @@ class DrimeServer {
       case 'POST /api/drime/disconnect':
         await _inTurn(_disconnectAll);
         return _reply(request, const <String, Object?>{});
+      case 'POST /api/drime/unsent':
+        // before somebody signs out: is there anything Drime doesn't have, also after one more try?
+        if (library.hasUnsent) {
+          await _sendRest();
+        }
+        return _reply(request, {'unsent': library.hasUnsent});
       case 'POST /api/drime/mode':
         _viewOnly = (await _body(request))['viewOnly'] == true;
         library.isReadOnly = _viewOnly;
@@ -681,18 +687,20 @@ class DrimeServer {
       }
       rethrow;
     }
-    if (_account != null) {
+    final isSame = _account?.id == account.id;
+    if (_account != null && !isSame) {
       // what was changed here a moment ago belongs to the last sign-in
       await _sendRest();
     }
+    await library.clear(account: _account?.id, isSame: isSame);
     await api.tokens.replace(tokens);
     _synced = null;
     _offered.clear();
-    await library.clear();
+    await library.adopt(account.id);
     await shared.clear(account);
     await _clearRead();
     _isUnlocked = false;
-    if (_account?.id != account.id) {
+    if (!isSame) {
       _forgetPerson();
     }
     _account = account;
@@ -709,13 +717,13 @@ class DrimeServer {
     await _agents?.signedOut();
     await _agentSide.forget();
     await _sendRest();
+    await library.clear(account: _account?.id);
     await api.tokens.replace(null);
     _synced = null;
     _offered.clear();
     _account = null;
     _isUnlocked = false;
     _forgetPerson();
-    await library.clear();
     await shared.clear(null);
     await _clearRead();
     await _save();
@@ -730,6 +738,8 @@ class DrimeServer {
     if (tokens == null || tokens.refresh.isEmpty) {
       throw const DrimeException(409, 'An access token can only be ended on Drime’s website.');
     }
+    // afterwards nothing can be sent any more
+    await _sendRest();
     final (status, _) = await api.form('/oauth/revoke', {'token': tokens.refresh, 'client_id': DrimeOAuth.clientId});
     if (status != HttpStatus.ok) {
       throw DrimeException(status, 'Drime could not disconnect the other devices. Please try again.');

@@ -492,6 +492,9 @@ class DrimeService {
     );
   }
 
+  /// Changes that are not in Drime yet, after one more try to send them
+  Future<bool> hasUnsent() async => (await call('unsent'))['unsent'] == true;
+
   /// Does Drime answer?
   Future<bool> isReachable() async {
     try {

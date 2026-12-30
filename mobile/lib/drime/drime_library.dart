@@ -186,6 +186,7 @@ class DrimeLibrary {
   final String device;
   final File _cache;
   final File _kept;
+  final Directory _directory;
   final DateTime Function() _now;
 
   /// Told when photos came, went or changed
@@ -213,6 +214,13 @@ class DrimeLibrary {
   DrimeHidden hidden = DrimeHidden();
   DrimeNotes notes = DrimeNotes();
   DateTime? _listed;
+
+  /// Counts what the person changed. As long as [_sent] is behind, Drime does not have all of it.
+  int _edits = 0;
+  int _sent = 0;
+
+  /// Another account since then: what was asked for the last one is not taken over any more.
+  int _generation = 0;
   Future<void>? _listing;
   Completer<void>? _readable;
   Timer? _saving;
@@ -230,6 +238,7 @@ class DrimeLibrary {
     DateTime Function()? now,
   }) : _cache = File('${directory.path}/library.json'),
        _kept = File('${directory.path}/kept.json'),
+       _directory = directory,
        _now = now ?? DateTime.now;
 
   List<DrimeItem> get items => _items ??= DrimeItem.build(_files.values, _trash.values, hidden);
@@ -248,6 +257,8 @@ class DrimeLibrary {
       final json = jsonDecode(await _kept.readAsString()) as Map<String, dynamic>;
       hidden = DrimeHidden.read([(id: 0, json: json['hidden'] as Map<String, dynamic>, written: 0)]);
       notes = DrimeNotes(json['notes'] as Map<String, dynamic>);
+      // (files of earlier versions don't say it)
+      _edits = _sent + (json['isSent'] == true ? 0 : 1);
     } on FileSystemException {
       // nothing kept yet
     } catch (_) {
@@ -318,11 +329,24 @@ class DrimeLibrary {
     await _keeping;
   }
 
-  Future<void> clear() async {
+  /// Something the person changed is not in Drime yet.
+  bool get hasUnsent => _edits != _sent && !(hidden.isEmpty && notes.isEmpty);
+
+  File _asideOf(int account) => File('${_directory.path}/kept-$account.json');
+
+  /// Forgets the account. What it changed and Drime does not have yet is put aside for [account], until that one signs in
+  /// again ([adopt]): a hidden photo would come to light otherwise. It is never shown or sent for anybody else.
+  /// [isSame]: that account goes on with a new sign-in, so what it changed just stays.
+  Future<void> clear({int? account, bool isSame = false}) async {
+    _generation++;
     _saving?.cancel();
     _sharing?.cancel();
     _saving = _sharing = null;
-    await _keeping;
+    await _keeping.catchError((_) {}, test: (error) => error is FileSystemException);
+    if (account != null && hasUnsent && !isSame) {
+      await _takeBack(account);
+      await _write(_asideOf(account), {'hidden': hidden.toJson(), 'notes': notes.toJson()});
+    }
     _files.clear();
     _trash.clear();
     _moved.clear();
@@ -330,12 +354,44 @@ class DrimeLibrary {
     _stale();
     _listed = null;
     _trashed = null;
-    hidden = DrimeHidden();
-    notes = DrimeNotes();
-    for (final file in [_cache, _kept]) {
+    _listing = null;
+    _readable = null;
+    if (!isSame) {
+      hidden = DrimeHidden();
+      notes = DrimeNotes();
+      _sent = _edits;
+    }
+    for (final file in [_cache, if (!isSame) _kept]) {
       if (file.existsSync()) {
         await file.delete();
       }
+    }
+  }
+
+  /// Adds what [clear] put aside for this account; the later change counts, as between two phones. true: there was some
+  Future<bool> _takeBack(int account) async {
+    try {
+      final json = jsonDecode(await _asideOf(account).readAsString()) as Map<String, dynamic>;
+      hidden.merge(DrimeHidden.read([(id: 0, json: json['hidden'] as Map<String, dynamic>, written: 0)]));
+      notes.merge(json['notes'] as Map<String, dynamic>);
+      return true;
+    } on FileSystemException {
+      return false;
+    } catch (_) {
+      // damaged: it must not be in the way of signing in
+      await _asideOf(account).rename('${_asideOf(account).path}.bad');
+      return false;
+    }
+  }
+
+  /// After signing in: what this account changed here before, and Drime does not have yet, goes there with the next
+  /// listing.
+  Future<void> adopt(int account) async {
+    if (await _takeBack(account)) {
+      _edits++;
+      _stale();
+      await _keep();
+      await _asideOf(account).delete();
     }
   }
 
@@ -347,11 +403,12 @@ class DrimeLibrary {
   /// On this phone at once, one after the other
   Future<void> _keep() => _keeping = _keeping
       .catchError((_) {}, test: (error) => error is FileSystemException)
-      .then((_) => _write(_kept, {'hidden': hidden.toJson(), 'notes': notes.toJson()}));
+      .then((_) => _write(_kept, {'hidden': hidden.toJson(), 'notes': notes.toJson(), 'isSent': !hasUnsent}));
 
   /// [change]s what the person says about photos: on this phone now, in Drime a moment later.
   Future<void> edit(void Function(DateTime now) change) async {
     change(_now());
+    _edits++;
     _stale();
     await _keep();
     changed?.call();
@@ -364,10 +421,12 @@ class DrimeLibrary {
     if (isReadOnly || hidden.isEmpty && notes.isEmpty) {
       return;
     }
+    final generation = _generation;
     try {
       final hasNews = await _oneByOne(() async {
+        _check(generation);
         final top = await api.folder(root, null);
-        return _exchange(top, await api.children(top));
+        return _exchange(top, await api.children(top), generation);
       });
       if (hasNews) {
         changed?.call();
@@ -386,14 +445,22 @@ class DrimeLibrary {
     return result;
   }
 
+  void _check(int generation) {
+    if (generation != _generation) {
+      throw const DrimeException(0, 'The sign-in has changed.');
+    }
+  }
+
   /// true: another phone had news
-  Future<bool> _exchange(DrimeEntry top, List<DrimeEntry> children) async {
+  Future<bool> _exchange(DrimeEntry top, List<DrimeEntry> children, int generation) async {
     final lists = await _hiddenFile.read(children);
     if (lists.broken) {
       // so that no hidden photo is shown by mistake
       throw const DrimeException(0, 'The list of hidden photos in Drime could not be read.');
     }
     final notesRead = await _notesFile.read(children);
+    _check(generation);
+    final edits = _edits;
     final theirs = DrimeHidden.read(lists.copies);
     var news = hidden.merge(theirs);
     for (final copy in notesRead.copies) {
@@ -408,12 +475,18 @@ class DrimeLibrary {
     }
     if (!hidden.isEmpty && (lists.copies.length != 1 || theirs.merge(hidden))) {
       await _hiddenFile.write(hidden.toJson(), top, lists.copies);
+      _check(generation);
     }
     final copies = notesRead.copies;
     if (!notes.isEmpty && (copies.length != 1 || DrimeNotes(copies.single.json).merge(notes.toJson()))) {
       await _notesFile.write(notes.toJson(), top, copies);
     } else if (children.any((entry) => entry.isFolder && entry.name == folderName(device))) {
       await _mark(top, children);
+    }
+    _check(generation);
+    if (_sent < edits) {
+      _sent = edits;
+      await _keep();
     }
     return news;
   }
@@ -448,7 +521,16 @@ class DrimeLibrary {
     if (!force && isFresh) {
       return Future.value();
     }
-    return _listing ??= _list().whenComplete(() => _listing = null);
+    if (_listing case final listing?) {
+      return listing;
+    }
+    late final Future<void> listing;
+    listing = _list().whenComplete(() {
+      if (identical(_listing, listing)) {
+        _listing = null;
+      }
+    });
+    return _listing = listing;
   }
 
   /// For showing the library. The very first listing of a big one takes minutes: what is known so far is enough then,
@@ -462,7 +544,9 @@ class DrimeLibrary {
       refresh().then(
         (_) => readable.isCompleted ? null : readable.complete(),
         onError: (Object error, StackTrace stack) {
-          _readable = null;
+          if (identical(_readable, readable)) {
+            _readable = null;
+          }
           if (!readable.isCompleted) {
             readable.completeError(error, stack);
           }
@@ -475,6 +559,7 @@ class DrimeLibrary {
   /// Every photo and video below "Camera uploads", folder by folder. Except for the very first time, nothing changes here
   /// until all of it is known.
   Future<void> _list() async {
+    final generation = _generation;
     final isFirst = _listed == null;
     final found = <int, (DrimeEntry, String?)>{};
     final before = _files.keys.toSet();
@@ -499,7 +584,7 @@ class DrimeLibrary {
     if (top != null) {
       final (children, hasNews) = await _oneByOne(() async {
         final children = await api.children(top);
-        return (children, await _exchange(top, children));
+        return (children, await _exchange(top, children, generation));
       });
       if (hasNews) {
         changed?.call();
@@ -512,6 +597,7 @@ class DrimeLibrary {
       }
     }
     void show() {
+      _check(generation);
       if (isFirst) {
         _files.addAll(found);
         _stale();
@@ -534,6 +620,7 @@ class DrimeLibrary {
       show();
     }
     final trashed = await inTrash;
+    _check(generation);
     // known to hold a photo of this phone, or sent while the folders were being read
     for (final file in _files.values) {
       final id = file.$1.id;

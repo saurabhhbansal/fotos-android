@@ -279,6 +279,85 @@ void main() {
       expect(server.library.notes.isEmpty, isTrue);
     });
 
+    group('what Drime does not have yet', () {
+      late FakeFile hidden;
+      late FakeFile other;
+      const locked = openapi.AssetVisibility.locked;
+
+      Future<int> signIn(int account) async {
+        drime
+          ..account = account
+          ..authorizationEnded = false
+          ..access = 'access-new-$account';
+        return (await client.post(uri('/api/drime/token'), body: jsonEncode({'token': drime.access}))).statusCode;
+      }
+
+      /// The sign-in has ended; then a photo is hidden and another gets a caption.
+      setUp(() async {
+        final folder = drime.folder('iPhone', drime.folder('Camera uploads'));
+        hidden = drime.file('a.jpg', folder, [1]);
+        other = drime.file('b.jpg', folder, [2]);
+        await syncNow();
+        await api.usersApi.getMyUser();
+        drime
+          ..access = 'ended'
+          ..authorizationEnded = true;
+        await api.assetsApi.updateAssets(
+          AssetBulkUpdateDto(ids: [DrimeServer.assetId(hidden.id)], visibility: Optional.present(locked)),
+        );
+        await api.assetsApi.updateAsset(
+          DrimeServer.assetId(other.id),
+          UpdateAssetDto(description: const Optional.present('At the lake')),
+        );
+        await server.library.share();
+        expect(server.library.hasUnsent, isTrue);
+        expect(drime.named('fotos-android.json'), isEmpty);
+      });
+
+      Future<void> isAllThere() async {
+        expect(server.library.item(hidden.id)?.isHidden, isTrue);
+        await syncNow();
+        expect(await appAssets(), contains('b.jpg'));
+        expect(utf8.decode(drime.named('fotos-android.json').single.data), contains('At the lake'));
+        expect(utf8.decode(drime.named('drime-photos-hidden.json').single.data), contains('${hidden.id}'));
+        expect(server.library.hasUnsent, isFalse);
+      }
+
+      test('stays and is sent with the next sign-in', () async {
+        expect(await signIn(7), 200);
+        await server.library.refresh();
+        await isAllThere();
+      });
+
+      test('waits on the phone after signing out, also when the app was closed', () async {
+        expect(jsonDecode((await client.post(uri('/api/drime/unsent'))).body), {'unsent': true});
+        await api.authenticationApi.logout();
+        expect(server.library.notes.isEmpty, isTrue);
+        await server.stop();
+        await startServer();
+        expect(await signIn(7), 200);
+        await server.library.refresh();
+        await isAllThere();
+        expect(File('${directory.path}/kept-7.json').existsSync(), isFalse);
+        expect(jsonDecode((await client.post(uri('/api/drime/unsent'))).body), {'unsent': false});
+      });
+
+      test('is never sent for another account, and is there when the right one is back', () async {
+        expect(await signIn(8), 200);
+        await syncNow();
+        expect(server.library.item(hidden.id)?.isHidden, isFalse);
+        expect((server.library.hidden.isEmpty, server.library.notes.isEmpty), (true, true));
+        for (final name in ['fotos-android.json', 'drime-photos-hidden.json']) {
+          for (final file in drime.named(name)) {
+            expect(utf8.decode(file.data), isNot(anyOf(contains('At the lake'), contains('${hidden.id}'))));
+          }
+        }
+        expect(await signIn(7), 200);
+        await server.library.refresh();
+        await isAllThere();
+      });
+    });
+
     test('with an access token, a wrong one changes nothing', () async {
       final before = store.tokens;
       final wrong = await client.post(uri('/api/drime/token'), body: jsonEncode({'token': 'nonsense'}));
@@ -996,7 +1075,10 @@ void main() {
 
       expect(await call('POST', '/search/metadata', {'page': 0, 'size': -5}), 200);
       expect((await client.get(uri('/api'))).statusCode, 404);
-      expect(await call('PATCH', '/memories/00000000-0000-4000-8002-200101012000', {'seenAt': '2026-12-27T00:00:00Z'}), 404);
+      expect(
+        await call('PATCH', '/memories/00000000-0000-4000-8002-200101012000', {'seenAt': '2026-12-27T00:00:00Z'}),
+        404,
+      );
     });
 
     test('damaged notes on this phone: nothing hidden comes to light', () async {
@@ -1280,6 +1362,52 @@ void main() {
       expect((await share(shared, 'unlink'))['link'], null);
     });
 
+    for (final count in [5, 60]) {
+      test('cancel while $count photos are copied: nothing to share, and the next try adds the rest', () async {
+        final photos = [
+          for (var i = 0; i < count; i++) drime.file('p$i.jpg', phone, [i, count], taken: taken),
+        ];
+        final id = await album(photos);
+        drime.delays['file-entries/duplicate'] = const Duration(milliseconds: 300);
+        final copying = share(id, 'copy', {'job': 'x', 'isPlain': true});
+        while (drime.asked('file-entries/duplicate') == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        await share(id, 'stop', {'job': 'x'});
+        final cancelled = await copying;
+        expect((cancelled['error'], cancelled['state']), ('Cancelled.', null));
+        final folder = drime.named('Goa').single;
+        final first = min(count, 20);
+        expect(inFolder(folder), hasLength(first), reason: 'what Drime was at stays');
+        expect((await share(id, 'show'))['missing'], count - first);
+        expect(drime.links, isEmpty);
+
+        drime.delays.clear();
+        final copied = await share(id, 'copy', {'job': 'y', 'isPlain': true});
+        expect((copied['error'], (copied['state'] as Map)['photos']), (null, count));
+        expect(inFolder(folder).map((file) => file.name).toSet(), hasLength(count));
+        expect(inFolder(folder), hasLength(count));
+      });
+    }
+
+    test('an album without a single photo in it is not ready to be shared', () async {
+      final photo = drime.file('a.jpg', phone, [1], taken: taken);
+      final id = await album([photo]);
+      drime.mayDuplicate = false;
+      final failed = await share(id, 'copy', {'job': '1'});
+      expect(failed['state'], null);
+      expect(failed['error'], contains('Nothing is in the shared album'));
+
+      drime.mayDuplicate = true;
+      expect(((await share(id, 'copy', {'job': '2'}))['state'] as Map)['photos'], 1);
+      // taken out again elsewhere
+      inFolder(drime.named('Goa').single).firstWhere((file) => file.name == 'a.jpg').trashed = true;
+      await server.shared.refresh(force: true);
+      final empty = await share(id, 'copy', {'job': '3'});
+      expect(empty['state'], null);
+      expect(empty['error'], contains('Nothing is in the shared album'));
+    });
+
     test('deleting an album takes away a public link this phone does not know of', () async {
       final photo = drime.file('a.jpg', phone, [1], taken: taken);
       final id = await album([photo]);
@@ -1362,52 +1490,6 @@ void main() {
 
     test('nothing can be added where the owner does not allow it, or on a phone that only shows', () async {
       final own = drime.file('mine.jpg', phone, [1], taken: taken);
-    for (final count in [5, 60]) {
-      test('cancel while $count photos are copied: nothing to share, and the next try adds the rest', () async {
-        final photos = [
-          for (var i = 0; i < count; i++) drime.file('p$i.jpg', phone, [i, count], taken: taken),
-        ];
-        final id = await album(photos);
-        drime.delays['file-entries/duplicate'] = const Duration(milliseconds: 300);
-        final copying = share(id, 'copy', {'job': 'x', 'isPlain': true});
-        while (drime.asked('file-entries/duplicate') == 0) {
-          await Future<void>.delayed(const Duration(milliseconds: 5));
-        }
-        await share(id, 'stop', {'job': 'x'});
-        final cancelled = await copying;
-        expect((cancelled['error'], cancelled['state']), ('Cancelled.', null));
-        final folder = drime.named('Goa').single;
-        final first = min(count, 20);
-        expect(inFolder(folder), hasLength(first), reason: 'what Drime was at stays');
-        expect((await share(id, 'show'))['missing'], count - first);
-        expect(drime.links, isEmpty);
-
-        drime.delays.clear();
-        final copied = await share(id, 'copy', {'job': 'y', 'isPlain': true});
-        expect((copied['error'], (copied['state'] as Map)['photos']), (null, count));
-        expect(inFolder(folder).map((file) => file.name).toSet(), hasLength(count));
-        expect(inFolder(folder), hasLength(count));
-      });
-    }
-
-    test('an album without a single photo in it is not ready to be shared', () async {
-      final photo = drime.file('a.jpg', phone, [1], taken: taken);
-      final id = await album([photo]);
-      drime.mayDuplicate = false;
-      final failed = await share(id, 'copy', {'job': '1'});
-      expect(failed['state'], null);
-      expect(failed['error'], contains('Nothing is in the shared album'));
-
-      drime.mayDuplicate = true;
-      expect(((await share(id, 'copy', {'job': '2'}))['state'] as Map)['photos'], 1);
-      // taken out again elsewhere
-      inFolder(drime.named('Goa').single).firstWhere((file) => file.name == 'a.jpg').trashed = true;
-      await server.shared.refresh(force: true);
-      final empty = await share(id, 'copy', {'job': '3'});
-      expect(empty['state'], null);
-      expect(empty['error'], contains('Nothing is in the shared album'));
-    });
-
       final folder = drime.folder('Party');
       drime.sharedWithMe.add(folder.id);
       drime.readOnly.add(folder.id);
