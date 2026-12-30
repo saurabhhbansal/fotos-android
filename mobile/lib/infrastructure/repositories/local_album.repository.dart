@@ -11,6 +11,7 @@ import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.drift.dart';
 import 'package:immich_mobile/utils/datetime_helpers.dart';
@@ -117,6 +118,13 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     });
   }
 
+  /// The folder of the small copies is only listed once it holds one that was edited, and that one is a photo like any other:
+  /// where folders are backed up, it starts as one of them. Whoever takes the tick off keeps it off.
+  Future<BackupSelection> _firstSelection(LocalAlbum album) async {
+    final isEdited = album.name == SmallCopies.folder && album.backupSelection == BackupSelection.none;
+    return isEdited && (await getBackupAlbums()).isNotEmpty ? BackupSelection.selected : album.backupSelection;
+  }
+
   Future<void> upsert(
     LocalAlbum localAlbum, {
     Iterable<LocalAsset> toUpsert = const [],
@@ -131,7 +139,10 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     );
 
     return _db.transaction(() async {
-      await _db.localAlbumEntity.insertOne(companion, onConflict: DoUpdate((_) => companion));
+      await _db.localAlbumEntity.insertOne(
+        companion.copyWith(backupSelection: Value(await _firstSelection(localAlbum))),
+        onConflict: DoUpdate((_) => companion),
+      );
       if (toUpsert.isNotEmpty) {
         await _upsertAssets(toUpsert);
         await _db.localAlbumAssetEntity.insertAll(
@@ -151,13 +162,14 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     return _db.transaction(() async {
       await _db.localAlbumEntity.update().write(const LocalAlbumEntityCompanion(marker_: Value(true)));
 
+      final selections = {for (final album in albums) album.id: await _firstSelection(album)};
       await _db.batch((batch) {
         for (final album in albums) {
           final companion = LocalAlbumEntityCompanion.insert(
             id: album.id,
             name: album.name,
             updatedAt: Value(album.updatedAt),
-            backupSelection: album.backupSelection,
+            backupSelection: selections[album.id]!,
             isIosSharedAlbum: Value(album.isIosSharedAlbum),
             marker_: const Value(null),
           );
