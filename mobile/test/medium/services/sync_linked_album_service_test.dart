@@ -102,6 +102,48 @@ void main() {
     });
   });
 
+  group('an album shared through Drime', () {
+    const shared = '00000000-0000-4000-8005-0000000000aa';
+    late String user;
+    late String camera;
+
+    setUp(() async {
+      user = (await ctx.newUser()).id;
+      await ctx.newRemoteAlbum(id: shared, name: 'Camera', ownerId: user, createdAt: DateTime(2026));
+      camera = (await ctx.newLocalAlbum(name: 'Camera', backupSelection: .selected)).id;
+      final photo = await ctx.newLocalAsset();
+      await ctx.newLocalAlbumAsset(albumId: camera, assetId: photo.id);
+      await ctx.newRemoteAsset(ownerId: user, checksum: photo.checksum);
+    });
+
+    Future<void> manage() async => sut.manageLinkedAlbums(await ctx.db.localAlbumRepository.getBackupAlbums(), user);
+
+    test('is not taken for the one of the library with the same name', () async {
+      final own = await ctx.newRemoteAlbum(name: 'Camera', ownerId: user, createdAt: DateTime(2025));
+      await manage();
+      expect(await links(), [own.id]);
+
+      await ctx.db.localAlbumRepository.unlinkRemoteAlbum(camera);
+      when(() => albumApi.addAssets(own.id, any())).thenAnswer((_) async => (added: <String>[], failed: <String>[]));
+      await sut.syncLinkedAlbums(user);
+      expect(await links(), [own.id]);
+      verifyNever(() => albumApi.addAssets(shared, any()));
+    });
+
+    test('is not linked when it is the only one with that name', () async {
+      await sut.syncLinkedAlbums(user);
+      expect(await links(), [null]);
+      verifyZeroInteractions(albumApi);
+    });
+
+    test('is unlinked when an earlier version linked it, and gets no more photos', () async {
+      await ctx.db.localAlbumRepository.linkRemoteAlbum(camera, shared);
+      await sut.syncLinkedAlbums(user);
+      expect(await links(), [null]);
+      verifyZeroInteractions(albumApi);
+    });
+  });
+
   group('manageLinkedAlbums', () {
     test('links to the newest of two server albums with the same name', () async {
       final user = await ctx.newUser();

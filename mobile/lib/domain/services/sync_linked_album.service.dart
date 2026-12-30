@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
+import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_album.repository.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
@@ -42,7 +44,13 @@ class SyncLinkedAlbumService {
 
     await Future.wait(
       selectedAlbums.map((localAlbum) async {
-        final linkedRemoteAlbumId = localAlbum.linkedRemoteAlbumId ?? await _relinkByName(localAlbum, userId);
+        var linkedRemoteAlbumId = localAlbum.linkedRemoteAlbumId;
+        if (linkedRemoteAlbumId != null && SharedAlbums.isId(linkedRemoteAlbumId)) {
+          // what is in the shared album already stays there: taking it out is up to the person
+          await _localAlbumRepository.unlinkRemoteAlbum(localAlbum.id);
+          linkedRemoteAlbumId = null;
+        }
+        linkedRemoteAlbumId ??= await _relinkByName(localAlbum, userId);
         if (linkedRemoteAlbumId == null) {
           _log.warning("No linked remote album ID found for local album: ${localAlbum.name}");
           return;
@@ -69,8 +77,15 @@ class SyncLinkedAlbumService {
     );
   }
 
+  /// The albums of the library with this name. Never one that is shared: a whole folder of the phone would go to other
+  /// people without anybody having chosen that.
+  Future<List<RemoteAlbum>> _named(String name, String ownerId) async => [
+    for (final album in await _remoteAlbumRepository.getAllByName(name, ownerId))
+      if (!SharedAlbums.isId(album.id)) album,
+  ];
+
   Future<String?> _relinkByName(LocalAlbum localAlbum, String ownerId) async {
-    final remoteAlbums = await _remoteAlbumRepository.getAllByName(localAlbum.name, ownerId);
+    final remoteAlbums = await _named(localAlbum.name, ownerId);
     if (remoteAlbums.length != 1) {
       return null;
     }
@@ -92,11 +107,12 @@ class SyncLinkedAlbumService {
 
   /// Processes a single local album to ensure proper linking with remote albums
   Future<void> _processLocalAlbum(LocalAlbum localAlbum, String ownerId) {
-    final hasLinkedRemoteAlbum = localAlbum.linkedRemoteAlbumId != null;
+    final linkedRemoteAlbumId = localAlbum.linkedRemoteAlbumId;
 
-    if (hasLinkedRemoteAlbum) {
+    if (linkedRemoteAlbumId != null && !SharedAlbums.isId(linkedRemoteAlbumId)) {
       return _handleLinkedAlbum(localAlbum);
     } else {
+      // (linking it anew replaces a link to a shared album)
       return _handleUnlinkedAlbum(localAlbum, ownerId);
     }
   }
@@ -114,7 +130,7 @@ class SyncLinkedAlbumService {
 
   /// Handles albums that are not linked to any remote album
   Future<void> _handleUnlinkedAlbum(LocalAlbum localAlbum, String ownerId) async {
-    final existingRemoteAlbum = (await _remoteAlbumRepository.getAllByName(localAlbum.name, ownerId)).firstOrNull;
+    final existingRemoteAlbum = (await _named(localAlbum.name, ownerId)).firstOrNull;
 
     if (existingRemoteAlbum != null) {
       return _linkToExistingRemoteAlbum(localAlbum, existingRemoteAlbum);
