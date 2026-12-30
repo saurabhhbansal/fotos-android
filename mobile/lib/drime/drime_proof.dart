@@ -1,6 +1,12 @@
+import 'dart:io';
+
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
+
+/// A file as it was when it was compared. `changed` is the time the system itself keeps: an app that puts the old date back
+/// after an edit can't set it.
+typedef SeenFile = ({String path, int size, DateTime modified, DateTime changed});
 
 /// Before a photo leaves this phone because Drime has it: Drime reads its copy and compares it byte for byte with the file
 /// here. What it can't confirm now stays on the phone.
@@ -10,9 +16,9 @@ class DrimeProof {
 
   const DrimeProof(this._localAssets, this._storage);
 
-  /// Those of [localIds] that may go, in the same order. [uploaded]: photos sent just now, which the app's own listing may
+  /// Those of [localIds] that may go, in the same order, with their file as it was before it was read. [uploaded]: photos sent just now, which the app's own listing may
   /// not have yet. None if [isCancelled] says so on the way.
-  Future<List<String>> proven(
+  Future<Map<String, SeenFile>> proven(
     List<String> localIds, {
     Map<String, String> uploaded = const {},
     void Function(int done, int total)? progress,
@@ -25,6 +31,7 @@ class DrimeProof {
         if (wanted.contains(key)) key: value,
     };
     final proven = <String>{};
+    final seen = <String, SeenFile>{};
     var done = localIds.length - inDrime.length;
     progress?.call(done, localIds.length);
 
@@ -44,6 +51,7 @@ class DrimeProof {
         final key = '$remoteId#${(localOf[remoteId] ??= []).length}';
         localOf[remoteId]!.add(localId);
         paths[key] = file.path;
+        seen[localId] = await _look(file.path);
       }
       await for (final (:id, :isProven) in DrimeService.instance.prove(paths)) {
         final [remoteId, index] = id.split('#');
@@ -52,10 +60,32 @@ class DrimeProof {
         }
         progress?.call(++done, localIds.length);
         if (isCancelled?.call() ?? false) {
-          return const [];
+          return const {};
         }
       }
     }
-    return localIds.where(proven.contains).toList();
+    return {
+      for (final id in localIds)
+        if (proven.contains(id)) id: seen[id]!,
+    };
+  }
+
+  /// Those of [ids] whose file is still the one that was compared: asked right before they go, because comparing many takes a
+  /// while. One that is gone meanwhile is not among them.
+  Future<List<String>> unchanged(Iterable<String> ids, Map<String, SeenFile> seen) async {
+    final same = <String>[];
+    for (final id in ids) {
+      final before = seen[id];
+      if (before != null && before.size >= 0 && await _look(before.path) == before) {
+        same.add(id);
+      }
+    }
+    return same;
+  }
+
+  static Future<SeenFile> _look(String path) async {
+    final now = await FileStat.stat(path);
+    final isThere = now.type == FileSystemEntityType.file;
+    return (path: path, size: isThere ? now.size : -1, modified: now.modified, changed: now.changed);
   }
 }

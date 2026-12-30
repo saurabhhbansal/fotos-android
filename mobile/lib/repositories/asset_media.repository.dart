@@ -34,6 +34,7 @@ class AssetMediaRepository {
   final NativeSyncApi _nativeSyncApi;
   final StorageRepository _storageRepository;
   static final Logger _log = Logger("AssetMediaRepository");
+  static final int _deletePartSize = CurrentPlatform.isAndroid ? 500 : 10000;
 
   const AssetMediaRepository(this._nativeSyncApi, this._storageRepository);
 
@@ -42,7 +43,7 @@ class AssetMediaRepository {
       final DeviceInfoPlugin deviceInfo = DeviceInfoPlugin();
       final AndroidDeviceInfo androidInfo = await deviceInfo.androidInfo;
       final int sdkVersion = androidInfo.version.sdkInt;
-      return sdkVersion >= 31;
+      return sdkVersion >= 30;
     }
     return false;
   }
@@ -53,7 +54,12 @@ class AssetMediaRepository {
         ids.map((e) => AssetEntity(id: e, width: 1, height: 1, typeInt: 0)).toList(),
       );
     }
-    return PhotoManager.editor.deleteWithIds(ids);
+    // (older Androids look the files up in their database, which takes 999 at a time)
+    final deleted = <String>[];
+    for (var at = 0; at < ids.length; at += _deletePartSize) {
+      deleted.addAll(await PhotoManager.editor.deleteWithIds(ids.skip(at).take(_deletePartSize).toList()));
+    }
+    return deleted;
   }
 
   Future<bool> _restoreFromTrashById(String mediaId, int type) async {
