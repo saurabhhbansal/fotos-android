@@ -67,6 +67,22 @@ void main() {
     return asset.id;
   }
 
+  test('photos that Drime does not have yet: backed up folders only, and only when their content was read', () async {
+    final camera = (await ctx.newLocalAlbum(name: 'Camera', backupSelection: .selected)).id;
+    final chat = (await ctx.newLocalAlbum(name: 'Chat', backupSelection: .none)).id;
+    final here = await newPhonePhoto(camera, checksum: 'here');
+    await newPhonePhoto(camera, checksum: 'in Drime');
+    await newCloudPhoto(checksum: 'in Drime');
+    await newPhonePhoto(camera, checksum: 'hidden');
+    await ctx.newRemoteAsset(ownerId: userId, checksum: 'hidden', visibility: .locked);
+    await newPhonePhoto(chat, checksum: 'chat');
+    final unread = await ctx.newLocalAsset(checksumOption: const .none());
+    await ctx.newLocalAlbumAsset(albumId: camera, assetId: unread.id);
+
+    final found = await sut.getOnlyOnPhone(userId);
+    expect(found.map((photo) => (photo.asset.id, photo.folder)), [(here, 'Camera')]);
+  });
+
   group('album', () {
     late String excluded;
     late String other;

@@ -5,6 +5,8 @@ enum PhotoKind {
   selfies,
   livePhotos,
   portrait,
+  spatial,
+  longExposure,
   panoramas,
   timeLapse,
   sloMo,
@@ -14,6 +16,7 @@ enum PhotoKind {
   screenRecordings,
   animated,
   raw,
+  proRes,
   capturedByMe(isUtility: true),
   identityDocuments(isUtility: true),
   receipts(isUtility: true),
@@ -24,7 +27,8 @@ enum PhotoKind {
   recentlyViewed(isUtility: true),
   recentlyEdited(isUtility: true),
   recentlyShared(isUtility: true),
-  documents(isUtility: true);
+  documents(isUtility: true),
+  imports(isUtility: true);
 
   final bool isUtility;
   const PhotoKind({this.isUtility = false});
@@ -39,14 +43,37 @@ typedef PhotoFacts = ({
   int? width,
   int? height,
   String? make,
+  String? model,
   String? lens,
+  String? codec,
+  bool isSpatial,
+
+  /// Whether the file itself was looked into. What was not is no import yet.
+  bool isRead,
 });
 
 /// Android says of no file what Apple's Photos says of its own. It is told by the names cameras give, by what the file
 /// itself says about the camera, and by the text on the picture.
 abstract final class CategoryRules {
   static const _raw = {
-    'dng', 'cr2', 'cr3', 'crw', 'nef', 'nrw', 'arw', 'srf', 'sr2', 'raf', 'orf', 'rw2', 'pef', 'srw', 'x3f', '3fr', 'erf', 'iiq', //
+    'dng',
+    'cr2',
+    'cr3',
+    'crw',
+    'nef',
+    'nrw',
+    'arw',
+    'srf',
+    'sr2',
+    'raf',
+    'orf',
+    'rw2',
+    'pef',
+    'srw',
+    'x3f',
+    '3fr',
+    'erf',
+    'iiq', //
   };
 
   /// Words in the name of a file. "slow_motion", "Slow-Motion" and "slow motion" are the same.
@@ -56,6 +83,7 @@ abstract final class CategoryRules {
     final dot = photo.name.lastIndexOf('.');
     final extension = dot < 0 ? '' : photo.name.substring(dot + 1).toLowerCase();
     final make = (photo.make ?? '').trim();
+    final isOwn = _isOwnCamera(make, photo.model ?? '', folder);
     bool says(List<String> words) => words.any(name.contains);
 
     if (photo.isVideo) {
@@ -68,7 +96,10 @@ abstract final class CategoryRules {
         if (says(const [' timelapse', ' time lapse', ' hyperlapse'])) .timeLapse,
         if (says(const [' slowmo', ' slow mo', ' slomo', ' slo mo'])) .sloMo,
         if (says(const [' cinematic '])) .cinematic,
-        if (!isScreen && _isOwnCamera(make, folder)) .capturedByMe,
+        if (photo.isSpatial) .spatial,
+        if (_proRes.contains(photo.codec)) .proRes,
+        if (!isScreen && isOwn) .capturedByMe,
+        if (!isScreen && !isOwn && photo.isRead) .imports,
       };
     }
     final isScreen =
@@ -83,17 +114,37 @@ abstract final class CategoryRules {
       if (photo.isLive) .livePhotos,
       // (the word alone may stand in any name)
       if (says(const [' portrait ']) && (make.isNotEmpty || name.startsWith(' pxl '))) .portrait,
+      if (photo.isSpatial) .spatial,
+      if (says(const [' long exposure'])) .longExposure,
       if (says(const [' pano ', ' panorama']) || isWide && !isScreen && make.isNotEmpty) .panoramas,
       if (name.contains(RegExp(r' burst\d* '))) .bursts,
       if (isScreen) .screenshots,
       if (extension == 'gif') .animated,
       if (_raw.contains(extension)) .raw,
-      if (!isScreen && _isOwnCamera(make, folder)) .capturedByMe,
+      if (!isScreen && isOwn) .capturedByMe,
+      if (!isScreen && !isOwn && photo.isRead) .imports,
     };
   }
 
-  /// Messengers and web pages take the camera's name out of a picture. Most videos never had one: there the folder tells.
-  static bool _isOwnCamera(String make, String folder) => make.isNotEmpty || folder.trim() == 'camera';
+  /// Apple's codes: 422 HQ, 422, LT, Proxy, 4444, 4444 XQ, RAW, RAW HQ
+  static const _proRes = {'apch', 'apcn', 'apcs', 'apco', 'ap4h', 'ap4x', 'aprn', 'aprh'};
+
+  /// Those who make cameras and no phones. Sony makes both.
+  static final _cameraMaker = RegExp(
+    r'^(canon|nikon|fujifilm|olympus|om digital|panasonic|leica|pentax|ricoh|hasselblad|sigma|kodak|casio|gopro|dji|insta360|'
+    r'arashi|phase one|blackmagic)',
+  );
+  static final _sonyCamera = RegExp(r'^(ilc|dsc|slt|nex|zv|dslr|hdr|fdr|ilme)');
+
+  /// Taken with a phone. Messengers and web pages take the camera's name out of a picture. Most videos never had one: there
+  /// the folder tells. Pictures of other cameras are imports, as on the iPhone (`FileMarkRules.isImport`).
+  static bool _isOwnCamera(String make, String model, String folder) {
+    final maker = make.toLowerCase();
+    if (_cameraMaker.hasMatch(maker) || maker.startsWith('sony') && _sonyCamera.hasMatch(model.trim().toLowerCase())) {
+      return false;
+    }
+    return maker.isNotEmpty || folder.trim() == 'camera';
+  }
 
   static final _money = RegExp(r'(?:[$€£₹¥]|rs\.?|inr)\s?\d|\d[.,]\d{2}\b');
   static final _receipt = RegExp(
@@ -138,18 +189,51 @@ abstract final class CategoryRules {
   }
 
   static const _names = [
-    'passport', 'identity card', 'identification card', 'national id', 'driving licence', 'driving license', 'driver license', //
+    'passport',
+    'identity card',
+    'identification card',
+    'national id',
+    'driving licence',
+    'driving license',
+    'driver license', //
     'driver s license', 'driver licence', 'driver s licence', 'residence permit', 'aadhaar', 'permanent account number',
-    'election commission of india', 'unique identification authority of india', 'personalausweis', 'reisepass', 'fuhrerschein',
-    'aufenthaltstitel', 'carte nationale d identite', 'passeport', 'permis de conduire', 'documento nacional de identidad',
+    'election commission of india',
+    'unique identification authority of india',
+    'personalausweis',
+    'reisepass',
+    'fuhrerschein',
+    'aufenthaltstitel',
+    'carte nationale d identite',
+    'passeport',
+    'permis de conduire',
+    'documento nacional de identidad',
     'pasaporte',
   ];
   static const _facts = [
-    ['date of birth', 'dob', 'birth date', 'year of birth', 'geburtsdatum', 'geburtstag', 'date de naissance', 'fecha de nacimiento'],
+    [
+      'date of birth',
+      'dob',
+      'birth date',
+      'year of birth',
+      'geburtsdatum',
+      'geburtstag',
+      'date de naissance',
+      'fecha de nacimiento',
+    ],
     ['nationality', 'citizenship', 'staatsangehorigkeit', 'nationalite', 'nacionalidad'],
     ['sex', 'gender', 'male', 'female', 'geschlecht', 'sexe', 'sexo'],
     ['date of issue', 'issue date', 'issued', 'doi', 'ausstellungsdatum', 'date de delivrance'],
-    ['date of expiry', 'expiry date', 'expiration date', 'exp', 'valid till', 'valid until', 'validity', 'gultig bis', 'date d expiration'],
+    [
+      'date of expiry',
+      'expiry date',
+      'expiration date',
+      'exp',
+      'valid till',
+      'valid until',
+      'validity',
+      'gultig bis',
+      'date d expiration',
+    ],
     ['father s name', 'place of birth', 'geburtsort', 'lieu de naissance', 'surname', 'given names', 'given name'],
     ['signature', 'holder s signature', 'unterschrift'],
   ];

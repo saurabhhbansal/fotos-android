@@ -23,7 +23,9 @@ extension _Categories on DrimeServer {
     final found = await _kinds();
     if (body['kind'] case final String name) {
       return DrimeServer._reply(request, {
-        'ids': [for (final entry in found[PhotoKind.values.asNameMap()[name]] ?? const <int>[]) DrimeServer.assetId(entry)],
+        'ids': [
+          for (final entry in found[PhotoKind.values.asNameMap()[name]] ?? const <int>[]) DrimeServer.assetId(entry),
+        ],
       });
     }
     return DrimeServer._reply(request, {
@@ -71,7 +73,12 @@ extension _Categories on DrimeServer {
         width: read?.width,
         height: read?.height,
         make: read?.make,
+        model: read?.model,
         lens: read?.lens,
+        codec: read?.codec,
+        isSpatial: read?.isSpatial ?? false,
+        // (one that could not be made sense of has no size)
+        isRead: read?.width != null,
       ));
       if (!item.isVideo) {
         if (texts[entry] case final text?) {
@@ -99,9 +106,7 @@ extension _Categories on DrimeServer {
         add(kind, entry);
       }
     });
-    return {
-      for (final kind in PhotoKind.values) kind: ?found[kind],
-    };
+    return {for (final kind in PhotoKind.values) kind: ?found[kind]};
   }
 
   Future<Map<int, PhotoKind>> _looks(SmartIndex smart) async {
@@ -109,7 +114,9 @@ extension _Categories on DrimeServer {
       final wanted? => smart.store.like(wanted, minimum: CategoryRules.least, window: 2),
       null => const {},
     };
-    final kinds = {for (final MapEntry(key: kind, value: sentence) in CategoryRules.looks.entries) kind: await like(sentence)};
+    final kinds = {
+      for (final MapEntry(key: kind, value: sentence) in CategoryRules.looks.entries) kind: await like(sentence),
+    };
     return CategoryRules.byLook(kinds, [for (final sentence in CategoryRules.others) await like(sentence)]);
   }
 

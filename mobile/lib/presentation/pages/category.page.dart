@@ -16,6 +16,8 @@ extension PhotoKindLook on PhotoKind {
     .selfies => context.t.selfies,
     .livePhotos => context.t.live_photos,
     .portrait => context.t.kind_portrait,
+    .spatial => context.t.spatial,
+    .longExposure => context.t.long_exposure,
     .panoramas => context.t.panoramas,
     .timeLapse => context.t.time_lapse,
     .sloMo => context.t.slo_mo,
@@ -25,6 +27,7 @@ extension PhotoKindLook on PhotoKind {
     .screenRecordings => context.t.screen_recordings,
     .animated => context.t.animated,
     .raw => context.t.raw_photos,
+    .proRes => context.t.prores,
     .capturedByMe => context.t.captured_by_me,
     .identityDocuments => context.t.identity_documents,
     .receipts => context.t.receipts,
@@ -36,6 +39,7 @@ extension PhotoKindLook on PhotoKind {
     .recentlyEdited => context.t.recently_edited,
     .recentlyShared => context.t.recently_shared,
     .documents => context.t.documents,
+    .imports => context.t.imports,
   };
 
   IconData get icon => switch (this) {
@@ -43,6 +47,8 @@ extension PhotoKindLook on PhotoKind {
     .selfies => Icons.portrait_outlined,
     .livePhotos => Icons.motion_photos_on_outlined,
     .portrait => Icons.person_outline_rounded,
+    .spatial => Icons.view_in_ar_outlined,
+    .longExposure => Icons.exposure_outlined,
     .panoramas => Icons.panorama_horizontal_outlined,
     .timeLapse => Icons.timelapse_rounded,
     .sloMo => Icons.slow_motion_video_rounded,
@@ -52,6 +58,7 @@ extension PhotoKindLook on PhotoKind {
     .screenRecordings => Icons.radio_button_checked_rounded,
     .animated => Icons.gif_box_outlined,
     .raw => Icons.raw_on_rounded,
+    .proRes => Icons.high_quality_outlined,
     .capturedByMe => Icons.photo_camera_outlined,
     .identityDocuments => Icons.badge_outlined,
     .receipts => Icons.receipt_long_outlined,
@@ -63,6 +70,7 @@ extension PhotoKindLook on PhotoKind {
     .recentlyEdited => Icons.tune_rounded,
     .recentlyShared => Icons.share_outlined,
     .documents => Icons.description_outlined,
+    .imports => Icons.move_to_inbox_outlined,
   };
 }
 
