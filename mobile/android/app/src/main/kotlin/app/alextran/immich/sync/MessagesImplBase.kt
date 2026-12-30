@@ -48,6 +48,7 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
   private var hashTask: Job? = null
   private var syncJob: Job? = null
   private val mediaTrashDelegate = MediaTrashDelegate(ctx)
+  private val mediaFavoriteDelegate = MediaFavoriteDelegate(ctx)
 
   companion object {
     private const val MAX_CONCURRENT_HASH_OPERATIONS = 16
@@ -535,20 +536,28 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
     mediaTrashDelegate.restoreFromTrashById(mediaId, type) { completeWhenActive(callback, it) }
   }
 
+  fun setFavorites(images: List<String>, videos: List<String>, isFavorite: Boolean, callback: (Result<Boolean>) -> Unit) {
+    mediaFavoriteDelegate.setFavorites(images, videos, isFavorite) { completeWhenActive(callback, it) }
+  }
+
   override fun onAttachedToActivity(binding: ActivityPluginBinding) {
     mediaTrashDelegate.onAttachedToActivity(binding)
+    mediaFavoriteDelegate.onAttachedToActivity(binding)
   }
 
   override fun onDetachedFromActivityForConfigChanges() {
     mediaTrashDelegate.onDetachedFromActivity()
+    mediaFavoriteDelegate.onDetachedFromActivity()
   }
 
   override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
     mediaTrashDelegate.onAttachedToActivity(binding)
+    mediaFavoriteDelegate.onAttachedToActivity(binding)
   }
 
   override fun onDetachedFromActivity() {
     mediaTrashDelegate.onDetachedFromActivity()
+    mediaFavoriteDelegate.onDetachedFromActivity()
   }
 
   // This method is only implemented on iOS; on Android, we do not have a concept of cloud IDs

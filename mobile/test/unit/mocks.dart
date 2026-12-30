@@ -131,6 +131,7 @@ class ServiceMocks {
   final cast = MockGCastService();
   final serverInfo = MockServerInfoService();
   final toast = MockToastService();
+  final hearts = MockPhoneHearts();
 
   ServiceMocks() {
     resetAll();
@@ -156,6 +157,7 @@ class ServiceMocks {
     _stubCleanupService();
     _stubTagApi();
     _stubBackgroundSync();
+    when(hearts.look).thenAnswer((_) async {});
     _stubForegroundUpload();
   }
 

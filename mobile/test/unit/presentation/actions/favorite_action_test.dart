@@ -36,7 +36,10 @@ void main() {
 
       await pumpFavorite(tester, {asset});
 
-      verify(() => assetService.update([asset.id], isFavorite: const Option.some(true))).called(1);
+      verifyInOrder([
+        () => assetService.update([asset.id], isFavorite: const Option.some(true)),
+        context.service.hearts.look,
+      ]);
     });
 
     testWidgets('unfavorite the eligible owned assets', (tester) async {

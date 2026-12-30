@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -166,7 +167,14 @@ void main() {
     for (final row in await ctx.db.select(ctx.db.remoteAssetEntity).get()) row.name: row,
   };
 
-  Future<List<Map<String, dynamic>>> backUp(File file, {String? album, String? name, String? checksum}) async {
+  Future<List<Map<String, dynamic>>> backUp(
+    File file, {
+    String? album,
+    String? name,
+    String? checksum,
+    String? localId,
+    bool isFavorite = false,
+  }) async {
     final response = await client.post(
       uri('/api/drime/backup'),
       body: jsonEncode({
@@ -179,6 +187,8 @@ void main() {
         'width': 4000,
         'height': 3000,
         'checksum': checksum,
+        'localId': localId,
+        'isFavorite': isFavorite,
       }),
     );
     return const LineSplitter()
@@ -303,7 +313,7 @@ void main() {
           ..access = 'ended'
           ..authorizationEnded = true;
         await api.assetsApi.updateAssets(
-          AssetBulkUpdateDto(ids: [DrimeServer.assetId(hidden.id)], visibility: Optional.present(locked)),
+          AssetBulkUpdateDto(ids: [DrimeServer.assetId(hidden.id)], visibility: const Optional.present(locked)),
         );
         await api.assetsApi.updateAsset(
           DrimeServer.assetId(other.id),
@@ -1975,6 +1985,111 @@ void main() {
         await backUp(phoneFile(name, [index + 1]));
         expect(drime.named(name), hasLength(2));
       }
+    });
+
+    group('hearts of the gallery', () {
+      Future<Map<String, dynamic>> ask([Map<String, Object?> body = const {}]) async =>
+          jsonDecode((await client.post(uri('/api/drime/hearts'), body: jsonEncode(body))).body)
+              as Map<String, dynamic>;
+
+      /// Tells what the gallery says; what it answers has to be changed there.
+      Future<Object?> look(Map<String, bool> gallery, FakeFile file) async => (await ask({
+        'hearts': [
+          for (final MapEntry(:key, :value) in gallery.entries) [key, server.library.item(file.id)!.checksum, value],
+        ],
+      }))['wrong'];
+
+      Object? word(FakeFile file) => server.library.notes.photo(server.library.item(file.id)!.entry, 'favorite');
+
+      Future<void> tap(FakeFile file, {required bool isFavorite}) => api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(ids: [DrimeServer.assetId(file.id)], isFavorite: Optional.present(isFavorite)),
+      );
+
+      late FakeFile photo;
+
+      setUp(() async {
+        photo = drime.file('a.jpg', drime.folder('Galaxy S25', drime.folder('Camera uploads')), [1]);
+        await syncNow();
+      });
+
+      test('go with the backup, and are in Drime with it', () async {
+        final file = phoneFile('b.jpg', [2]);
+        final checksum = base64Encode(sha256.convert([2]).bytes);
+        final sent = await backUp(file, checksum: checksum, localId: '5', isFavorite: true);
+        final entry = drime.files[int.parse((sent.last['id'] as String).substring(24), radix: 16)]!;
+        expect(word(entry), true);
+        await server.library.share();
+        expect(server.library.hasUnsent, false);
+        expect(
+          utf8.decode(drime.named('fotos-android.json').singleWhere((file) => !file.trashed).data),
+          contains('"favorite":[true,'),
+        );
+        // taken away in the gallery before the first look
+        expect(await look({'5': false}, entry), isEmpty);
+        expect(word(entry), false);
+      });
+
+      test('one that is there before the first look is taken over; none takes nothing away', () async {
+        expect(await look({'1': false}, photo), isEmpty);
+        expect(word(photo), null);
+        expect(await look({'1': true}, photo), isEmpty);
+        expect(word(photo), true);
+
+        final other = drime.file('b.jpg', drime.named('Galaxy S25').single, [2]);
+        now = now.add(const Duration(hours: 1));
+        await server.library.refresh(force: true);
+        await tap(other, isFavorite: true);
+        expect(await look({'2': false}, other), {'2': true}, reason: 'set in the app');
+        expect(word(other), true);
+      });
+
+      test('a later change in the gallery counts, also after a restart', () async {
+        await look({'1': true}, photo);
+        await server.stop();
+        await startServer();
+        expect(await look({'1': false}, photo), isEmpty);
+        expect(word(photo), false);
+        expect(await look({'1': true}, photo), isEmpty);
+        expect(word(photo), true);
+      });
+
+      test('a later change in the app counts, and goes into the gallery once', () async {
+        await look({'1': true}, photo);
+        await tap(photo, isFavorite: false);
+        expect((await ask())['checksums'], [server.library.item(photo.id)!.checksum]);
+        expect(await look({'1': true}, photo), {'1': false});
+        await ask({
+          'wrote': {'1': false},
+        });
+        // the phone's own listing is behind
+        expect(await look({'1': true}, photo), isEmpty);
+        expect(word(photo), false);
+        await tap(photo, isFavorite: true);
+        expect(await look({'1': true}, photo), {'1': true});
+        await ask({
+          'wrote': {'1': true},
+        });
+        expect(await look({'1': true}, photo), isEmpty);
+        expect(word(photo), true);
+      });
+
+      test('a copy of the photo without a heart takes none away', () async {
+        expect(await look({'1': true, '2': false}, photo), {'2': true});
+        expect(await look({'1': false, '2': true}, photo), {'1': true});
+        expect(word(photo), true);
+      });
+
+      test('a phone that only looks changes nothing', () async {
+        await client.post(uri('/api/drime/mode'), body: jsonEncode({'viewOnly': true}));
+        expect(await look({'1': true}, photo), isEmpty);
+        expect(word(photo), null);
+      });
+
+      test('signing out forgets them', () async {
+        await look({'1': true}, photo);
+        await api.authenticationApi.logout();
+        expect((await ask())['ids'], isEmpty);
+      });
     });
 
     test('a taken name gets a number instead of replacing the other file', () async {

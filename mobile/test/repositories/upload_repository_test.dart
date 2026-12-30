@@ -54,6 +54,8 @@ void main() {
       'latitude': '30.7',
       'width': '4000',
       'checksum': 'abc',
+      'localId': '5',
+      'isFavorite': 'true',
     },
     cancelToken: cancelToken,
     onProgress: onProgress,
@@ -81,6 +83,8 @@ void main() {
       'width': 4000,
       'height': null,
       'checksum': 'abc',
+      'localId': '5',
+      'isFavorite': true,
     });
   });
 

@@ -77,6 +77,8 @@ class UploadRepository {
           for (final key in const ['latitude', 'longitude']) key: double.tryParse(fields[key] ?? ''),
           for (final key in const ['width', 'height']) key: int.tryParse(fields[key] ?? ''),
           'checksum': fields['checksum'],
+          'localId': fields['localId'],
+          'isFavorite': fields['isFavorite'] == 'true',
         },
         progress: onProgress,
         cancel: cancelToken?.future,

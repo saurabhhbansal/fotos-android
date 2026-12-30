@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/utils/background_sync.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/phone_hearts.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/sync_status.provider.dart';
 
@@ -28,7 +32,13 @@ final backgroundSyncProvider = Provider<BackgroundSyncManager>((ref) {
     onLocalSyncComplete: syncStatusNotifier.completeLocalSync,
     onLocalSyncError: syncStatusNotifier.errorLocalSync,
     onHashingStart: syncStatusNotifier.startHashJob,
-    onHashingComplete: syncStatusNotifier.completeHashJob,
+    onHashingComplete: () {
+      syncStatusNotifier.completeHashJob();
+      // now the photos of this phone are known: their hearts are compared with the library
+      if (DrimeService.isRunning) {
+        unawaited(ref.read(phoneHeartsProvider).look());
+      }
+    },
     onHashingError: syncStatusNotifier.errorHashJob,
     onCloudIdSyncStart: syncStatusNotifier.startCloudIdSync,
     onCloudIdSyncComplete: syncStatusNotifier.completeCloudIdSync,

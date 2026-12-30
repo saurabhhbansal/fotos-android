@@ -440,6 +440,11 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
     throw PigeonError(code: kUnsupportedOSError, message: "This feature not supported on iOS.", details: nil)
   }
 
+  // Android only
+  func setFavorites(images: [String], videos: [String], isFavorite: Bool, completion: @escaping (Result<Bool, Error>) -> Void) {
+    completion(.success(false))
+  }
+
   func restoreFromTrashById(mediaId: String, type: Int64, completion: @escaping (Result<Bool, Error>) -> Void) {
     completion(.success(false))
   }

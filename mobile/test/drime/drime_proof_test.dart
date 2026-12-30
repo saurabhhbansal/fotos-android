@@ -1,11 +1,13 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_proof.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../infrastructure/repository.mock.dart';
+import '../unit/factories/local_asset_factory.dart';
 
 class _MockService extends Mock implements DrimeService {}
 
@@ -22,6 +24,7 @@ void main() {
     DrimeService.instance = service = _MockService();
     sut = DrimeProof(localAssets, storage);
     exact = {};
+    when(() => localAssets.getFavorites(any())).thenAnswer((_) async => const {});
     when(() => storage.getFileForAsset(any())).thenAnswer((call) async => File('/${call.positionalArguments.first}'));
     when(() => service.prove(any())).thenAnswer(
       (call) => Stream.fromIterable([
@@ -74,5 +77,33 @@ void main() {
 
     expect(await sut.proven(ids), ids);
     verify(() => service.prove(any())).called(3);
+  });
+
+  test('a favorite stays until Drime knows that it is one', () async {
+    inDrime({'a': 'x', 'b': 'y'});
+    exact = {'/a', '/b'};
+    final heart = LocalAssetFactory.create().copyWith(id: 'a', checksum: 'sum', isFavorite: true);
+    when(() => localAssets.getFavorites(any())).thenAnswer((_) async => const {'a'});
+    when(
+      () => localAssets.getForHearts(
+        ids: any(named: 'ids'),
+        checksums: any(named: 'checksums'),
+      ),
+    ).thenAnswer((_) async => [heart]);
+    when(service.wantedHearts).thenAnswer((_) async => (ids: const <String>[], checksums: const <String>[]));
+    when(() => service.tellHearts(any())).thenAnswer((_) async => const {});
+
+    when(service.hasUnsent).thenAnswer((_) async => true);
+    when(() => localAssets.getRemoteIds(any())).thenAnswer(
+      (call) async => {for (final id in call.positionalArguments.first as Iterable<String>) id: id == 'a' ? 'x' : 'y'},
+    );
+    expect(await sut.proven(['a', 'b']), ['b']);
+    verify(() => service.tellHearts([(id: 'a', checksum: 'sum', isFavorite: true)])).called(1);
+
+    when(service.hasUnsent).thenThrow(const DrimeException(0, 'No connection.'));
+    expect(await sut.proven(['a', 'b']), ['b']);
+
+    when(service.hasUnsent).thenAnswer((_) async => false);
+    expect(await sut.proven(['a', 'b']), ['a', 'b']);
   });
 }

@@ -100,6 +100,11 @@ Top bar on **Photos**:
 6. On the **Success** dialog, verify the count moved and tap **Done**. To actually reclaim storage on Android, empty the system gallery's trash.
 7. **Check:** any photo that could not be verified byte-for-byte against Drime stays on the phone.
 
+### Favorites *(Android 11 or later)*
+1. Mark a photo as a favorite in the phone's gallery, then open Fotos and wait for the backup.
+2. **Check:** the photo has a heart in Fotos, also after it was backed up.
+3. Tap the heart in Fotos off, or give another photo one. **Check:** the phone's gallery shows the same.
+
 ### F. Restore originals
 1. Open your profile circle → **Settings** → **Restore originals**.
 2. Check the item counts listed per device. Notice the toggles: **Only on Wi-Fi**, **Only while charging**, and **Space to leave free 10 GB**.

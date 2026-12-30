@@ -194,6 +194,37 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     return found;
   }
 
+  /// The favorites of the gallery, and besides them the photos with these [ids] or [checksums]; only those whose content
+  /// was read
+  Future<List<LocalAsset>> getForHearts({required List<String> ids, required List<String> checksums}) async {
+    final found = <String, LocalAsset>{};
+    Future<void> add(Expression<bool> Function($LocalAssetEntityTable row) which) async {
+      final query = _db.localAssetEntity.select()..where((row) => row.checksum.isNotNull() & which(row));
+      for (final row in await query.get()) {
+        found[row.id] = row.toDto();
+      }
+    }
+
+    await add((row) => row.isFavorite.equals(true));
+    for (final slice in ids.slices(kDriftMaxChunk)) {
+      await add((row) => row.id.isIn(slice));
+    }
+    for (final slice in checksums.slices(kDriftMaxChunk)) {
+      await add((row) => row.checksum.isIn(slice));
+    }
+    return found.values.toList();
+  }
+
+  /// Those of [localIds] that are favorites in the gallery
+  Future<Set<String>> getFavorites(Iterable<String> localIds) async {
+    final wanted = localIds.toSet();
+    final query = _db.localAssetEntity.selectOnly()
+      ..addColumns([_db.localAssetEntity.id])
+      ..where(_db.localAssetEntity.isFavorite.equals(true));
+    final favorites = await query.map((row) => row.read(_db.localAssetEntity.id)!).get();
+    return favorites.where(wanted.contains).toSet();
+  }
+
   /// Photos whose content was not read yet, with another file of the same size on this phone
   Future<List<String>> getUnreadTwins() {
     final local = _db.localAssetEntity;

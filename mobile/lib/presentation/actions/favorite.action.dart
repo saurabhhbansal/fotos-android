@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
+import 'package:immich_mobile/drime/phone_hearts.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
@@ -48,11 +51,14 @@ class FavoriteAction extends AssetActionBuilder {
         ? context.t.favorite_action_prompt(count: assetIds.length)
         : context.t.unfavorite_action_prompt(count: assetIds.length);
     final assetService = ref.read(assetServiceProvider);
+    final hearts = ref.read(phoneHeartsProvider);
     final toastService = ref.read(toastServiceProvider);
     final clearSelection = ref.read(clearSelectionProvider(source));
 
     try {
       await assetService.update(assetIds, isFavorite: .some(shouldFavorite));
+      // into the phone's gallery too
+      unawaited(hearts.look());
       toastService.success(message);
       clearSelection();
     } catch (error, stack) {
