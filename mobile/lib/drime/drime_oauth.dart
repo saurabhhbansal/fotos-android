@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
@@ -8,6 +9,7 @@ import 'package:crypto/crypto.dart';
 /// (`App/Drime/OAuthCore.swift`).
 abstract final class DrimeOAuth {
   static const clientId = 'phot_1dfbee010e640e3a';
+
   /// Another one only in the build for the emulator test, which has its own small Drime
   static final site = Uri.parse(const String.fromEnvironment('DRIME_SITE', defaultValue: 'https://app.drime.cloud'));
   static const callbackPath = '/oauth/callback';
@@ -82,6 +84,17 @@ abstract final class DrimeOAuth {
         .toList();
   }
 
+  /// Status of a sign-in with another account than the one the library on this phone belongs to
+  static const otherAccount = HttpStatus.preconditionFailed;
+
+  /// May [account], which just signed in, go on with what this phone knows? All of that is about the account [known].
+  static DrimeOwner owner({required int? known, required int account, required bool hasLibrary}) {
+    if (known == null || known <= 0) {
+      return hasLibrary ? DrimeOwner.unknown : DrimeOwner.first;
+    }
+    return known == account ? DrimeOwner.same : DrimeOwner.other;
+  }
+
   /// Compares without stopping at the first difference.
   static bool same(String a, String b) {
     final x = utf8.encode(a);
@@ -96,6 +109,8 @@ abstract final class DrimeOAuth {
     return difference == 0;
   }
 }
+
+enum DrimeOwner { same, first, other, unknown }
 
 class DrimeTokens {
   final String access;
@@ -233,6 +248,13 @@ class DrimeTokenKeeper {
   bool _unsaved = false;
   int _epoch = 0;
   Future<DrimeTokens>? _running;
+  final Set<int> _signedOut = {};
+
+  /// Drime ended the sign-in.
+  void Function()? ended;
+
+  /// A renewal was answered after this phone signed out: nobody uses these tokens.
+  void Function(DrimeTokens tokens)? orphaned;
 
   DrimeTokenKeeper(this._store, this._post, {DateTime Function()? now}) : _now = now ?? DateTime.now;
 
@@ -317,6 +339,9 @@ class DrimeTokenKeeper {
       });
       final fresh = DrimeTokens.fromReply(status, body, now: _now(), old: old);
       if (epoch != _epoch) {
+        if (_signedOut.contains(epoch)) {
+          orphaned?.call(fresh);
+        }
         throw const DrimeSignInException.none();
       }
       await _save(fresh);
@@ -328,6 +353,7 @@ class DrimeTokenKeeper {
       if (error.failure == DrimeSignInFailure.ended && epoch == _epoch) {
         _tokens = old.asEnded;
         await _save(_tokens);
+        ended?.call();
       }
       rethrow;
     }
@@ -344,6 +370,9 @@ class DrimeTokenKeeper {
 
   /// A new sign-in, or null to forget the tokens on this phone.
   Future<void> replace(DrimeTokens? tokens) async {
+    if (tokens == null) {
+      _signedOut.add(_epoch);
+    }
     _epoch++;
     _running = null;
     await _store.write(tokens);

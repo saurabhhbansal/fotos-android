@@ -145,6 +145,7 @@ class DrimeServer {
     await details.load();
     await hearts.load();
     _server = server;
+    unawaited(api.finishEnding());
     details.changed = _tellChange;
     library
       ..changed = _libraryChanged
@@ -752,14 +753,19 @@ class DrimeServer {
   /// Albums, captions and what is hidden, as far as Drime does not have them yet
   Future<void> _sendRest() => library.share().timeout(const Duration(seconds: 5), onTimeout: () {}).catchError((_) {});
 
-  /// Signs this phone out. The authorization stays at Drime: ending it there would end it on every device of the account.
-  Future<void> _forget() async {
+  /// Signs this phone out, at Drime as well. The other devices of the account stay signed in.
+  /// [isEnded]: Drime ended it already
+  Future<void> _forget({bool isEnded = false}) async {
     await _agents?.signedOut();
     await _agentSide.forget();
     await _sendRest();
     await library.clear(account: _account?.id);
     await hearts.clear();
+    final tokens = await api.tokens.current().catchError((_) => null);
     await api.tokens.replace(null);
+    if (tokens != null && !isEnded) {
+      await api.endAccess(tokens);
+    }
     _synced = null;
     _offered.clear();
     _account = null;
@@ -785,7 +791,7 @@ class DrimeServer {
     if (status != HttpStatus.ok) {
       throw DrimeException(status, 'Drime could not disconnect the other devices. Please try again.');
     }
-    await _forget();
+    await _forget(isEnded: true);
   }
 
   Future<DrimeAccount> _me() async {

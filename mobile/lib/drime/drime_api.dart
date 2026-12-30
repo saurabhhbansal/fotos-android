@@ -168,17 +168,70 @@ class DrimeApi {
   final HttpClient _http;
   late final DrimeTokenKeeper tokens;
 
-  DrimeApi(DrimeTokenStore store, {Uri? site, Duration Function(int attempt)? backoff, HttpClient? client})
-    : site = site ?? DrimeOAuth.site,
-      _http = client ?? HttpClient(),
-      _backoff =
-          backoff ?? ((attempt) => Duration(milliseconds: 1000 * pow(2, attempt).toInt() + Random().nextInt(500))) {
+  /// Holds the access token of a sign-out until Drime has heard of it
+  final DrimeTokenStore? _ending;
+
+  DrimeApi(
+    DrimeTokenStore store, {
+    this._ending,
+    Uri? site,
+    Duration Function(int attempt)? backoff,
+    HttpClient? client,
+  }) : site = site ?? DrimeOAuth.site,
+       _http = client ?? HttpClient(),
+       _backoff =
+           backoff ?? ((attempt) => Duration(milliseconds: 1000 * pow(2, attempt).toInt() + Random().nextInt(500))) {
     _http
       ..connectionTimeout = const Duration(seconds: 30)
       ..idleTimeout = const Duration(seconds: 15)
       ..maxConnectionsPerHost = 8
       ..autoUncompress = true;
-    tokens = DrimeTokenKeeper(store, (fields) => form('/oauth/token', fields));
+    tokens = DrimeTokenKeeper(store, (fields) => form('/oauth/token', fields))
+      ..orphaned = (tokens) => unawaited(endAccess(tokens));
+  }
+
+  /// Signs this phone out at Drime, and no other: ending the refresh token would sign out every device of the account, so
+  /// only the access token goes, which nobody else has. Returns once that can't be forgotten any more; [finishEnding]
+  /// tells Drime.
+  Future<void> endAccess(DrimeTokens tokens) async {
+    if (tokens.refresh.isEmpty) {
+      return;
+    }
+    final access = DrimeTokens(access: tokens.access, refresh: '', expires: tokens.expires, scope: '');
+    try {
+      await _ending?.write(access);
+    } catch (_) {
+      // then there is only this one try
+    }
+    unawaited(_end(access));
+  }
+
+  /// What could not be told to Drime before, at each start
+  Future<void> finishEnding() async {
+    try {
+      final access = await _ending?.read();
+      if (access != null) {
+        await _end(access);
+      }
+    } catch (_) {
+      return;
+    }
+  }
+
+  Future<void> _end(DrimeTokens access) async {
+    try {
+      if (access.expires.isAfter(DateTime.now())) {
+        final (status, _) = await form('/oauth/revoke', {'token': access.access, 'client_id': DrimeOAuth.clientId});
+        if (status >= 500 || status == HttpStatus.tooManyRequests || status == HttpStatus.requestTimeout) {
+          return;
+        }
+      }
+      if ((await _ending?.read())?.access == access.access) {
+        await _ending?.write(null);
+      }
+    } catch (_) {
+      // without a connection: again at the next start
+    }
   }
 
   void close() => _http.close(force: true);

@@ -33,10 +33,13 @@ import 'package:path_provider/path_provider.dart';
 
 /// The tokens for Drime, encrypted with a key of the phone's keystore
 class DrimeSecureStore implements DrimeTokenStore {
-  static const _key = 'drime.tokens';
+  final String _key;
   final FlutterSecureStorage _storage;
 
-  const DrimeSecureStore([this._storage = const FlutterSecureStorage()]);
+  const DrimeSecureStore([this._storage = const FlutterSecureStorage()]) : _key = 'drime.tokens';
+
+  /// See [DrimeApi.endAccess]
+  const DrimeSecureStore.ending([this._storage = const FlutterSecureStorage()]) : _key = 'drime.ending';
 
   @override
   Future<DrimeTokens?> read() async {
@@ -338,7 +341,7 @@ class DrimeService {
     final models = await phone.models();
     Future<bool> isFree() async => (await connectivity.getCapabilities()).contains(NetworkCapability.unmetered);
     final keeper = DrimeKeeper(installation, () {
-      final api = DrimeApi(const DrimeSecureStore());
+      final api = DrimeApi(const DrimeSecureStore(), ending: const DrimeSecureStore.ending());
       return DrimeServer(
         api: api,
         library: DrimeLibrary(api, device: installation.device, directory: directory),
@@ -480,8 +483,7 @@ class DrimeService {
     'viewed': [id],
   }).then<void>((_) {}, onError: (_) {});
 
-  Future<void> noteShared(List<String> ids) =>
-      call('categories', {'shared': ids}).then<void>((_) {}, onError: (_) {});
+  Future<void> noteShared(List<String> ids) => call('categories', {'shared': ids}).then<void>((_) {}, onError: (_) {});
 
   Future<List<List<DrimeFileCopy>>> duplicates() async => [
     for (final group in (await call('duplicates'))['groups'] as List)
@@ -610,7 +612,9 @@ class DrimeService {
   /// if Drime can't be asked.
   Future<Set<String>> stillHolds(Map<String, String> hashes) async => hashes.isEmpty
       ? const {}
-      : {...((await call('still', {'files': hashes}))['ids'] as List).cast<String>()};
+      : {
+          ...((await call('still', {'files': hashes}))['ids'] as List).cast<String>(),
+        };
 
   /// Sends a file of this phone to Drime. The ID of its item, once Drime holds it. After [cancel] nothing more is sent.
   Future<String> backUp(

@@ -60,6 +60,7 @@ void main() {
   late Directory directory;
   late DrimeServer server;
   late MemoryStore store;
+  late MemoryStore ending;
   late MediumRepositoryContext ctx;
   late SyncStreamService sync;
   late ApiService api;
@@ -76,7 +77,7 @@ void main() {
   Uri uri(String path) => Uri.parse('http://127.0.0.1:${server.port}$path');
 
   Future<void> startServer({Duration heartbeat = const Duration(seconds: 10)}) async {
-    final drimeApi = DrimeApi(store, site: drime.site, backoff: (_) => Duration.zero);
+    final drimeApi = DrimeApi(store, ending: ending, site: drime.site, backoff: (_) => Duration.zero);
     server = DrimeServer(
       api: drimeApi,
       library: DrimeLibrary(drimeApi, device: 'Galaxy S25', directory: directory, now: () => now),
@@ -120,6 +121,7 @@ void main() {
     drime = FakeDrime();
     await drime.start();
     directory = await Directory.systemTemp.createTemp('drime-test');
+    ending = MemoryStore();
     store = MemoryStore(
       DrimeTokens(
         access: drime.access,
@@ -380,11 +382,42 @@ void main() {
       expect(store.tokens?.isPersonal, true);
     });
 
-    test('signing out forgets the tokens here and leaves the authorization at Drime', () async {
+    test('signing out ends the access of this phone and signs out no other', () async {
+      final access = drime.access;
       await api.authenticationApi.logout();
       expect(store.tokens, null);
-      expect(drime.asked('oauth'), 0);
+      for (var i = 0; i < 50 && ending.tokens != null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(drime.givenBack, [access]);
+      expect(drime.authorizationEnded, isFalse);
       expect((await api.authenticationApi.validateAccessToken())?.authStatus, false);
+    });
+
+    test('Drime hears of a sign-out without a connection at the next start', () async {
+      drime.failures['/oauth/revoke'] = [503];
+      await api.authenticationApi.logout();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(store.tokens, null);
+      expect(ending.tokens?.access, drime.access);
+      expect(ending.tokens?.refresh, isEmpty);
+      drime.givenBack.clear();
+      await server.stop();
+      await startServer();
+      for (var i = 0; i < 50 && ending.tokens != null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(ending.tokens, null);
+      expect(drime.givenBack, [drime.access]);
+      expect(drime.authorizationEnded, isFalse);
+    });
+
+    test('signing out leaves an access token the person made alone', () async {
+      await client.post(uri('/api/drime/token'), body: jsonEncode({'token': drime.access}));
+      drime.givenBack.clear();
+      await api.authenticationApi.logout();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(drime.givenBack, isEmpty);
     });
 
     test('a slow sign-out does not take the next sign-in with it', () async {
