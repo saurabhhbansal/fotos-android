@@ -1377,6 +1377,7 @@ class DrimeServer {
           }
           line({'sent': sent, 'total': total});
         },
+        instead: _entryId('${body['instead']}'),
       );
       await details.readFrom(file, entry).catchError((_) {});
       final (id, checksum) = (body['localId'], body['checksum']);

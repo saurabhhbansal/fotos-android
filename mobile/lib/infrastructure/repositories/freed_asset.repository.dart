@@ -140,6 +140,23 @@ class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepos
     return query.map((row) => row.read(freed.remoteId)!).get();
   }
 
+  /// Items in the locked folder with a small copy on this phone
+  Future<List<String>> getHidden() {
+    final (freed, remote) = (_db.freedAssetEntity, _db.remoteAssetEntity);
+    final query =
+        freed.selectOnly(distinct: true).join([
+            innerJoin(remote, remote.id.equalsExp(freed.remoteId), useColumns: false),
+          ])
+          ..addColumns([freed.remoteId])
+          ..where(
+            _isMine(freed.accountId) &
+                freed.copyId.isNotNull() &
+                remote.visibility.equalsValue(AssetVisibility.locked) &
+                remote.deletedAt.isNull(),
+          );
+    return query.map((row) => row.read(freed.remoteId)!).get();
+  }
+
   /// Every picture of this account in Drime, to find out which one a small copy belongs to
   Future<List<({String id, String checksum, String name, DateTime taken})>> getPictures() {
     final remote = _db.remoteAssetEntity;

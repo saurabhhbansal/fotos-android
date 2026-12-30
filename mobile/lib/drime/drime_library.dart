@@ -822,7 +822,14 @@ class DrimeLibrary {
   }
 
   /// Sends a file to Drime unless its content is already there, and returns the file in Drime that holds it.
-  Future<DrimeEntry> backUp(DrimeBackupRequest request, {void Function(int sent, int total)? progress}) async {
+  ///
+  /// [instead]: a hidden item that did not hold this file when it was compared. A copy that Drime names now is compared as
+  /// well then, and one that differs is not taken for it. What is sent is hidden, too.
+  Future<DrimeEntry> backUp(
+    DrimeBackupRequest request, {
+    void Function(int sent, int total)? progress,
+    int? instead,
+  }) async {
     final size = await request.file.length();
     final hash = (await sha256.bind(request.file.openRead()).first).toString();
     final expected = request.checksum;
@@ -833,7 +840,9 @@ class DrimeLibrary {
     if (running != null) {
       return running;
     }
-    final sending = _send(request, hash, size, progress);
+    final sending = instead == null
+        ? _send(request, hash, size, progress)
+        : _sendAgain(instead, request, hash, size, progress);
     _sending[hash] = sending;
     try {
       return await sending;
@@ -842,15 +851,33 @@ class DrimeLibrary {
     }
   }
 
-  Future<DrimeEntry> _send(
+  Future<DrimeEntry> _sendAgain(
+    int instead,
     DrimeBackupRequest request,
     String hash,
     int size,
     void Function(int sent, int total)? progress,
   ) async {
+    if ((await _readTrash()).ids.contains(instead)) {
+      throw const DrimeException(410, 'This photo was deleted in Drime.');
+    }
+    final sent = await _send(request, hash, size, progress, isCompared: true);
+    if (!hidden.hides(sent)) {
+      await edit((now) => hidden.set(sent, true, now));
+    }
+    return sent;
+  }
+
+  Future<DrimeEntry> _send(
+    DrimeBackupRequest request,
+    String hash,
+    int size,
+    void Function(int sent, int total)? progress, {
+    bool isCompared = false,
+  }) async {
     await refresh();
     final known = await _existing(hash) ?? await _unhashed(request.name, hash, size);
-    if (known != null) {
+    if (known != null && (!isCompared || await _holds(known, hash))) {
       progress?.call(size, size);
       return known;
     }

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/data/db/main/table/remote/exif.drift.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/drime/phone_copies.dart';
+import 'package:immich_mobile/drime/phone_files.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
@@ -45,7 +46,8 @@ void main() {
     assets = MockAssetService();
     when(() => assets.deleteLocal(any())).thenAnswer((call) async => (call.positionalArguments.first as List).length);
     nativeSync = MockNativeSyncApi();
-    copies = PhoneCopies(LocalAssetRepository(ctx.db), storage, assets, nativeSync);
+    final localAssets = LocalAssetRepository(ctx.db);
+    copies = PhoneCopies(localAssets, storage, assets, PhoneFiles(localAssets, nativeSync));
   });
 
   tearDown(() async {

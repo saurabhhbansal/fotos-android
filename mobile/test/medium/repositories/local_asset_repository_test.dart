@@ -175,6 +175,25 @@ void main() {
       expect(await sut.getHidden(['1', '2', '3', '4', 'unknown']), {'2', '3'});
     });
 
+    test('finds the files of hidden photos, also those of folders that the backup does not read', () async {
+      final locked = await ctx.newRemoteAsset(ownerId: userId, visibility: .locked);
+      final deleted = await ctx.newRemoteAsset(ownerId: userId, visibility: .locked, deletedAt: DateTime(2026));
+      final open = await ctx.newRemoteAsset(ownerId: userId);
+      for (final (asset, size) in [(locked, 100), (deleted, 200), (open, 300)]) {
+        await ctx.newRemoteExif(assetId: asset.id, fileSize: size);
+      }
+      await ctx.newLocalAsset(id: '1', checksum: locked.checksum, size: 100);
+      await ctx.newLocalAsset(id: '2', checksum: deleted.checksum, size: 200);
+      await ctx.newLocalAsset(id: '3', checksum: open.checksum, size: 300);
+      for (final size in [100, 200, 300, 400]) {
+        await ctx.newLocalAsset(id: 'unread $size', checksumOption: const .none(), size: size);
+      }
+
+      expect(await sut.getHiddenFiles(), {'1': locked.id});
+      expect(await sut.getUnreadLike(null), ['unread 100']);
+      expect(await sut.getUnreadLike([open.id, locked.id]), unorderedEquals(['unread 100', 'unread 300']));
+    });
+
     test('includes favorites when keepFavorites is false', () async {
       final remoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       final favoriteAsset = await ctx.newLocalAsset(

@@ -53,6 +53,8 @@ class CleanupService {
   /// Drime is asked once more right before each part goes. If it can't be reached then, nothing of the part goes: throws a
   /// [DrimeException] when nothing went before either, otherwise the rest is `kept`.
   ///
+  /// [onProven] is told which ones Drime confirmed, before they go.
+  ///
   /// A hidden photo goes only with [trash] off, as Hide does it: the phone's trash can be seen, and so can a small copy.
   Future<({int deleted, int kept})> removeStoredInDrime(
     List<String> localIds, {
@@ -61,8 +63,10 @@ class CleanupService {
     bool Function()? isCancelled,
     bool trash = true,
     bool smallCopies = false,
+    void Function(Set<String> localIds)? onProven,
   }) async {
     final proven = await _proof.proven(localIds, uploaded: uploaded, progress: progress, isCancelled: isCancelled);
+    onProven?.call(proven.keys.toSet());
     if (isCancelled?.call() ?? false) {
       return (deleted: 0, kept: 0);
     }

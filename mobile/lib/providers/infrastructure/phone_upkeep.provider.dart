@@ -1,4 +1,8 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/small_copies.provider.dart';
 import 'package:logging/logging.dart';
 
@@ -15,6 +19,15 @@ class PhoneUpkeep {
 
   Future<void> run() async {
     await _try('small copies', () => _ref.read(smallCopiesProvider).tidy());
+    // (may wait for an answer to Android's question)
+    unawaited(_try('hidden photos', _finishHiding));
+  }
+
+  Future<void> _finishHiding() async {
+    // Android asks only while the app is in front
+    if (WidgetsBinding.instance.lifecycleState case null || AppLifecycleState.resumed) {
+      await (await _ref.read(hideFinisherProvider.future))?.resume();
+    }
   }
 
   Future<void> _try(String what, Future<void> Function() work) async {

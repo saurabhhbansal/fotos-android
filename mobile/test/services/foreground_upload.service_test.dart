@@ -133,6 +133,23 @@ void main() {
       expect(captured[1]['livePhotoVideoId'], equals('remote-1'));
     });
 
+    test('sends a photo that is known as backed up once more, instead of an item that does not hold it', () async {
+      final asset = LocalAssetStub.image1;
+      final mockEntity = MockAssetEntity();
+      when(() => mockEntity.isLivePhoto).thenReturn(false);
+      when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => mockEntity);
+      when(() => mockStorageRepository.isAssetAvailableLocally(asset.id)).thenAnswer((_) async => true);
+      when(() => mockStorageRepository.getFileForAsset(asset.id)).thenAnswer((_) async => File('/path/to/photo.jpg'));
+      when(() => mockAssetMediaRepository.getOriginalFilename(asset.id)).thenAnswer((_) async => 'photo.jpg');
+      when(() => mockAssetService.getLocalAsset(asset.id)).thenAnswer((_) async => asset.copyWith(remoteId: 'broken'));
+      when(() => mockStorageRepository.clearCache()).thenAnswer((_) async {});
+      final captured = captureFields();
+
+      await sut.uploadManual([asset], instead: {asset.id: 'broken'});
+
+      expect(captured.single['instead'], 'broken');
+    });
+
     test('should not set visibility for a regular photo', () async {
       final asset = LocalAssetStub.image1;
       final mockEntity = MockAssetEntity();

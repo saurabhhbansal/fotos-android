@@ -173,6 +173,7 @@ void main() {
     String? name,
     String? checksum,
     String? localId,
+    String? instead,
     bool isFavorite = false,
   }) async {
     final response = await client.post(
@@ -188,6 +189,7 @@ void main() {
         'height': 3000,
         'checksum': checksum,
         'localId': localId,
+        'instead': instead,
         'isFavorite': isFavorite,
       }),
     );
@@ -2035,6 +2037,40 @@ void main() {
       final trashed = (await appAssets()).values.single;
       expect(trashed.deletedAt, isNot(null));
       expect(trashed.checksum, isNot(DrimeItem.toBase64(elsewhere.sha)), reason: 'in the trash it is no backup');
+    });
+
+    test('a hidden photo whose copy in Drime is damaged or gone is sent once more, and is hidden again', () async {
+      final folder = drime.folder('Camera uploads');
+      final damaged = drime.file('1.jpg', folder, [1]);
+      final gone = drime.file('2.jpg', folder, [2]);
+      final unhashed = drime.file('3.jpg', folder, [3])..hashed = false;
+      final trashed = drime.file('4.jpg', folder, [4]);
+      final fine = drime.file('5.jpg', folder, [5]);
+      final all = [damaged, gone, unhashed, trashed, fine];
+      await syncNow();
+      await api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(
+          ids: [for (final file in all) DrimeServer.assetId(file.id)],
+          visibility: const Optional.present(openapi.AssetVisibility.locked),
+        ),
+      );
+      drime.broken.addAll([damaged.id, unhashed.id]);
+      drime.files.remove(gone.id);
+      trashed.trashed = true;
+
+      for (final (index, file) in all.indexed) {
+        final lines = await backUp(phoneFile(file.name, [index + 1]), instead: DrimeServer.assetId(file.id));
+        if (file == trashed) {
+          expect(lines.last['status'], 410, reason: 'somebody deleted it');
+        } else if (file == fine) {
+          expect(lines.last['id'], DrimeServer.assetId(fine.id));
+        } else {
+          expect(lines.last['id'], isNot(DrimeServer.assetId(file.id)));
+          final id = int.parse('${lines.last['id']}'.substring(24), radix: 16);
+          expect(drime.files[id]!.data, [index + 1]);
+          expect(server.library.item(id)!.isHidden, isTrue);
+        }
+      }
     });
 
     test('a file without a hash is compared by Drime', () async {

@@ -10,6 +10,7 @@ import 'package:immich_mobile/presentation/actions/action.dart';
 import 'package:immich_mobile/presentation/actions/remove_from_phone.dart';
 import 'package:immich_mobile/presentation/actions/upload.action.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
 import 'package:immich_mobile/services/cleanup.service.dart';
 import 'package:immich_mobile/services/toast.service.dart';
@@ -130,6 +131,10 @@ class LockAction extends AssetActionBuilder {
       }
       // of photos that left the phone before
       final copies = shouldLock ? await ref.read(cleanupServiceProvider).hideSmallCopies(targets) : const <String>{};
+      if (keptCount > 0 || copies.isNotEmpty) {
+        // the locked folder lists them and tries again, but not right now
+        ref.read(hideFinisherProvider).value?.postpone();
+      }
       if (!context.mounted) {
         return;
       }

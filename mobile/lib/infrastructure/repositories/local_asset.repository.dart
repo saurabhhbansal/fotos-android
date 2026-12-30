@@ -252,6 +252,36 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     return found;
   }
 
+  /// Files whose photo is in the locked folder → its item in Drime. What was deleted there is not among them.
+  Future<Map<String, String>> getHiddenFiles() async {
+    final hidden = _db.hiddenLocalAsset;
+    final query = hidden.selectOnly()..addColumns([hidden.assetId]);
+    return getRemoteIds(await query.map((row) => row.read(hidden.assetId)!).get());
+  }
+
+  /// Files whose content was not read yet, as large as one of these items in Drime, or with null as one in the locked
+  /// folder: each may be that photo. The backup reads the folders that are ticked only.
+  Future<List<String>> getUnreadLike(Iterable<String>? remoteIds) async {
+    final (local, remote, exif) = (_db.localAssetEntity, _db.remoteAssetEntity, _db.remoteExifEntity);
+    final found = <String>{};
+    for (final slice in remoteIds?.slices(kDriftMaxChunk) ?? const [<String>[]]) {
+      final sizes = exif.selectOnly()
+        ..addColumns([exif.fileSize])
+        ..join([innerJoin(remote, remote.id.equalsExp(exif.assetId), useColumns: false)])
+        ..where(
+          exif.fileSize.isBiggerThanValue(0) &
+              (remoteIds == null
+                  ? remote.visibility.equalsValue(AssetVisibility.locked) & remote.deletedAt.isNull()
+                  : remote.id.isIn(slice)),
+        );
+      final query = local.selectOnly()
+        ..addColumns([local.id])
+        ..where(local.checksum.isNull() & local.size.isInQuery(sizes));
+      found.addAll(await query.map((row) => row.read(local.id)!).get());
+    }
+    return found.toList();
+  }
+
   /// Photos whose content was not read yet, with another file of the same size on this phone
   Future<List<String>> getUnreadTwins() {
     final local = _db.localAssetEntity;

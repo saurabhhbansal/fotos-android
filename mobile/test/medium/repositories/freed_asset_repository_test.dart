@@ -46,6 +46,19 @@ void main() {
     expect(DateTime.now().difference(asset.freedAt!), lessThan(const Duration(minutes: 1)));
   });
 
+  test('names the small copies of hidden photos', () async {
+    await ctx.newUser(id: 'me');
+    for (final (id, isLocked, copy) in [('a', true, true), ('b', false, true), ('c', true, false)]) {
+      await ctx.newRemoteAsset(id: 'remote $id', ownerId: 'me', visibility: isLocked ? .locked : .timeline);
+      await ctx.newLocalAsset(id: id, checksum: id);
+      await sut.add(await sut.describe({id: 'remote $id'}));
+      if (copy) {
+        await sut.setCopy(id, (id: 'copy $id', size: 1));
+      }
+    }
+    expect(await sut.getHidden(), ['remote a']);
+  });
+
   test('another account does not see it, and does not take its small copy for an unknown one', () async {
     await ctx.newLocalAsset(id: '7', checksum: 'sum');
     await sut.add(await sut.describe({'7': 'remote'}));
