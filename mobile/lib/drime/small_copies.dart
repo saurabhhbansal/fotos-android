@@ -53,5 +53,6 @@ class SmallCopies {
     }
   }
 
+  /// The original is back. One that was edited in another app since then stays, as a photo of its own.
   Future<void> remove(String original) => _phone.removeOwn(nameOf(original), folder);
 }
