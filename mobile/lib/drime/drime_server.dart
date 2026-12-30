@@ -367,7 +367,11 @@ class DrimeServer {
         await _save();
         return _reply(request, {'viewOnly': _viewOnly});
       case 'POST /api/drime/state':
-        return _reply(request, {'viewOnly': _viewOnly, 'needsReconnect': await _needsReconnect()});
+        return _reply(request, {
+          'viewOnly': _viewOnly,
+          'needsReconnect': await _needsReconnect(),
+          'folder': '${library.root}/${DrimeLibrary.folderName(library.device)}',
+        });
       case 'POST /api/drime/state/tell':
         // true once for each ended sign-in: whoever asks tells the person
         final isNews = !_wasTold && await _needsReconnect();

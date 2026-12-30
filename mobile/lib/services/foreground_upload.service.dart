@@ -14,6 +14,7 @@ import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
+import 'package:immich_mobile/providers/backup/photo_access.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
@@ -44,6 +45,7 @@ final foregroundUploadServiceProvider = Provider((ref) {
     ref.watch(connectivityApiProvider),
     ref.watch(assetMediaRepositoryProvider),
     ref.watch(assetServiceProvider),
+    isUnsure: ref.watch(scopeCheckProvider),
   );
 });
 
@@ -59,8 +61,14 @@ class ForegroundUploadService {
     this._backupRepository,
     this._connectivityApi,
     this._assetMediaRepository,
-    this._assetService,
-  );
+    this._assetService, {
+    this._isUnsure = _sure,
+  });
+
+  static Future<bool> _sure() async => false;
+
+  /// See `scopeCheckProvider`
+  final Future<bool> Function() _isUnsure;
 
   final UploadRepository _uploadRepository;
   final StorageRepository _storageRepository;
@@ -87,6 +95,11 @@ class ForegroundUploadService {
     UploadCallbacks callbacks = const UploadCallbacks(),
     bool useSequentialUpload = false,
   }) async {
+    if (await _isUnsure()) {
+      _logger.warning('Nothing is sent: a folder to leave out cannot be seen');
+      return;
+    }
+
     final candidates = await _backupRepository.getCandidates(userId);
     if (candidates.isEmpty) {
       return;

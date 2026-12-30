@@ -122,6 +122,9 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
       return;
     }
 
+    // first of all: the person may come from the settings of the phone
+    unawaited(_safeRun(_ref.read(galleryPermissionNotifier.notifier).getGalleryPermissionStatus, "galleryPermission"));
+
     final backgroundManager = _ref.read(backgroundSyncProvider);
 
     // Drop any sync that froze mid-flight while the app was suspended so resume
@@ -178,8 +181,6 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
     }
 
     await _ref.read(notificationPermissionProvider.notifier).getNotificationPermission();
-
-    await _ref.read(galleryPermissionNotifier.notifier).getGalleryPermissionStatus();
   }
 
   Future<void> _resumeBackup() async {

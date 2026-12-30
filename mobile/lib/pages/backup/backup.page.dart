@@ -16,12 +16,15 @@ import 'package:immich_mobile/presentation/widgets/backup/backup_toggle_button.w
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/backup/backup_album.provider.dart';
+import 'package:immich_mobile/providers/backup/photo_access.provider.dart';
+import 'package:immich_mobile/providers/gallery_permission.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/permission.provider.dart';
 import 'package:immich_mobile/providers/sync_status.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/backup/backup_info_card.dart';
+import 'package:immich_mobile/widgets/backup/photo_access_card.dart';
 import 'package:immich_ui/immich_ui.dart';
 import 'package:logging/logging.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -77,6 +80,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     final error = ref.watch(backupProvider.select((p) => p.error));
     final isViewOnly = ref.watch(viewOnlyProvider);
     final needsReconnect = ref.watch(reconnectProvider);
+    final hasAccess = ref.watch(galleryPermissionNotifier).hasAccess;
 
     final backupNotifier = ref.watch(backupProvider.notifier);
     final backupSyncManager = ref.watch(backgroundSyncProvider);
@@ -133,11 +137,12 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                 const SizedBox(height: 8),
                 const ReconnectCard(),
                 const ViewOnlyNotice(),
-                if (!isViewOnly) const _BackupAlbumSelectionCard(),
                 if (!isViewOnly) ...[
-                  const _TotalCard(),
-                  const _BackupCard(),
-                  const _RemainderCard(),
+                  const PhotoAccessCard(),
+                  const _BackupAlbumSelectionCard(),
+                  const _FolderCard(),
+                  // without access all of them would say 0, as if everything was done
+                  if (hasAccess) ...[const _TotalCard(), const _BackupCard(), const _RemainderCard()],
                   const _DeletedInDrimeCard(),
                   const Divider(),
                   BackupToggleButton(
@@ -314,6 +319,26 @@ class _BackupFooterState extends ConsumerState<_BackupFooter> with WidgetsBindin
       ],
     );
   }
+}
+
+/// Where the photos go
+class _FolderCard extends ConsumerWidget {
+  const _FolderCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Card(
+    shape: RoundedRectangleBorder(
+      borderRadius: const BorderRadius.all(Radius.circular(20)),
+      side: BorderSide(color: context.colorScheme.outlineVariant, width: 1),
+    ),
+    elevation: 0,
+    borderOnForeground: false,
+    child: ListTile(
+      title: Text(context.t.backup_folder_in_drime, style: context.textTheme.titleMedium),
+      subtitle: Text(ref.watch(backupFolderProvider).valueOrNull ?? '', style: context.textTheme.bodyMedium),
+      leading: Icon(Icons.folder_outlined, color: context.primaryColor),
+    ),
+  );
 }
 
 class _BackupAlbumSelectionCard extends ConsumerWidget {

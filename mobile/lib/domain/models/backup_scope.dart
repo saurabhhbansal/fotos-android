@@ -37,6 +37,10 @@ class BackupScope {
   /// Ticked in the list that counts now
   bool isPicked(BackupFolder folder, Iterable<BackupFolder> all) => _has(picks, folder, {for (final f in all) f.id});
 
+  /// Whether one of the folders to leave out is not among the [visible] ones
+  bool misses(Iterable<BackupFolder> visible) =>
+      leftOut.any((pick) => !visible.any((folder) => folder.id == pick.id || folder.name == pick.name));
+
   /// The folders as they count now, by id. New ones are backed up unless only some are.
   Map<String, BackupSelection> selections(Iterable<BackupFolder> all) {
     final ids = {for (final folder in all) folder.id};
