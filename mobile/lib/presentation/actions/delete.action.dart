@@ -11,6 +11,7 @@ import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/store.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
+import 'package:immich_mobile/providers/phone_trash.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/repositories/permission.repository.dart';
@@ -117,7 +118,7 @@ class DeleteAction extends AssetActionBuilder {
       return null;
     }
 
-    return context.t.cleanup_deleted_assets(count: count);
+    return _removedMessage(context, ref, count);
   }
 
   Future<String?> _moveToTrash(
@@ -228,7 +229,7 @@ class CleanupLocalAction extends AssetActionBuilder {
       if (kept > 0) {
         toastService.error(context.t.cleanup_kept_assets(count: kept));
       } else if (deleted > 0) {
-        toastService.success(context.t.cleanup_deleted_assets(count: deleted));
+        toastService.success(await _removedMessage(context, ref, deleted));
       }
       if (deleted > 0) {
         clearSelection();
@@ -259,11 +260,17 @@ Future<int> _cleanupLocalAssets(
   return cleanupService.deleteLocalAssets(assetIds);
 }
 
+/// What really happened: older phones have no trash.
+Future<String> _removedMessage(BuildContext context, WidgetRef ref, int count) async {
+  final t = context.t;
+  final hasTrash = await ref.read(phoneTrashProvider.future);
+  return hasTrash ? t.cleanup_deleted_assets(count: count) : t.cleanup_deleted_for_good(count: count);
+}
+
 /// iOS always shows a prompt and adds to on device trash
 /// Android varies by API version:
 ///   < 30: Does not prompt by default. Immediately deletes. We provide a prompt to notify the user
-///   30: Prompts by default. Immediately deletes
-///   > 30: When `MANAGE_MEDIA` is present, does not prompt by default. When `MANAGE_MEDIA` is not present, does prompt
+///   30 and later: When `MANAGE_MEDIA` is present, does not prompt by default. When `MANAGE_MEDIA` is not present, does prompt
 ///         by default. Either way adds to trash. We provide a prompt to notify the user in the `MANAGE_MEDIA` case
 Future<bool> _allowsDeletion(
   BuildContext context,

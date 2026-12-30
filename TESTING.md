@@ -91,6 +91,7 @@ Top bar on **Photos**:
 6. **Check:** the hidden photo is inside **Locked Folder** and no longer appears in the main **Photos** grid.
 
 ### E. Free Up Space
+*(Android 11 or later. Older versions have no trash for photos, so the page only says that it is off.)*
 1. Open your profile circle (top right) → **Free Up Space** (also available under **Settings** → **Free Up Space**).
 2. Review **Keep on device** (keeps **Favorites** by default).
 3. Under **1 Select cutoff date**, choose a preset (`30 days`, `60 days`, `90 days`, `1 year`, `2 years`, `3 years`) or **Custom date**, then tap **Continue**.

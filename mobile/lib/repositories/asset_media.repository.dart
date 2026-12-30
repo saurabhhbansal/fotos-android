@@ -42,7 +42,7 @@ class AssetMediaRepository {
       final DeviceInfoPlugin deviceInfo = DeviceInfoPlugin();
       final AndroidDeviceInfo androidInfo = await deviceInfo.androidInfo;
       final int sdkVersion = androidInfo.version.sdkInt;
-      return sdkVersion >= 31;
+      return sdkVersion >= 30;
     }
     return false;
   }

@@ -11,6 +11,7 @@ import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
 import 'package:immich_mobile/presentation/actions/delete.action.dart';
+import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_ui/immich_ui.dart';
@@ -460,5 +461,42 @@ void main() {
       verifyNever(() => cleanupService.deleteLocalAssets(any()));
       debugDefaultTargetPlatformOverride = null;
     });
+
+    for (final (sdk, what) in [
+      (28, '1 item is deleted from this phone for good'),
+      (30, 'Moved 1 items to the trash of this phone'),
+    ]) {
+      testWidgets('says afterwards what really happened, on Android API $sdk', (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        when(context.repository.permission.getAndroidSdkVersion).thenAnswer((_) async => sdk);
+        when(
+          () => cleanupService.removeStoredInDrime(
+            any(),
+            uploaded: any(named: 'uploaded'),
+            progress: any(named: 'progress'),
+            isCancelled: any(named: 'isCancelled'),
+            trash: any(named: 'trash'),
+            smallCopies: any(named: 'smallCopies'),
+          ),
+        ).thenAnswer((_) async => (deleted: 1, kept: 0));
+
+        await tester.pumpTestAction(
+          context,
+          const CleanupLocalAction(source: .timeline),
+          overrides: [
+            ...context.selected({LocalAssetFactory.create(remoteId: 'remote')}),
+            toastServiceProvider.overrideWithValue(context.service.toast),
+          ],
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        if (sdk < 30) {
+          await respondToDialog(tester, confirm: true);
+        }
+        await tester.pumpAndSettle();
+
+        verify(() => context.service.toast.success(what)).called(1);
+        debugDefaultTargetPlatformOverride = null;
+      });
+    }
   });
 }
