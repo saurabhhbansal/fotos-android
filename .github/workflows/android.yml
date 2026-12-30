@@ -52,7 +52,7 @@ jobs:
         working-directory: mobile
         run: |
           dart analyze lib test
-          flutter test test/drime
+          flutter test test/drime test/services/cleanup.service_test.dart test/unit/presentation/actions test/infrastructure/repositories/local_album_repository_test.dart test/medium/repositories/timeline_exclusion_test.dart
       - name: Signing key
         env:
           ANDROID_KEY: ${{ secrets.ANDROID_KEY }}

@@ -25,6 +25,8 @@ void main() {
   late _MockProof proof;
   late _MockSmallCopies smallCopies;
 
+  setUpAll(() => registerFallbackValue(LocalAssetFactory.create()));
+
   setUp(() {
     proof = _MockProof();
     localAssetRepository = MockLocalAssetRepository();
@@ -141,6 +143,7 @@ void main() {
       final copy = (file: File('/nowhere/a'), name: 'a.jpg', taken: DateTime(2026));
       var isStopped = false;
       when(() => localAssetRepository.getById('a')).thenAnswer((_) async => asset);
+      when(() => localAssetRepository.getById('b')).thenAnswer((_) async => LocalAssetFactory.create(id: 'b'));
       when(() => smallCopies.make(asset)).thenAnswer((_) async {
         isStopped = true;
         return copy;
@@ -151,6 +154,7 @@ void main() {
         deleted: 0,
         kept: 0,
       ));
+      verify(() => smallCopies.make(any())).called(1);
       verify(() => smallCopies.discard(copy)).called(1);
       verifyZeroInteractions(assetMediaRepository);
     });
