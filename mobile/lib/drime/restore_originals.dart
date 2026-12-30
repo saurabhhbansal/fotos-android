@@ -31,7 +31,7 @@ abstract interface class RestorePlace {
   /// Into the phone's photos. Returns its ID there.
   Future<String?> save(File file, String name, DateTime taken);
 
-  /// The original is back: its small copy goes.
+  /// The original is back: its small copy goes, unless it was edited since.
   Future<void> dropSmallCopy(String name);
 
   /// Is this photo still there?
