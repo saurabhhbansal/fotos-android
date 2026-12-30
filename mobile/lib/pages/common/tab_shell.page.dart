@@ -11,6 +11,7 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/pages/search/paginated_search.provider.dart';
 import 'package:immich_mobile/providers/haptic_feedback.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/categories.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/restore.provider.dart';
@@ -129,6 +130,11 @@ void _onNavigationSelected(TabsRouter router, int index, WidgetRef ref) {
   // Album page
   if (index == kAlbumTabIndex) {
     unawaited(ref.read(remoteAlbumProvider.notifier).refresh());
+  }
+
+  // Library page: a kind of photos may have come or gone
+  if (index == kLibraryTabIndex) {
+    ref.invalidate(photoKindsProvider);
   }
 
   ref.read(hapticFeedbackProvider.notifier).selectionClick();
