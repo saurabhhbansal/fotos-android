@@ -56,6 +56,20 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     return query.map((row) => row.toDto()).get();
   }
 
+  /// IDs of the files on this phone with one of these contents
+  Future<List<String>> getIdsByChecksums(Iterable<String> checksums) async {
+    final local = _db.localAssetEntity;
+    final found = <String>[];
+    for (final slice in checksums.toSet().slices(kDriftMaxChunk)) {
+      final query = local.selectOnly()
+        ..addColumns([local.id])
+        ..where(local.checksum.isIn(slice))
+        ..orderBy([OrderingTerm.asc(local.id)]);
+      found.addAll(await query.map((row) => row.read(local.id)!).get());
+    }
+    return found;
+  }
+
   Stream<LocalAsset?> watch(String id) => _assetSelectable(id).watchSingleOrNull();
 
   Future<void> updateHashes(Map<String, String> hashes) {

@@ -187,6 +187,9 @@ class ServiceMocks {
     when(asset.delete).thenAnswer((_) async {});
     when(asset.applyEdits).thenAnswer((_) async {});
     when(asset.deleteLocal).thenAnswer((_) async => 0);
+    when(asset.getPhoneFiles).thenAnswer(
+      (call) async => [for (final asset in call.positionalArguments.first as Iterable<BaseAsset>) ?asset.localId],
+    );
   }
 
   void _stubRemoteAlbumService() {
@@ -377,6 +380,9 @@ extension type const AssetServiceStub(MockAssetService service) implements Stub<
 
   Future<int> Function() get deleteLocal =>
       () => service.deleteLocal(any(), trash: any(named: 'trash'));
+
+  Future<List<String>> Function() get getPhoneFiles =>
+      () => service.getPhoneFiles(any());
 }
 
 extension type const RemoteAlbumServiceStub(MockRemoteAlbumService service) implements Stub<MockRemoteAlbumService> {
