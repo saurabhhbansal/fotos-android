@@ -239,6 +239,19 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     return favorites.where(wanted.contains).toSet();
   }
 
+  /// Those of [localIds] whose photo is in the locked folder
+  Future<Set<String>> getHidden(Iterable<String> localIds) async {
+    final hidden = _db.hiddenLocalAsset;
+    final found = <String>{};
+    for (final slice in localIds.slices(kDriftMaxChunk)) {
+      final query = hidden.selectOnly()
+        ..addColumns([hidden.assetId])
+        ..where(hidden.assetId.isIn(slice));
+      found.addAll(await query.map((row) => row.read(hidden.assetId)!).get());
+    }
+    return found;
+  }
+
   /// Photos whose content was not read yet, with another file of the same size on this phone
   Future<List<String>> getUnreadTwins() {
     final local = _db.localAssetEntity;
@@ -320,7 +333,11 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     Expression<bool> whereClause =
         _db.localAssetEntity.createdAt.isSmallerOrEqualValue(cutoffDate) &
         _db.remoteAssetEntity.ownerId.equals(userId) &
-        _db.remoteAssetEntity.deletedAt.isNull();
+        _db.remoteAssetEntity.deletedAt.isNull() &
+        // these leave through Hide, without a small copy, and are not shown outside of the locked folder
+        _db.localAssetEntity.id.isNotInQuery(
+          _db.hiddenLocalAsset.selectOnly()..addColumns([_db.hiddenLocalAsset.assetId]),
+        );
 
     // Exclude assets that are in iOS shared albums
     whereClause = whereClause & _db.localAssetEntity.id.isNotInQuery(iosSharedAlbumAssets);

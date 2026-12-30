@@ -68,6 +68,7 @@ void main() {
         ],
       );
       when(() => freed.add(any())).thenAnswer((_) async {});
+      when(() => localAssetRepository.getHidden(any())).thenAnswer((_) async => const {});
       when(() => freed.setCopy(any(), any())).thenAnswer((_) async {});
     });
 
@@ -197,6 +198,43 @@ void main() {
       expect(await sut.removeStoredInDrime(ids, smallCopies: true), (deleted: 500, kept: 1));
       verify(() => assetMediaRepository.deleteAll(ids.take(500).toList(), trash: true)).called(1);
       verifyNoMoreInteractions(assetMediaRepository);
+    });
+
+    test('a photo that was hidden meanwhile gets no small copy', () async {
+      answer(['before', 'while asked', 'open']);
+      final copies = <String, SmallCopy>{};
+      for (final id in ['before', 'while asked', 'open']) {
+        final asset = LocalAssetFactory.create(id: id);
+        final copy = copies[id] = (file: File('/nowhere/$id'), name: '$id.jpg', taken: DateTime(2026));
+        when(() => localAssetRepository.getById(id)).thenAnswer((_) async => asset);
+        when(() => smallCopies.make(asset)).thenAnswer((_) async => copy);
+        when(() => smallCopies.keep(copy)).thenAnswer((_) async => null);
+        when(() => smallCopies.discard(copy)).thenAnswer((_) async {});
+      }
+      var hidden = {'before'};
+      when(() => localAssetRepository.getHidden(any())).thenAnswer((_) async => hidden);
+      when(() => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash'))).thenAnswer((call) async {
+        hidden = {'before', 'while asked'};
+        return (call.positionalArguments.first as List<String>).toList();
+      });
+
+      expect(await sut.removeStoredInDrime(copies.keys.toList(), smallCopies: true), (deleted: 2, kept: 1));
+      verify(() => assetMediaRepository.deleteAll(any(that: isNot(contains('before'))), trash: true)).called(1);
+      verify(() => smallCopies.discard(copies['before']!)).called(1);
+      verify(() => smallCopies.discard(copies['while asked']!)).called(1);
+      verify(() => smallCopies.keep(copies['open']!)).called(1);
+      verifyNever(() => smallCopies.keep(copies['while asked']!));
+    });
+
+    test('a hidden photo leaves the way Hide takes it, and no other', () async {
+      answer(['a']);
+      when(() => localAssetRepository.getHidden(any())).thenAnswer((_) async => {'a'});
+
+      expect(await sut.removeStoredInDrime(['a']), (deleted: 0, kept: 1));
+      verifyZeroInteractions(assetMediaRepository);
+
+      expect(await sut.removeStoredInDrime(['a'], trash: false), (deleted: 1, kept: 0));
+      verify(() => assetMediaRepository.deleteAll(['a'], trash: false)).called(1);
     });
 
     test('stopping while the small copies are made removes nothing', () async {

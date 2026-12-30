@@ -51,6 +51,8 @@ class CleanupService {
   ///
   /// Drime is asked once more right before each part goes. If it can't be reached then, nothing of the part goes: throws a
   /// [DrimeException] when nothing went before either, otherwise the rest is `kept`.
+  ///
+  /// A hidden photo goes only with [trash] off, as Hide does it: the phone's trash can be seen, and so can a small copy.
   Future<({int deleted, int kept})> removeStoredInDrime(
     List<String> localIds, {
     Map<String, String> uploaded = const {},
@@ -71,12 +73,12 @@ class CleanupService {
     var deleted = 0;
     var changed = 0;
     for (final part in proven.keys.toList().slices(_deleteBatchSize)) {
-      final same = await _stillTrue(part, proven, isFirst: deleted == 0);
+      final same = await _stillTrue(part, proven, isFirst: deleted == 0, trash: trash);
       if (same == null) {
         return (deleted: deleted, kept: localIds.length - deleted);
       }
       changed += part.length - same.length;
-      deleted += (await _remove(same, proven, trash: trash)).length;
+      deleted += (await _remove(same, proven, trash: trash)).gone.length;
     }
     return (deleted: deleted, kept: unproven + changed);
   }
@@ -86,9 +88,13 @@ class CleanupService {
     Iterable<String> ids,
     Map<String, ProvenFile> proven, {
     required bool isFirst,
+    required bool trash,
   }) async {
     try {
-      return await _proof.stillTrue(ids, proven);
+      final same = await _proof.stillTrue(ids, proven);
+      // (it can have been hidden while the others were compared)
+      final hidden = trash ? await _localAssetRepository.getHidden(same) : const <String>{};
+      return hidden.isEmpty ? same : same.where((id) => !hidden.contains(id)).toList();
     } on DrimeException catch (error, stack) {
       _log.warning('Drime could not be asked before the removal', error, stack);
       if (isFirst) {
@@ -98,18 +104,25 @@ class CleanupService {
     }
   }
 
-  /// Takes files off this phone, and keeps a record of those that went.
-  Future<Set<String>> _remove(List<String> ids, Map<String, ProvenFile> proven, {required bool trash}) async {
+  /// Takes files off this phone, and keeps a record of those that went. `hidden`: those of them that were hidden while
+  /// Android asked.
+  Future<({Set<String> gone, Set<String> hidden})> _remove(
+    List<String> ids,
+    Map<String, ProvenFile> proven, {
+    required bool trash,
+  }) async {
     if (ids.isEmpty) {
-      return const {};
+      return (gone: const <String>{}, hidden: const <String>{});
     }
     final records = await _freed.describe({for (final id in ids) id: proven[id]!.remoteId});
     final gone = (await _assetMediaRepository.deleteAll(ids, trash: trash)).toSet();
+    var hidden = const <String>{};
     if (gone.isNotEmpty) {
+      hidden = await _localAssetRepository.getHidden(gone);
       await _freed.add(records.where((asset) => gone.contains(asset.id)));
       await _localAssetRepository.deleteAssets(gone.toList());
     }
-    return gone;
+    return (gone: gone, hidden: hidden);
   }
 
   /// The small copies are made first, but only get their place when the original went: Android asks the person, who can
@@ -131,6 +144,7 @@ class CleanupService {
     for (final part in oldestFirst.slices(500)) {
       final copies = <String, SmallCopy>{};
       var gone = const <String>{};
+      var hidden = const <String>{};
       try {
         final ready = <String>[];
         for (final id in part) {
@@ -146,7 +160,7 @@ class CleanupService {
             ready.add(id);
           }
         }
-        final same = await _stillTrue(ready, proven, isFirst: deleted == 0);
+        final same = await _stillTrue(ready, proven, isFirst: deleted == 0, trash: trash);
         if (same == null) {
           return (deleted: deleted, kept: proven.length - deleted);
         }
@@ -157,12 +171,12 @@ class CleanupService {
         if (same.isEmpty) {
           continue;
         }
-        gone = await _remove(same, proven, trash: trash);
+        (:gone, :hidden) = await _remove(same, proven, trash: trash);
         deleted += gone.length;
       } finally {
         // also when something failed: what was made is not left in the app's cache
         for (final MapEntry(key: id, value: copy) in copies.entries) {
-          if (!gone.contains(id)) {
+          if (!gone.contains(id) || hidden.contains(id)) {
             await _smallCopies.discard(copy);
           } else if (await _smallCopies.keep(copy) case final kept?) {
             await _freed.setCopy(id, kept);

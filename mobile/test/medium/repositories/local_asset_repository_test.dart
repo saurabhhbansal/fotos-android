@@ -158,6 +158,23 @@ void main() {
       expect(result.assets.first.id, includedAsset.id);
     });
 
+    test('hidden photos are left out, also the motion part of one', () async {
+      final open = await ctx.newRemoteAsset(ownerId: userId);
+      final locked = await ctx.newRemoteAsset(ownerId: userId, visibility: .locked);
+      final motion = await ctx.newRemoteAsset(ownerId: userId, visibility: .hidden);
+      await ctx.newRemoteAsset(ownerId: userId, visibility: .locked, livePhotoVideoId: motion.id);
+      final openMotion = await ctx.newRemoteAsset(ownerId: userId, visibility: .hidden);
+      await ctx.newRemoteAsset(ownerId: userId, livePhotoVideoId: openMotion.id);
+      for (final (id, asset) in [('1', open), ('2', locked), ('3', motion), ('4', openMotion)]) {
+        await ctx.newLocalAsset(id: id, checksum: asset.checksum, createdAt: beforeCutoff);
+      }
+
+      final result = await sut.getRemovalCandidates(userId, cutoffDate);
+
+      expect(result.assets.map((asset) => asset.id), unorderedEquals(['1', '4']));
+      expect(await sut.getHidden(['1', '2', '3', '4', 'unknown']), {'2', '3'});
+    });
+
     test('includes favorites when keepFavorites is false', () async {
       final remoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       final favoriteAsset = await ctx.newLocalAsset(

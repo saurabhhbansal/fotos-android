@@ -447,6 +447,26 @@ void main() {
       verifyNever(() => cleanupService.deleteLocalAssets(any()));
     });
 
+    testWidgets('a hidden photo goes without a small copy, and not into the trash of the phone', (tester) async {
+      await tester.pumpTestAction(
+        context,
+        const CleanupLocalAction(source: .timeline),
+        overrides: context.selected({owned(localId: 'open'), owned(localId: 'hidden', visibility: .locked)}),
+      );
+      await tester.pumpAndSettle();
+
+      expect(removed(), ['open']);
+      verify(
+        () => cleanupService.removeStoredInDrime(
+          ['hidden'],
+          uploaded: any(named: 'uploaded'),
+          progress: any(named: 'progress'),
+          isCancelled: any(named: 'isCancelled'),
+          trash: false,
+        ),
+      ).called(1);
+    });
+
     testWidgets('is hidden when no backed up assets are selected', (tester) async {
       await tester.pumpTestWidget(
         context,

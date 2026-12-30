@@ -187,10 +187,22 @@ class DeleteAction extends AssetActionBuilder {
   }
 }
 
-final _cleanupStateProvider = Provider.family.autoDispose<List<String>?, ActionSource>((ref, source) {
-  final assets = ref.watch(assetsActionProvider(source));
-  final assetIds = assets.backedUp().map((asset) => asset.localId).nonNulls.toList(growable: false);
-  return assetIds.isEmpty ? null : assetIds;
+/// `hidden`: files of photos in the locked folder. They leave as Hide does it, without a small copy and not into the
+/// phone's trash.
+typedef _CleanupState = ({List<String> open, List<String> hidden});
+
+final _cleanupStateProvider = Provider.family.autoDispose<_CleanupState?, ActionSource>((ref, source) {
+  final assets = ref.watch(assetsActionProvider(source)).backedUp().where((asset) => asset.localId != null);
+  final hidden = assets.where((asset) => asset is RemoteAsset && asset.isLocked).toSet();
+  return assets.isEmpty
+      ? null
+      : (
+          open: [
+            for (final asset in assets)
+              if (!hidden.contains(asset)) asset.localId!,
+          ],
+          hidden: [for (final asset in hidden) asset.localId!],
+        );
 }, dependencies: [assetsActionProvider]);
 
 class CleanupLocalAction extends AssetActionBuilder {
@@ -211,10 +223,11 @@ class CleanupLocalAction extends AssetActionBuilder {
   }
 
   Future<void> _cleanup(BuildContext context, WidgetRef ref) async {
-    final assetIds = ref.read(_cleanupStateProvider(source));
-    if (assetIds == null) {
+    final state = ref.read(_cleanupStateProvider(source));
+    if (state == null) {
       return;
     }
+    final (:open, :hidden) = state;
 
     final toastService = ref.read(toastServiceProvider);
     final clearSelection = ref.read(clearSelectionProvider(source));
@@ -224,12 +237,18 @@ class CleanupLocalAction extends AssetActionBuilder {
         return;
       }
 
-      final (:deleted, :kept) = await removeFromPhone(
-        context,
-        ref,
-        assetIds,
-        smallCopies: ref.read(settingsProvider).appConfig.cleanup.smallCopies,
-      );
+      var (:deleted, :kept) = open.isEmpty
+          ? (deleted: 0, kept: 0)
+          : await removeFromPhone(
+              context,
+              ref,
+              open,
+              smallCopies: ref.read(settingsProvider).appConfig.cleanup.smallCopies,
+            );
+      if (hidden.isNotEmpty && context.mounted) {
+        final result = await removeFromPhone(context, ref, hidden, trash: false);
+        (deleted, kept) = (deleted + result.deleted, kept + result.kept);
+      }
       if (!context.mounted) {
         return;
       }
