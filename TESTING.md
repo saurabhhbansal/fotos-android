@@ -45,6 +45,12 @@ If you chose **Only view photos here**, you can switch later by tapping your pro
 
 *(If you signed in with an access token and are retiring an older phone, delete that phone's token on Drime's website to disconnect it.)*
 
+### Signing out, another account, and an ended sign-in
+
+- **Sign Out** signs out this phone only. Your other devices stay signed in, and your files stay in Drime.
+- Signing in with a different Drime account while this phone still has the library of the old one is refused; use **Sign out of the old account** first.
+- If Drime ends the sign-in (for example after **Disconnect the other phones** on another phone), the library stays visible, **Reconnect Drime** appears on the **Backup** page and in the account sheet, and one notification comes if notifications are allowed. After signing in again with the same account the backup goes on by itself.
+
 ## 3. Navigation overview
 
 Bottom tabs: **Photos**, **Search**, **Albums**, **Library**.

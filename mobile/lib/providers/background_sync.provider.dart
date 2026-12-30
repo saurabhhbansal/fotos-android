@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/utils/background_sync.dart';
+import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/phone_hearts.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
@@ -22,6 +23,9 @@ final backgroundSyncProvider = Provider<BackgroundSyncManager>((ref) {
     },
     onRemoteSyncComplete: (isSuccess) {
       syncStatusNotifier.completeRemoteSync();
+      if (DrimeService.isRunning) {
+        unawaited(ref.read(reconnectProvider.notifier).refresh());
+      }
       // ignore: dispose-provided-instances
       final backupNotifier = ref.read(backupProvider.notifier);
       if (backupNotifier.mounted) {

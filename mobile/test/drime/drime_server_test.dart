@@ -60,6 +60,7 @@ void main() {
   late Directory directory;
   late DrimeServer server;
   late MemoryStore store;
+  late MemoryStore ending;
   late MediumRepositoryContext ctx;
   late SyncStreamService sync;
   late ApiService api;
@@ -76,7 +77,7 @@ void main() {
   Uri uri(String path) => Uri.parse('http://127.0.0.1:${server.port}$path');
 
   Future<void> startServer({Duration heartbeat = const Duration(seconds: 10)}) async {
-    final drimeApi = DrimeApi(store, site: drime.site, backoff: (_) => Duration.zero);
+    final drimeApi = DrimeApi(store, ending: ending, site: drime.site, backoff: (_) => Duration.zero);
     server = DrimeServer(
       api: drimeApi,
       library: DrimeLibrary(drimeApi, device: 'Galaxy S25', directory: directory, now: () => now),
@@ -120,6 +121,7 @@ void main() {
     drime = FakeDrime();
     await drime.start();
     directory = await Directory.systemTemp.createTemp('drime-test');
+    ending = MemoryStore();
     store = MemoryStore(
       DrimeTokens(
         access: drime.access,
@@ -230,7 +232,7 @@ void main() {
       expect(done.body, isNot(contains('good')));
 
       final finished = await client.post(uri('/api/drime/sign-in/finish'));
-      expect(jsonDecode(finished.body), {'accessToken': 'secret'});
+      expect(jsonDecode(finished.body), {'accessToken': 'secret', 'isSame': false});
       expect(store.tokens?.access, drime.access);
       final me = await api.usersApi.getMyUser();
       expect(me?.name, 'Test');
@@ -275,7 +277,7 @@ void main() {
       expect(drime.authorizationEnded, isFalse);
     });
 
-    test('another account: what was changed for the last one is sent first', () async {
+    test('another account is refused and changes nothing, also with an access token', () async {
       final photo = drime.file('a.jpg', drime.folder('iPhone', drime.folder('Camera uploads')), [1]);
       await syncNow();
       await api.usersApi.getMyUser();
@@ -283,12 +285,120 @@ void main() {
         DrimeServer.assetId(photo.id),
         UpdateAssetDto(description: const Optional.present('At the lake')),
       );
-      expect(drime.named('fotos-android.json'), isEmpty);
+      final before = store.tokens;
       drime.account = 8;
       final answer = await client.post(uri('/api/drime/token'), body: jsonEncode({'token': drime.access}));
-      expect(answer.statusCode, 200);
+      expect(answer.statusCode, DrimeOAuth.otherAccount);
+      expect(jsonDecode(answer.body)['message'], contains('sign out of the old one first'));
+
+      final url = Uri.parse(jsonDecode((await client.post(uri('/api/drime/sign-in'))).body)['url'] as String);
+      drime.challenge = url.queryParameters['code_challenge'];
+      final (access, refresh) = (drime.access, drime.refresh);
+      await browser({'state': url.queryParameters['state']!, 'code': 'good'});
+      expect((await client.post(uri('/api/drime/sign-in/finish'))).statusCode, DrimeOAuth.otherAccount);
+      for (var i = 0; i < 50 && drime.givenBack.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      // the new sign-in is given back, nobody else's is ended
+      expect(drime.givenBack, [drime.access]);
+      expect(drime.authorizationEnded, isFalse);
+      expect(store.tokens, same(before));
+      expect(server.library.notes.isEmpty, isFalse);
+      expect(server.library.items, isNotEmpty);
+
+      // the way to it is signing out first
+      drime
+        ..account = 7
+        ..access = access
+        ..refresh = refresh;
+      await api.authenticationApi.logout();
       expect(utf8.decode(drime.named('fotos-android.json').single.data), contains('At the lake'));
+      drime
+        ..account = 8
+        ..access = 'access-8';
+      final after = await client.post(uri('/api/drime/token'), body: jsonEncode({'token': drime.access}));
+      expect(jsonDecode(after.body), {'accessToken': 'secret', 'isSame': false});
       expect(server.library.notes.isEmpty, isTrue);
+    });
+
+    test('a library of an account that is no longer known is left alone', () async {
+      drime.file('a.jpg', drime.folder('iPhone', drime.folder('Camera uploads')), [1]);
+      await syncNow();
+      await server.stop();
+      File('${directory.path}/state.json').deleteSync();
+      store.tokens = null;
+      await startServer();
+      final answer = await client.post(uri('/api/drime/token'), body: jsonEncode({'token': drime.access}));
+      expect(answer.statusCode, DrimeOAuth.otherAccount);
+      expect(store.tokens, isNull);
+      expect(server.library.items, isNotEmpty);
+    });
+
+    group('that Drime has ended', () {
+      setUp(() async {
+        final folder = drime.folder('iPhone', drime.folder('Camera uploads'));
+        drime.file('a.jpg', folder, [1]);
+        await syncNow();
+        await api.authenticationApi.setupPinCode(PinCodeSetupDto(pinCode: '123456'));
+        await api.authenticationApi.unlockAuthSession(SessionUnlockDto(pinCode: const Optional.present('123456')));
+        await api.usersApi.getMyUser();
+        expect(jsonDecode((await client.post(uri('/api/drime/state'))).body)['needsReconnect'], false);
+        expect(jsonDecode((await client.post(uri('/api/drime/state/tell'))).body), {'tell': false});
+        drime
+          ..access = 'ended'
+          ..authorizationEnded = true;
+        await server.library.refresh(force: true).catchError((_) {});
+      });
+
+      test('signs nobody out: the library stays, and it is told once', () async {
+        expect(store.tokens?.ended, isTrue);
+        await server.stop();
+        await startServer();
+        expect(jsonDecode((await client.post(uri('/api/drime/state'))).body)['needsReconnect'], true);
+        expect((await api.authenticationApi.validateAccessToken())?.authStatus, true);
+        expect((await api.usersApi.getMyUser())?.name, 'Test');
+        expect(server.library.items, hasLength(1));
+        expect(jsonDecode((await client.post(uri('/api/drime/state/tell'))).body), {'tell': true});
+        expect(jsonDecode((await client.post(uri('/api/drime/state/tell'))).body), {'tell': false});
+      });
+
+      test('closes the locked folder until the person signs in again', () async {
+        Future<Map> status() async => jsonDecode((await client.get(uri('/api/auth/status'))).body) as Map;
+        expect((await status())['isElevated'], false);
+        await expectLater(
+          api.authenticationApi.unlockAuthSession(SessionUnlockDto(pinCode: const Optional.present('123456'))),
+          throwsA(isA<ApiException>()),
+        );
+        expect((await status())['isElevated'], false);
+      });
+
+      test('goes on with the same account as if nothing had happened', () async {
+        await client.post(uri('/api/drime/mode'), body: jsonEncode({'viewOnly': true}));
+        drime
+          ..access = 'access-new'
+          ..authorizationEnded = false;
+        final answer = await client.post(uri('/api/drime/token'), body: jsonEncode({'token': drime.access}));
+        expect(jsonDecode(answer.body), {'accessToken': 'secret', 'isSame': true});
+        expect(server.library.items, hasLength(1));
+        final state = jsonDecode((await client.post(uri('/api/drime/state'))).body) as Map;
+        expect((state['needsReconnect'], state['viewOnly']), (false, true));
+        // what the app has is still right: it does not get all of it again
+        expect(await syncNow(), isTrue);
+        expect(await appAssets(), hasLength(1));
+        expect((jsonDecode((await client.get(uri('/api/auth/status'))).body) as Map)['pinCode'], true);
+        await api.authenticationApi.unlockAuthSession(SessionUnlockDto(pinCode: const Optional.present('123456')));
+      });
+
+      test('gives an app that has nothing any more all of it', () async {
+        await ctx.db.delete(ctx.db.remoteAssetEntity).go();
+        drime
+          ..access = 'access-new'
+          ..authorizationEnded = false;
+        final body = jsonEncode({'token': drime.access, 'isEmpty': true});
+        expect((await client.post(uri('/api/drime/token'), body: body)).statusCode, 200);
+        expect(await syncNow(), isTrue);
+        expect(await appAssets(), hasLength(1));
+      });
     });
 
     group('what Drime does not have yet', () {
@@ -355,6 +465,7 @@ void main() {
       });
 
       test('is never sent for another account, and is there when the right one is back', () async {
+        await api.authenticationApi.logout();
         expect(await signIn(8), 200);
         await syncNow();
         expect(server.library.item(hidden.id)?.isHidden, isFalse);
@@ -364,6 +475,7 @@ void main() {
             expect(utf8.decode(file.data), isNot(anyOf(contains('At the lake'), contains('${hidden.id}'))));
           }
         }
+        await api.authenticationApi.logout();
         expect(await signIn(7), 200);
         await server.library.refresh();
         await isAllThere();
@@ -376,15 +488,46 @@ void main() {
       expect(wrong.statusCode, 403);
       expect(store.tokens, same(before));
       final right = await client.post(uri('/api/drime/token'), body: jsonEncode({'token': ' ${drime.access} '}));
-      expect(jsonDecode(right.body), {'accessToken': 'secret'});
+      expect(jsonDecode(right.body), {'accessToken': 'secret', 'isSame': false});
       expect(store.tokens?.isPersonal, true);
     });
 
-    test('signing out forgets the tokens here and leaves the authorization at Drime', () async {
+    test('signing out ends the access of this phone and signs out no other', () async {
+      final access = drime.access;
       await api.authenticationApi.logout();
       expect(store.tokens, null);
-      expect(drime.asked('oauth'), 0);
+      for (var i = 0; i < 50 && ending.tokens != null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(drime.givenBack, [access]);
+      expect(drime.authorizationEnded, isFalse);
       expect((await api.authenticationApi.validateAccessToken())?.authStatus, false);
+    });
+
+    test('Drime hears of a sign-out without a connection at the next start', () async {
+      drime.failures['/oauth/revoke'] = [503];
+      await api.authenticationApi.logout();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(store.tokens, null);
+      expect(ending.tokens?.access, drime.access);
+      expect(ending.tokens?.refresh, isEmpty);
+      drime.givenBack.clear();
+      await server.stop();
+      await startServer();
+      for (var i = 0; i < 50 && ending.tokens != null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(ending.tokens, null);
+      expect(drime.givenBack, [drime.access]);
+      expect(drime.authorizationEnded, isFalse);
+    });
+
+    test('signing out leaves an access token the person made alone', () async {
+      await client.post(uri('/api/drime/token'), body: jsonEncode({'token': drime.access}));
+      drime.givenBack.clear();
+      await api.authenticationApi.logout();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(drime.givenBack, isEmpty);
     });
 
     test('a slow sign-out does not take the next sign-in with it', () async {
@@ -515,7 +658,7 @@ void main() {
       expect(await appAssets(), hasLength(1));
     });
 
-    test('after signing in again the app starts from nothing', () async {
+    test('signing in again with the same account finds what is new right away', () async {
       final old = drime.file('old.jpg', iPhone, [1]);
       await syncNow();
       await client.post(uri('/api/drime/token'), body: jsonEncode({'token': drime.access}));

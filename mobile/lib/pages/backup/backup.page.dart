@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
+import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
@@ -80,6 +81,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 
     final error = ref.watch(backupProvider.select((p) => p.error));
     final isViewOnly = ref.watch(viewOnlyProvider);
+    final needsReconnect = ref.watch(reconnectProvider);
 
     final backupNotifier = ref.watch(backupProvider.notifier);
     final backupSyncManager = ref.watch(backgroundSyncProvider);
@@ -134,6 +136,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             child: ListView(
               children: [
                 const SizedBox(height: 8),
+                const ReconnectCard(),
                 const ViewOnlyNotice(),
                 if (!isViewOnly) const _BackupAlbumSelectionCard(),
                 if (!isViewOnly && selectedAlbum.isNotEmpty) ...[
@@ -151,6 +154,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                   ),
                   switch (error) {
                     BackupError.none => const SizedBox.shrink(),
+                    // the card at the top says why
+                    BackupError.syncFailed when needsReconnect => const SizedBox.shrink(),
                     BackupError.syncFailed => Padding(
                       padding: const EdgeInsets.only(top: 10),
                       child: Row(

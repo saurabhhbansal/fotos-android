@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart' hide Store;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/drime/app_update.dart';
+import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
@@ -42,6 +43,7 @@ class ImmichAppBarDialog extends HookConsumerWidget {
     useEffect(() {
       unawaited(ref.read(backupServerProvider.notifier).updateDiskInfo());
       unawaited(ref.read(currentUserProvider.notifier).refresh());
+      unawaited(ref.read(reconnectProvider.notifier).refresh());
       return null;
     }, []);
 
@@ -284,6 +286,7 @@ class ImmichAppBarDialog extends HookConsumerWidget {
                     ],
                   ),
                 ),
+                const ReconnectCard(),
                 const ViewOnlyNotice(),
                 if (isReadonlyModeEnabled) buildReadonlyMessage(),
                 buildAppLogButton(),

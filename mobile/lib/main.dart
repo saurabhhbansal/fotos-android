@@ -16,6 +16,7 @@ import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/constants/locales.dart';
 import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/services/background_worker.service.dart';
+import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/codegen_loader.g.dart';
@@ -172,10 +173,12 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
     await _setNavigationBarColor();
 
     await FlutterLocalNotificationsPlugin().initialize(
-      settings: const InitializationSettings(
-        android: AndroidInitializationSettings('@drawable/notification_icon'),
-        iOS: DarwinInitializationSettings(),
-      ),
+      settings: ReconnectNotice.settings,
+      onDidReceiveNotificationResponse: (response) {
+        if (response.payload == ReconnectNotice.payload && ref.read(reconnectProvider)) {
+          unawaited(ref.read(appRouterProvider).push(const ReconnectRoute()));
+        }
+      },
     );
   }
 
@@ -246,7 +249,8 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
     unawaited(initApp().then((_) => dPrint(() => "App Init Completed")));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // needs to be delayed so that EasyLocalization is working
-      unawaited(ref.read(backgroundWorkerFgServiceProvider).enable());
+      // this also plans the work in the background, unless Drime wants a new sign-in first
+      unawaited(ref.read(reconnectProvider.notifier).refresh());
       if (Platform.isAndroid) {
         unawaited(
           ref

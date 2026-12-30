@@ -12,6 +12,7 @@ import 'package:immich_mobile/domain/services/local_sync.service.dart';
 import 'package:immich_mobile/domain/services/log.service.dart';
 import 'package:immich_mobile/domain/services/sync_linked_album.service.dart';
 import 'package:immich_mobile/domain/services/sync_stream.service.dart';
+import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/phone_hearts.dart';
 // ignore: library_prefixes
@@ -236,7 +237,12 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     } finally {
       sw.stop();
       _logger.info("$debugLabel completed in ${sw.elapsed.inSeconds}s");
+      final hasEnded = DrimeService.isRunning && await ReconnectNotice.tell().catchError((_) => false);
       await _cleanup();
+      if (hasEnded) {
+        // nothing to do in the background until the person signs in again; this ends the present run as well
+        await BackgroundWorkerFgService(BackgroundWorkerFgHostApi()).disable();
+      }
     }
   }
 

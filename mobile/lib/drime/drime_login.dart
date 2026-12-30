@@ -5,15 +5,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/models/settings_key.dart';
+import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
+import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/drime_view_only.dart';
+import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
+import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
+import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/feature_message.provider.dart';
 import 'package:immich_mobile/providers/gallery_permission.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/phone_upkeep.provider.dart';
@@ -22,6 +28,7 @@ import 'package:immich_mobile/providers/view_intent/view_intent_handler.provider
 import 'package:immich_mobile/providers/websocket.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/provider_utils.dart';
+import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_mobile/widgets/common/immich_logo.dart';
 import 'package:immich_mobile/widgets/common/immich_title_text.dart';
 import 'package:logging/logging.dart';
@@ -29,7 +36,10 @@ import 'package:logging/logging.dart';
 /// The way in: Drime's own page in the browser, or an access token. Then, if other phones back up to the same Drime, how
 /// this one goes along with them.
 class DrimeLogin extends ConsumerStatefulWidget {
-  const DrimeLogin({super.key});
+  /// Drime ended the sign-in: with the same account everything goes on as it was
+  final bool isReconnect;
+
+  const DrimeLogin({super.key, this.isReconnect = false});
 
   @override
   ConsumerState<DrimeLogin> createState() => _DrimeLoginState();
@@ -45,6 +55,9 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
 
   /// The other phones were just disconnected: nothing to ask any more
   bool _alone = false;
+
+  /// The person signed in with another account than the one this phone has the library of
+  bool _isOther = false;
 
   /// Set once signed in while other phones use the same Drime
   ({List<String> others, bool canDisconnect})? _shared;
@@ -64,16 +77,19 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     setState(() {
       _busy = true;
       _problem = null;
+      _isOther = false;
     });
     // the person who was signed in before, if somebody was
     ref
       ..invalidate(currentUserProvider)
       ..invalidate(viewOnlyProvider);
     String? problem;
+    var isOther = false;
     try {
       await action();
     } on DrimeException catch (error) {
       problem = error.message;
+      isOther = error.status == DrimeOAuth.otherAccount;
     } on PlatformException catch (error) {
       // the person closed the page
       problem = error.code == 'CANCELED' ? null : 'The sign-in page could not be opened.';
@@ -85,6 +101,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
       setState(() {
         _busy = false;
         _problem = problem;
+        _isOther = isOther;
       });
     }
   }
@@ -92,21 +109,70 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
   Future<void> _browser({int attempt = 0}) async {
     final start = await _drime.call('sign-in', {'attempt': attempt});
     await FlutterWebAuth2.authenticate(url: start['url'] as String, callbackUrlScheme: DrimeOAuth.doneScheme);
+    final Map<String, dynamic> answer;
     try {
-      await _drime.call('sign-in/finish');
+      answer = await _drime.call('sign-in/finish', {'isEmpty': _isEmpty});
     } on DrimeException catch (error) {
       if (error.message == 'invalid_scope' && attempt + 1 < DrimeOAuth.attempts.length) {
         return _browser(attempt: attempt + 1);
       }
       rethrow;
     }
-    await _look();
+    await _goOn(answer);
   }
 
   Future<void> _useToken() async {
-    await _drime.call('token', {'token': _token.text});
+    final answer = await _drime.call('token', {'token': _token.text, 'isEmpty': _isEmpty});
     _token.clear();
-    await _look();
+    await _goOn(answer);
+  }
+
+  /// Whether the app itself knows nothing of the library any more
+  bool get _isEmpty => Store.tryGet(StoreKey.accessToken) == null;
+
+  Future<void> _goOn(Map<String, dynamic> answer) async {
+    if (answer['isSame'] != true) {
+      // the switch was meant for somebody else's library
+      await SettingsRepository.instance.write(SettingsKey.backupEnabled, false);
+      return _look();
+    }
+    await ref.read(viewOnlyProvider.notifier).refresh();
+    await ref.read(reconnectProvider.notifier).refresh();
+    if (!widget.isReconnect) {
+      return _enter();
+    }
+    unawaited(_sync());
+    if (mounted) {
+      unawaited(context.maybePop());
+    }
+  }
+
+  /// The way to another account
+  Future<void> _signOutOld() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => ConfirmDialog(
+        title: context.t.sign_out_old_account,
+        content: context.t.sign_out_old_account_description,
+        ok: context.t.sign_out,
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    final (router, auth, socket) = (
+      context.router,
+      ref.read(authProvider.notifier),
+      ref.read(websocketProvider.notifier),
+    );
+    await _run(() async {
+      await _drime.call('sign-out');
+      await auth.logout();
+      socket.disconnect();
+      if (widget.isReconnect) {
+        unawaited(router.replaceAll([const LoginRoute()]));
+      }
+    });
   }
 
   Future<void> _look() async {
@@ -140,7 +206,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
       throw const DrimeException(0, 'Your Drime account could not be read. Please try again.');
     }
     await ref.read(galleryPermissionNotifier.notifier).requestGalleryPermission();
-    unawaited(_firstSync());
+    unawaited(_sync(isFirst: true));
     if (!mounted) {
       return;
     }
@@ -149,14 +215,22 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     unawaited(context.router.replaceAll([const TabShellRoute()]));
   }
 
-  Future<void> _firstSync() async {
+  Future<void> _sync({bool isFirst = false}) async {
     final manager = ref.read(backgroundSyncProvider);
     final viewIntent = ref.read(viewIntentHandlerProvider);
     final upkeep = ref.read(phoneUpkeepProvider);
-    await manager.syncLocal(full: true);
-    await manager.syncRemote();
+    final backup = ref.read(backupProvider.notifier);
+    if (isFirst) {
+      await manager.syncLocal(full: true);
+    }
+    final isSynced = await manager.syncRemote();
     await viewIntent.flushDeferredViewIntent();
     await manager.hashAssets();
+    // with the same account again the switch is as it was
+    final user = Store.tryGet(StoreKey.currentUser);
+    if (isSynced && user != null && SettingsRepository.instance.appConfig.backup.enabled) {
+      unawaited(backup.startForegroundBackup(user.id));
+    }
     await upkeep.run();
     if (SettingsRepository.instance.appConfig.backup.syncAlbums) {
       await manager.syncLinkedAlbum();
@@ -193,6 +267,11 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
                           style: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.error),
                         ),
                       ),
+                    if (_isOther)
+                      OutlinedButton(
+                        onPressed: _busy ? null : () => unawaited(_signOutOld()),
+                        child: Text(context.t.sign_out_old_account),
+                      ),
                     if (_busy)
                       const Padding(
                         padding: EdgeInsets.all(8),
@@ -210,7 +289,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
 
   List<Widget> _signIn(BuildContext context) => [
     Text(
-      'Your photos, backed up to your own Drime.',
+      widget.isReconnect ? context.t.reconnect_drime_description : 'Your photos, backed up to your own Drime.',
       textAlign: TextAlign.center,
       style: context.textTheme.bodyLarge?.copyWith(color: context.colorScheme.onSurfaceVariant),
     ),

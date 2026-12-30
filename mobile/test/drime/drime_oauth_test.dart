@@ -120,6 +120,49 @@ void main() {
     expect(store.tokens, null);
   });
 
+  test('whose library it is decides what a sign-in may do', () {
+    DrimeOwner owner(int? known, {bool hasLibrary = true}) =>
+        DrimeOAuth.owner(known: known, account: 7, hasLibrary: hasLibrary);
+    expect(owner(7), DrimeOwner.same);
+    expect(owner(7, hasLibrary: false), DrimeOwner.same);
+    expect(owner(8), DrimeOwner.other);
+    expect(owner(8, hasLibrary: false), DrimeOwner.other);
+    expect(owner(null, hasLibrary: false), DrimeOwner.first);
+    expect(owner(null), DrimeOwner.unknown);
+    expect(owner(0), DrimeOwner.unknown);
+  });
+
+  test('tokens that come after signing out are ended, those after a new sign-in are not touched', () async {
+    for (final next in [null, tokens(access: 'b1')]) {
+      final store = MemoryStore(tokens(left: Duration.zero));
+      final answer = Completer<void>();
+      final orphans = <String>[];
+      final keeper = DrimeTokenKeeper(store, (_) async {
+        await answer.future;
+        return (200, reply('a2', 'r2'));
+      }, now: () => now)..orphaned = (tokens) => orphans.add(tokens.access);
+      final waiting = expectLater(keeper.valid(), throwsA(isA<DrimeSignInException>()));
+      await Future<void>.delayed(Duration.zero);
+      await keeper.replace(next);
+      answer.complete();
+      await waiting;
+      expect(store.tokens?.access, next?.access);
+      expect(orphans, next == null ? ['a2'] : isEmpty);
+    }
+  });
+
+  test('an ended sign-in is told, a page of a proxy is not', () async {
+    var told = 0;
+    var answer = (403, '<html>');
+    final keeper = DrimeTokenKeeper(MemoryStore(tokens(left: Duration.zero)), (_) async => answer, now: () => now)
+      ..ended = () => told++;
+    await expectLater(keeper.valid(), throwsA(isA<DrimeSignInException>()));
+    expect(told, 0);
+    answer = (400, '{"error":"invalid_grant"}');
+    await expectLater(keeper.valid(), throwsA(isA<DrimeSignInException>()));
+    expect(told, 1);
+  });
+
   test('a personal access token is never renewed', () async {
     final keeper = DrimeTokenKeeper(MemoryStore(DrimeTokens.personal('p')), (_) => fail('renewed'), now: () => now);
     expect(await keeper.valid(), 'p');

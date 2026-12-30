@@ -87,6 +87,9 @@ class DrimeServer {
   final Map<String, Map<String, String>> _offered = {};
   int _streams = 0;
 
+  /// The person was told that the sign-in has ended
+  bool _wasTold = false;
+
   /// Another phone is the one that changes this account: here it is only looked at
   bool _viewOnly = false;
   final Set<WebSocket> _sockets = {};
@@ -145,6 +148,8 @@ class DrimeServer {
     await details.load();
     await hearts.load();
     _server = server;
+    api.tokens.ended = _signInEnded;
+    unawaited(api.finishEnding());
     details.changed = _tellChange;
     library
       ..changed = _libraryChanged
@@ -183,6 +188,7 @@ class DrimeServer {
       final json = jsonDecode(await _stateFile.readAsString()) as Map<String, dynamic>;
       _synced = (json['synced'] as Map?)?.cast<String, String>();
       _viewOnly = json['viewOnly'] == true;
+      _wasTold = json['told'] == true;
       _pin = json['pin'] as String?;
       _seen.addAll((json['seen'] as Map? ?? const {}).cast<String, String>());
       _notFeatured.addAll((json['notFeatured'] as List? ?? const []).cast<int>());
@@ -201,6 +207,7 @@ class DrimeServer {
       jsonEncode({
         'synced': _synced,
         'viewOnly': _viewOnly,
+        'told': _wasTold,
         'pin': _pin,
         'seen': _seen,
         'notFeatured': _notFeatured.toList(),
@@ -360,7 +367,15 @@ class DrimeServer {
         await _save();
         return _reply(request, {'viewOnly': _viewOnly});
       case 'POST /api/drime/state':
-        return _reply(request, {'viewOnly': _viewOnly});
+        return _reply(request, {'viewOnly': _viewOnly, 'needsReconnect': await _needsReconnect()});
+      case 'POST /api/drime/state/tell':
+        // true once for each ended sign-in: whoever asks tells the person
+        final isNews = !_wasTold && await _needsReconnect();
+        if (isNews) {
+          _wasTold = true;
+          await _save();
+        }
+        return _reply(request, {'tell': isNews});
       case 'POST /api/drime/backup' when _viewOnly:
         return _fail(request, HttpStatus.forbidden, 'This phone only shows your Drime photos. It backs nothing up.');
       case 'POST /api/drime/backup':
@@ -406,9 +421,9 @@ class DrimeServer {
       case 'GET /api/server/storage':
         return _storage(request);
       case 'POST /api/auth/validateToken':
-        final tokens = await api.tokens.current();
-        return _reply(request, {'authStatus': tokens != null && !tokens.ended});
-      case 'POST /api/auth/logout':
+        // also with a sign-in that Drime has ended: what this phone knows stays until the person signs out
+        return _reply(request, {'authStatus': _account != null || await api.tokens.current() != null});
+      case 'POST /api/auth/logout' || 'POST /api/drime/sign-out':
         await _inTurn(_forget);
         return _reply(request, {'successful': true, 'redirectUri': ''});
       case 'GET /api/users/me':
@@ -424,6 +439,8 @@ class DrimeServer {
       case 'POST /api/auth/pin-code':
       case 'PUT /api/auth/pin-code':
         return _setPin(request);
+      case 'POST /api/auth/session/unlock' when await _needsReconnect():
+        return _fail(request, HttpStatus.forbidden, 'Sign in to Drime again to open the locked folder.');
       case 'POST /api/auth/session/unlock':
         await _checkPin('${(await _body(request))['pinCode'] ?? ''}');
         return _noContent(request);
@@ -625,6 +642,7 @@ class DrimeServer {
 
   Future<void> _finishSignIn(HttpRequest request) async {
     final signIn = _signIn;
+    final isEmpty = (await _body(request))['isEmpty'] == true;
     if (signIn == null) {
       return _fail(request, HttpStatus.conflict, 'The sign-in was interrupted. Please try again.');
     }
@@ -662,7 +680,7 @@ class DrimeServer {
         'The app may not save photos in your Drime. Sign in again and allow files and folders on the page.',
       );
     }
-    return _inTurn(() => _connect(request, tokens));
+    return _inTurn(() => _connect(request, tokens, isEmpty: isEmpty));
   }
 
   static String _explain(DrimeSignInException error) => switch (error.failure) {
@@ -673,11 +691,12 @@ class DrimeServer {
   };
 
   Future<void> _signInWithToken(HttpRequest request) async {
-    final token = '${(await _body(request))['token'] ?? ''}'.trim();
+    final body = await _body(request);
+    final token = '${body['token'] ?? ''}'.trim();
     if (token.isEmpty) {
       return _fail(request, HttpStatus.badRequest, 'Enter an access token.');
     }
-    return _inTurn(() => _connect(request, DrimeTokens.personal(token)));
+    return _inTurn(() => _connect(request, DrimeTokens.personal(token), isEmpty: body['isEmpty'] == true));
   }
 
   Future<void> _changing = Future.value();
@@ -713,7 +732,23 @@ class DrimeServer {
     }
   }
 
-  Future<void> _connect(HttpRequest request, DrimeTokens tokens) async {
+  /// An account is known, but its sign-in no longer works: only signing in again helps.
+  Future<bool> _needsReconnect() async {
+    if (_account == null) {
+      return false;
+    }
+    final tokens = await api.tokens.current();
+    return tokens == null || tokens.ended;
+  }
+
+  void _signInEnded() {
+    _isUnlocked = false;
+    _tellChange();
+  }
+
+  /// Everything this phone knows is about one account. The same one goes on with it; another one is refused, and nothing
+  /// changes. [isEmpty]: the app has nothing of the library any more, so it gets all of it.
+  Future<void> _connect(HttpRequest request, DrimeTokens tokens, {bool isEmpty = false}) async {
     final DrimeAccount account;
     try {
       account = await api.me(token: tokens.access);
@@ -724,46 +759,77 @@ class DrimeServer {
       }
       rethrow;
     }
-    final isSame = _account?.id == account.id;
-    if (_account != null && !isSame) {
-      // what was changed here a moment ago belongs to the last sign-in
-      await _sendRest();
+    if (_account == null && library.isKnown) {
+      // which account it is was lost: the sign-in there is may still tell
+      try {
+        await _me();
+      } catch (_) {
+        // unknown
+      }
     }
-    await library.clear(account: _account?.id, isSame: isSame);
-    if (!isSame) {
-      await hearts.clear();
+    final owner = DrimeOAuth.owner(known: _account?.id, account: account.id, hasLibrary: library.isKnown);
+    switch (owner) {
+      case DrimeOwner.other || DrimeOwner.unknown:
+        unawaited(_giveBack(tokens));
+        return _fail(
+          request,
+          DrimeOAuth.otherAccount,
+          owner == DrimeOwner.other
+              ? 'This is another Drime account than the one your library belongs to, so nothing was changed. To switch '
+                    'accounts, sign out of the old one first.'
+              : 'Drime could not confirm that this is the account your library belongs to, so nothing was changed. Sign '
+                    'out first, then sign in again.',
+        );
+      case DrimeOwner.same:
+        await api.tokens.replace(tokens);
+        if (isEmpty) {
+          _synced = null;
+          _offered.clear();
+        }
+      case DrimeOwner.first:
+        await library.clear();
+        await hearts.clear();
+        await api.tokens.replace(tokens);
+        _synced = null;
+        _offered.clear();
+        await library.adopt(account.id);
+        await shared.clear(account);
+        await _clearRead();
+        await _forgetPerson();
     }
-    await api.tokens.replace(tokens);
-    _synced = null;
-    _offered.clear();
-    await library.adopt(account.id);
-    await shared.clear(account);
-    await _clearRead();
     _isUnlocked = false;
-    if (!isSame) {
-      await _forgetPerson();
-    }
+    _wasTold = false;
     _account = account;
     await _save();
     _openSmart();
-    return _reply(request, {'accessToken': secret});
+    if (owner == DrimeOwner.same) {
+      // the app syncs now: that finds what is new in Drime and sends what was changed here since the sign-in ended
+      library.outdate();
+    }
+    return _reply(request, {'accessToken': secret, 'isSame': owner == DrimeOwner.same});
   }
 
   /// Albums, captions and what is hidden, as far as Drime does not have them yet
   Future<void> _sendRest() => library.share().timeout(const Duration(seconds: 5), onTimeout: () {}).catchError((_) {});
 
-  /// Signs this phone out. The authorization stays at Drime: ending it there would end it on every device of the account.
-  Future<void> _forget() async {
+  /// Signs this phone out, at Drime as well. The other devices of the account stay signed in.
+  /// [isEnded]: Drime ended it already
+  Future<void> _forget({bool isEnded = false}) async {
     await _agents?.signedOut();
     await _agentSide.forget();
     await _sendRest();
     await library.clear(account: _account?.id);
     await hearts.clear();
+    final tokens = await api.tokens.current().catchError((_) => null);
     await api.tokens.replace(null);
+    if (tokens != null && !isEnded) {
+      await api.endAccess(tokens);
+    }
     _synced = null;
     _offered.clear();
     _account = null;
     _isUnlocked = false;
+    _wasTold = false;
     await _forgetPerson();
     await shared.clear(null);
     await _clearRead();
@@ -785,7 +851,7 @@ class DrimeServer {
     if (status != HttpStatus.ok) {
       throw DrimeException(status, 'Drime could not disconnect the other devices. Please try again.');
     }
-    await _forget();
+    await _forget(isEnded: true);
   }
 
   Future<DrimeAccount> _me() async {

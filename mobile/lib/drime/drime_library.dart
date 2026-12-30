@@ -332,18 +332,20 @@ class DrimeLibrary {
   /// Something the person changed is not in Drime yet.
   bool get hasUnsent => _edits != _sent && !(hidden.isEmpty && notes.isEmpty);
 
+  /// Whether this phone knows anything of an account
+  bool get isKnown => _listed != null || _files.isNotEmpty || !hidden.isEmpty || !notes.isEmpty;
+
   File _asideOf(int account) => File('${_directory.path}/kept-$account.json');
 
   /// Forgets the account. What it changed and Drime does not have yet is put aside for [account], until that one signs in
   /// again ([adopt]): a hidden photo would come to light otherwise. It is never shown or sent for anybody else.
-  /// [isSame]: that account goes on with a new sign-in, so what it changed just stays.
-  Future<void> clear({int? account, bool isSame = false}) async {
+  Future<void> clear({int? account}) async {
     _generation++;
     _saving?.cancel();
     _sharing?.cancel();
     _saving = _sharing = null;
     await _keeping.catchError((_) {}, test: (error) => error is FileSystemException);
-    if (account != null && hasUnsent && !isSame) {
+    if (account != null && hasUnsent) {
       await _takeBack(account);
       await _write(_asideOf(account), {'hidden': hidden.toJson(), 'notes': notes.toJson()});
     }
@@ -356,12 +358,10 @@ class DrimeLibrary {
     _trashed = null;
     _listing = null;
     _readable = null;
-    if (!isSame) {
-      hidden = DrimeHidden();
-      notes = DrimeNotes();
-      _sent = _edits;
-    }
-    for (final file in [_cache, if (!isSame) _kept]) {
+    hidden = DrimeHidden();
+    notes = DrimeNotes();
+    _sent = _edits;
+    for (final file in [_cache, _kept]) {
       if (file.existsSync()) {
         await file.delete();
       }
@@ -515,6 +515,13 @@ class DrimeLibrary {
   bool get isFresh {
     final listed = _listed;
     return listed != null && _now().difference(listed) < maxAge;
+  }
+
+  /// The next [refresh] looks for what is new, however long ago the last one was.
+  void outdate() {
+    if (_listed != null) {
+      _listed = DateTime.utc(1970);
+    }
   }
 
   Future<void> refresh({bool force = false}) {
