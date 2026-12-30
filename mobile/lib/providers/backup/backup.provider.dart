@@ -293,6 +293,14 @@ final backupCandidateProvider = FutureProvider.autoDispose<List<LocalAsset>>((re
   return ref.read(foregroundUploadServiceProvider).getBackupCandidates(user.id, onlyHashed: false);
 });
 
+/// Photos that were deleted in Drime and are only on this phone now
+final deletedInDrimeProvider = StreamProvider.autoDispose<List<LocalAsset>>((ref) {
+  final userId = ref.watch(currentUserProvider.select((user) => user?.id));
+  return userId == null
+      ? Stream.value(const [])
+      : ref.watch(driftProvider).backupRepository.watchDeletedInDrime(userId);
+});
+
 final candidateBackupAlbumInfoProvider = FutureProvider.autoDispose.family<List<LocalAlbum>, String>((ref, assetId) {
   return ref
       .read(driftProvider)

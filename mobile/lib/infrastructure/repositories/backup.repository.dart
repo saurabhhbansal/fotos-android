@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/local/album_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.dart';
+import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.drift.dart';
@@ -36,7 +37,7 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
   ///              (includes processing)
   /// - processing: number of those assets that are still preparing/have a null checksum
   ///
-  /// Unsupported assets that are not on the server are left out.
+  /// Unsupported assets that are not on the server are left out, and what was deleted there ([watchDeletedInDrime]).
   Future<({int total, int remainder, int processing})> getAllCounts(String userId) async {
     const sql = '''
         SELECT
@@ -54,6 +55,9 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
                 AND la.backup_selection = ?2
         )
         AND (lae.unsupported = 0 OR rae.id IS NOT NULL)
+        AND (rae.id IS NOT NULL OR NOT EXISTS (
+            SELECT 1 FROM backed_up_asset_entity bu WHERE bu.account_id = ?1 AND bu.checksum = lae.checksum
+        ))
         AND NOT EXISTS (
             SELECT 1
             FROM local_album_asset_entity laa
@@ -71,7 +75,13 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
             Variable.withInt(BackupSelection.selected.index),
             Variable.withInt(BackupSelection.excluded.index),
           ],
-          readsFrom: {_db.localAlbumAssetEntity, _db.localAlbumEntity, _db.localAssetEntity, _db.remoteAssetEntity},
+          readsFrom: {
+            _db.localAlbumAssetEntity,
+            _db.localAlbumEntity,
+            _db.localAssetEntity,
+            _db.remoteAssetEntity,
+            _db.backedUpAssetEntity,
+          },
         )
         .getSingle();
 
@@ -83,15 +93,38 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
     );
   }
 
-  Future<List<LocalAsset>> getCandidates(String userId, {bool onlyHashed = true}) async {
+  /// What the backup sends. Not what Drime has had already: it was deleted there.
+  Future<List<LocalAsset>> getCandidates(String userId, {bool onlyHashed = true}) {
+    final query = _notInDrime(userId, wasThere: false);
+    if (onlyHashed) {
+      query.where((lae) => lae.checksum.isNotNull());
+    }
+
+    return query.map((localAsset) => localAsset.toDto()).get();
+  }
+
+  /// Photos of the backed up folders that were in Drime and were deleted there, on another device or on its website. They
+  /// are only on this phone now, and sent again only by hand.
+  Stream<List<LocalAsset>> watchDeletedInDrime(String userId) =>
+      _notInDrime(userId, wasThere: true).map((localAsset) => localAsset.toDto()).watch();
+
+  SimpleSelectStatement<$LocalAssetEntityTable, LocalAssetEntityData> _notInDrime(
+    String userId, {
+    required bool wasThere,
+  }) {
     final selectedAlbumIds = _db.localAlbumEntity.selectOnly(distinct: true)
       ..addColumns([_db.localAlbumEntity.id])
       ..where(_db.localAlbumEntity.backupSelection.equalsValue(BackupSelection.selected));
+    final backedUp = _db.backedUpAssetEntity;
 
-    final query = _db.localAssetEntity.select()
-      ..where(
-        (lae) =>
-            existsQuery(
+    return _db.localAssetEntity.select()
+      ..where((lae) {
+        final hasBeenThere = existsQuery(
+          backedUp.selectOnly()
+            ..addColumns([backedUp.checksum])
+            ..where(backedUp.accountId.equals(userId) & backedUp.checksum.equalsExp(lae.checksum)),
+        );
+        return existsQuery(
               _db.localAlbumAssetEntity.selectOnly()
                 ..addColumns([_db.localAlbumAssetEntity.assetId])
                 ..where(
@@ -106,16 +139,11 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
                   _db.remoteAssetEntity.checksum.equalsExp(lae.checksum) & _db.remoteAssetEntity.ownerId.equals(userId),
                 ),
             ) &
-            lae.id.isNotInQuery(_getExcludedSubquery()),
-      )
+            (wasThere ? hasBeenThere : hasBeenThere.not()) &
+            lae.id.isNotInQuery(_getExcludedSubquery());
+      })
       ..where((lae) => lae.unsupported.equals(false))
       ..orderBy([(localAsset) => OrderingTerm.desc(localAsset.createdAt)]);
-
-    if (onlyHashed) {
-      query.where((lae) => lae.checksum.isNotNull());
-    }
-
-    return query.map((localAsset) => localAsset.toDto()).get();
   }
 
   /// The folder an item is filed under in Drime: that of its album. Photos of the camera lie directly in the phone's

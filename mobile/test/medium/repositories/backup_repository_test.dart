@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart';
@@ -284,6 +285,88 @@ void main() {
 
       expect(await sut.getAllCounts(userId), (total: 3, remainder: 2, processing: 0));
       expect((await sut.getCandidates(userId)).map((asset) => asset.id), unorderedEquals([photo.id, scan.id]));
+    });
+  });
+
+  group('what was deleted in Drime', () {
+    late String userId;
+
+    setUp(() async {
+      userId = (await ctx.newUser()).id;
+      final album = await ctx.newLocalAlbum(id: 'album', backupSelection: BackupSelection.selected);
+      for (final id in ['a', 'b']) {
+        await ctx.newLocalAsset(id: id, checksum: id);
+        await ctx.newLocalAlbumAsset(albumId: album.id, assetId: id);
+      }
+    });
+
+    Future<List<String>> candidates([String? account]) async =>
+        [for (final asset in await sut.getCandidates(account ?? userId)) asset.id]..sort();
+    Future<List<String>> deleted([String? account]) async => [
+      for (final asset in await sut.watchDeletedInDrime(account ?? userId).first) asset.id,
+    ];
+    Future<void> gone(String id) => (ctx.db.remoteAssetEntity.delete()..where((row) => row.id.equals(id))).go();
+
+    test('is not sent again, but shown, also when the listing is made anew', () async {
+      await ctx.newRemoteAsset(id: 'remote', ownerId: userId, checksum: 'a');
+      expect(await candidates(), ['b']);
+      expect(await deleted(), isEmpty);
+
+      // Drime gives a file in its trash another checksum in the app's list
+      await (ctx.db.remoteAssetEntity.update()..where((row) => row.id.equals('remote'))).write(
+        RemoteAssetEntityCompanion(checksum: const Value('trashed:1'), deletedAt: Value(DateTime(2026))),
+      );
+      expect(await candidates(), ['b']);
+      expect(await deleted(), ['a']);
+      expect(await sut.getAllCounts(userId), (total: 1, remainder: 1, processing: 0));
+
+      await gone('remote');
+      expect(await deleted(), ['a']);
+
+      // sent by hand
+      await ctx.newRemoteAsset(id: 'again', ownerId: userId, checksum: 'a');
+      expect(await deleted(), isEmpty);
+      expect((await ctx.db.select(ctx.db.backedUpAssetEntity).get()).single.remoteId, 'again');
+    });
+
+    test('is known when the file was read after the item', () async {
+      await ctx.newRemoteAsset(id: 'remote', ownerId: userId, checksum: 'later');
+      await ctx.newLocalAsset(id: 'c', checksumOption: const .none());
+      await ctx.newLocalAlbumAsset(albumId: 'album', assetId: 'c');
+      await ctx.db.localAssetRepository.updateHashes({'c': 'later'});
+      await gone('remote');
+      expect(await deleted(), ['c']);
+      expect(await candidates(), ['a', 'b']);
+    });
+
+    test('a file that was edited since is a new photo', () async {
+      await ctx.newRemoteAsset(id: 'remote', ownerId: userId, checksum: 'a');
+      await gone('remote');
+      await ctx.db.localAssetRepository.updateHashes({'a': 'edited'});
+      expect(await candidates(), ['a', 'b']);
+      expect(await deleted(), isEmpty);
+    });
+
+    test('says nothing about another account', () async {
+      final other = (await ctx.newUser()).id;
+      await ctx.newRemoteAsset(id: 'remote', ownerId: userId, checksum: 'a');
+      await gone('remote');
+      expect(await candidates(other), ['a', 'b']);
+      expect(await deleted(other), isEmpty);
+    });
+
+    test('what the app itself deleted is sent when it comes back out of the trash of the phone', () async {
+      await ctx.newRemoteAsset(id: 'remote a', ownerId: userId, checksum: 'a');
+      await ctx.newRemoteAsset(id: 'remote b', ownerId: userId, checksum: 'b');
+      await ctx.db.localAssetRepository.deleteAssets(['a']);
+      await gone('remote a');
+      await gone('remote b');
+      await ctx.db.localAssetRepository.forgetBackups(['remote a', 'remote b']);
+
+      await ctx.newLocalAsset(id: 'a', checksum: 'a');
+      await ctx.newLocalAlbumAsset(albumId: 'album', assetId: 'a');
+      expect(await candidates(), ['a']);
+      expect(await deleted(), ['b'], reason: 'its file never left');
     });
   });
 }

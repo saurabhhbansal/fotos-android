@@ -275,6 +275,25 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     return found;
   }
 
+  /// These items were deleted in this app, together with their files: one that comes out of the phone's trash again later
+  /// is wanted, and is backed up like a new one.
+  Future<void> forgetBackups(Iterable<String> remoteIds) async {
+    final (backedUp, local) = (_db.backedUpAssetEntity, _db.localAssetEntity);
+    for (final slice in remoteIds.slices(kDriftMaxChunk)) {
+      final query = backedUp.delete()
+        ..where(
+          (row) =>
+              row.remoteId.isIn(slice) &
+              notExistsQuery(
+                local.selectOnly()
+                  ..addColumns([local.id])
+                  ..where(local.checksum.equalsExp(row.checksum)),
+              ),
+        );
+      await query.go();
+    }
+  }
+
   /// Files whose photo is in the locked folder → its item in Drime. What was deleted there is not among them.
   Future<Map<String, String>> getHiddenFiles() async {
     final hidden = _db.hiddenLocalAsset;

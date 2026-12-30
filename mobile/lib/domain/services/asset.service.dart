@@ -166,6 +166,7 @@ class AssetService {
 
     await _apiRepository.delete(remoteIds, false);
     await _remoteRepository.trash(remoteIds);
+    await _localRepository.forgetBackups(remoteIds);
   }
 
   Future<void> delete(List<String> remoteIds) async {
