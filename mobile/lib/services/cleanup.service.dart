@@ -50,48 +50,71 @@ class CleanupService {
     }
     final unproven = localIds.length - proven.length;
     if (smallCopies) {
-      final (:deleted, :kept) = await _replace(proven, trash: trash);
+      final (:deleted, :kept) = await _replace(proven, trash: trash, isCancelled: isCancelled);
       return (deleted: deleted, kept: unproven + kept);
     }
-    return (deleted: await deleteLocalAssets(proven, trash: trash), kept: unproven);
+    var deleted = 0;
+    var changed = 0;
+    for (final part in proven.keys.toList().slices(_deleteBatchSize)) {
+      final same = await _proof.unchanged(part, proven);
+      changed += part.length - same.length;
+      deleted += await deleteLocalAssets(same, trash: trash);
+    }
+    return (deleted: deleted, kept: unproven + changed);
   }
 
   /// The small copies are made first, but only get their place when the original went: Android asks the person, who can
   /// say no. Videos go without one, as the setting says. Oldest first: the phone's "recent" views and other apps sort by
   /// when a photo was added, and showed the copies shuffled.
-  Future<({int deleted, int kept})> _replace(List<String> localIds, {required bool trash}) async {
+  Future<({int deleted, int kept})> _replace(
+    Map<String, SeenFile> proven, {
+    required bool trash,
+    bool Function()? isCancelled,
+  }) async {
     var deleted = 0;
     var kept = 0;
-    final assets = {for (final id in localIds) id: await _localAssetRepository.getById(id)};
-    final oldestFirst = localIds.sorted((a, b) {
+    final assets = {for (final id in proven.keys) id: await _localAssetRepository.getById(id)};
+    final oldestFirst = proven.keys.sorted((a, b) {
       final order = (assets[a]?.createdAt ?? DateTime(0)).compareTo(assets[b]?.createdAt ?? DateTime(0));
       return order != 0 ? order : a.compareTo(b);
     });
     // (they need room for a moment, which is what is short here)
     for (final part in oldestFirst.slices(500)) {
       final copies = <String, SmallCopy>{};
-      final ready = <String>[];
-      for (final id in part) {
-        final asset = assets[id];
-        final copy = asset == null ? null : await _smallCopy(asset);
-        if (copy != null) {
-          copies[id] = copy;
+      var gone = const <String>{};
+      try {
+        final ready = <String>[];
+        for (final id in part) {
+          if (isCancelled?.call() ?? false) {
+            return (deleted: deleted, kept: kept);
+          }
+          final asset = assets[id];
+          final copy = asset == null ? null : await _smallCopy(asset);
+          if (copy != null) {
+            copies[id] = copy;
+          }
+          if (copy != null || asset?.type == AssetType.video) {
+            ready.add(id);
+          }
         }
-        if (copy != null || asset?.type == AssetType.video) {
-          ready.add(id);
+        final same = await _proof.unchanged(ready, proven);
+        if (isCancelled?.call() ?? false) {
+          return (deleted: deleted, kept: kept);
         }
-      }
-      kept += part.length - ready.length;
-      if (ready.isEmpty) {
-        continue;
-      }
-      final gone = (await _assetMediaRepository.deleteAll(ready, trash: trash)).toSet();
-      if (gone.isNotEmpty) {
-        await _localAssetRepository.deleteAssets(gone.toList());
-      }
-      deleted += gone.length;
-      for (final MapEntry(key: id, value: copy) in copies.entries) {
-        await (gone.contains(id) ? _smallCopies.keep(copy) : _smallCopies.discard(copy));
+        kept += part.length - same.length;
+        if (same.isEmpty) {
+          continue;
+        }
+        gone = (await _assetMediaRepository.deleteAll(same, trash: trash)).toSet();
+        if (gone.isNotEmpty) {
+          await _localAssetRepository.deleteAssets(gone.toList());
+        }
+        deleted += gone.length;
+      } finally {
+        // also when something failed: what was made is not left in the app's cache
+        for (final MapEntry(key: id, value: copy) in copies.entries) {
+          await (gone.contains(id) ? _smallCopies.keep(copy) : _smallCopies.discard(copy));
+        }
       }
       if (gone.isEmpty) {
         break;

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -65,7 +66,12 @@ class ShareAction extends AssetActionBuilder {
                 cancelCompleter: cancelCompleter,
                 onAssetDownloadProgress: (value) => progress.value = value,
               )
-              .then<void>((count) => finish(failed: count == 0), onError: (_) => finish(failed: true)),
+              .then<void>((count) {
+                if (count > 0 && DrimeService.isRunning) {
+                  unawaited(DrimeService.instance.noteShared([for (final asset in assets) ?asset.remoteId]));
+                }
+                finish(failed: count == 0);
+              }, onError: (_) => finish(failed: true)),
         );
 
         return _SharePreparingDialog(progress: progress);

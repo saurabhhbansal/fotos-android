@@ -41,7 +41,7 @@ void main() {
 
     final proven = await sut.proven(['a', 'b', 'c', 'd'], progress: (done, _) => progress.add(done));
 
-    expect(proven, ['a', 'c']);
+    expect(proven.keys, ['a', 'c']);
     expect(progress, [1, 2, 3, 4]);
   });
 
@@ -49,7 +49,7 @@ void main() {
     inDrime({});
     exact = {'/a', '/b'};
 
-    expect(await sut.proven(['a'], uploaded: {'a': 'x', 'b': 'y'}), ['a']);
+    expect(await sut.proven(['a'], uploaded: {'a': 'x', 'b': 'y'}).then((p) => p.keys), ['a']);
   });
 
   test('a file that is gone from the phone is not confirmed', () async {
@@ -67,12 +67,39 @@ void main() {
     expect(await sut.proven(['a', 'b'], isCancelled: () => true), isEmpty);
   });
 
+  test('what was edited or removed after the comparison stays', () async {
+    final dir = await Directory.systemTemp.createTemp('proof');
+    addTearDown(() => dir.delete(recursive: true));
+    final ids = ['same', 'edited', 'dated back', 'removed'];
+    for (final id in ids) {
+      File('${dir.path}/$id').writeAsStringSync('photo');
+    }
+    when(
+      () => storage.getFileForAsset(any()),
+    ).thenAnswer((call) async => File('${dir.path}/${call.positionalArguments.first}'));
+    inDrime({for (final id in ids) id: 'r$id'});
+    exact = {for (final id in ids) '${dir.path}/$id'};
+    final proven = await sut.proven(ids);
+    expect(await sut.unchanged(ids, proven), ids);
+
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    File('${dir.path}/edited').writeAsStringSync('photo, edited');
+    // the same size and the old date, as some editors leave it
+    final modified = File('${dir.path}/dated back').lastModifiedSync();
+    File('${dir.path}/dated back')
+      ..writeAsStringSync('other')
+      ..setLastModifiedSync(modified);
+    File('${dir.path}/removed').deleteSync();
+
+    expect(await sut.unchanged([...ids, 'never compared'], proven), ['same']);
+  });
+
   test('more than one part', () async {
     final ids = [for (var i = 0; i < 250; i++) '$i'];
     inDrime({for (final id in ids) id: 'r$id'});
     exact = {for (final id in ids) '/$id'};
 
-    expect(await sut.proven(ids), ids);
+    expect((await sut.proven(ids)).keys, ids);
     verify(() => service.prove(any())).called(3);
   });
 }

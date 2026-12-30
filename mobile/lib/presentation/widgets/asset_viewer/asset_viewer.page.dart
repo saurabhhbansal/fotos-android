@@ -9,6 +9,7 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/events.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/domain/utils/event_stream.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/extensions/scroll_extensions.dart';
@@ -92,6 +93,7 @@ class _AssetViewerState extends ConsumerState<AssetViewer> {
   late int _totalAssets = ref.read(timelineServiceProvider).totalAssets;
 
   StreamSubscription? _reloadSubscription;
+  Timer? _viewing;
   KeepAliveLink? _stackChildrenKeepAlive;
 
   void _onTapNavigate(int direction) {
@@ -130,6 +132,7 @@ class _AssetViewerState extends ConsumerState<AssetViewer> {
     _pageController.dispose();
     _preloader.dispose();
     unawaited(_reloadSubscription?.cancel());
+    _viewing?.cancel();
     _stackChildrenKeepAlive?.close();
 
     unawaited(restoreEdgeToEdge());
@@ -158,7 +161,18 @@ class _AssetViewerState extends ConsumerState<AssetViewer> {
     return false;
   }
 
+  /// For "Recently Viewed": what stays on the screen for a moment, not what is only paged past. Nothing of the locked folder.
+  void _noteViewed(BaseAsset? asset) {
+    _viewing?.cancel();
+    final id = asset?.remoteId;
+    if (id == null || !DrimeService.isRunning || ref.read(timelineServiceProvider).origin == TimelineOrigin.lockedFolder) {
+      return;
+    }
+    _viewing = Timer(const Duration(seconds: 1), () => unawaited(DrimeService.instance.noteViewed(id)));
+  }
+
   void _onAssetInit(Duration timeStamp) {
+    _noteViewed(ref.read(assetViewerProvider).currentAsset);
     _preloader.preload(
       widget.initialIndex,
       context.sizeData,
@@ -189,6 +203,7 @@ class _AssetViewerState extends ConsumerState<AssetViewer> {
     }
 
     ref.read(assetViewerProvider.notifier).setAsset(asset);
+    _noteViewed(asset);
     _preloader.preload(index, context.sizeData, thumbnailSize: ref.read(assetViewerProvider).thumbnailSize);
     _handleCasting();
     _stackChildrenKeepAlive?.close();

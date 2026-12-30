@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/utils/background_sync.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/sync_status.provider.dart';
+import 'package:immich_mobile/providers/user.provider.dart';
 
 final backgroundSyncProvider = Provider<BackgroundSyncManager>((ref) {
   final syncStatusNotifier = ref.read(syncStatusProvider.notifier);
@@ -21,6 +24,11 @@ final backgroundSyncProvider = Provider<BackgroundSyncManager>((ref) {
       final backupNotifier = ref.read(backupProvider.notifier);
       if (backupNotifier.mounted) {
         backupNotifier.updateError(isSuccess == true ? BackupError.none : BackupError.syncFailed);
+        // only now does the database know what was just uploaded: the number left is counted again (#37)
+        final userId = ref.read(currentUserProvider)?.id;
+        if (isSuccess == true && userId != null) {
+          unawaited(backupNotifier.getBackupStatus(userId));
+        }
       }
     },
     onRemoteSyncError: syncStatusNotifier.errorRemoteSync,
