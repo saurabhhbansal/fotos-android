@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/phone_hearts.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
 
@@ -24,9 +25,10 @@ class DrimeProof {
     void Function(int done, int total)? progress,
     bool Function()? isCancelled,
   }) async {
-    final wanted = localIds.toSet();
+    // a favorite stays until Drime knows that it is one
+    final wanted = localIds.toSet().difference(await PhoneHearts(_localAssets).notInDrime(localIds));
     final inDrime = {
-      ...await _localAssets.getRemoteIds(localIds),
+      ...await _localAssets.getRemoteIds(wanted),
       for (final MapEntry(:key, :value) in uploaded.entries)
         if (wanted.contains(key)) key: value,
     };

@@ -6,12 +6,14 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
+import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/models/albums/album_search.model.dart';
 import 'package:immich_mobile/presentation/widgets/album/album_tile.dart';
 import 'package:immich_mobile/presentation/widgets/album/new_album_name_modal.widget.dart';
+import 'package:immich_mobile/presentation/widgets/bottom_sheet/base_bottom_sheet.widget.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
 import 'package:immich_mobile/providers/album/album_sort_by_options.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
@@ -28,11 +30,22 @@ import 'package:sliver_tools/sliver_tools.dart';
 
 typedef AlbumSelectorCallback = void Function(RemoteAlbum album);
 
+enum _AlbumChoice { all, ownLibrary, shared }
+
+/// The albums of the library and those shared through Drime.
 class AlbumSelector extends ConsumerStatefulWidget {
   final AlbumSelectorCallback onAlbumSelected;
   final Function? onKeyboardExpanded;
+  final _AlbumChoice _choice;
 
-  const AlbumSelector({super.key, required this.onAlbumSelected, this.onKeyboardExpanded});
+  const AlbumSelector({super.key, required this.onAlbumSelected, this.onKeyboardExpanded}) : _choice = .all;
+
+  /// For adding photos: only the albums of the library. What goes to other people is chosen in a list of its own, so that
+  /// nobody takes the shared copy of an album for the album.
+  const AlbumSelector.forAdding({super.key, required this.onAlbumSelected, this.onKeyboardExpanded})
+    : _choice = .ownLibrary;
+
+  const AlbumSelector._shared({required this.onAlbumSelected}) : onKeyboardExpanded = null, _choice = .shared;
 
   @override
   ConsumerState<AlbumSelector> createState() => _AlbumSelectorState();
@@ -172,6 +185,14 @@ class _AlbumSelectorState extends ConsumerState<AlbumSelector> {
   @override
   Widget build(BuildContext context) {
     final userId = ref.watch(currentUserProvider.select((user) => user?.id));
+    final addable = widget._choice == .all
+        ? const <String>{}
+        : ref.watch(addableSharedAlbumsProvider).valueOrNull ?? {};
+    final albums = switch (widget._choice) {
+      .all => shownAlbums,
+      .ownLibrary => shownAlbums.where((album) => !SharedAlbums.isId(album.id)).toList(),
+      .shared => shownAlbums.where((album) => addable.contains(album.id)).toList(),
+    };
 
     // refilter and sort when albums change
     ref.listen(remoteAlbumProvider.select((state) => state.albums), (_, _) async {
@@ -191,12 +212,14 @@ class _AlbumSelectorState extends ConsumerState<AlbumSelector> {
             filterMode: filter.mode,
             onClearSearch: clearSearch,
           ),
-          _QuickFilterButtonRow(
-            filterMode: filter.mode,
-            onChangeFilter: changeFilter,
-            onSearch: onSearch,
-            searchController: searchController,
-          ),
+          if (widget._choice == .all)
+            _QuickFilterButtonRow(
+              filterMode: filter.mode,
+              onChangeFilter: changeFilter,
+              onSearch: onSearch,
+              searchController: searchController,
+            ),
+          if (widget._choice == .ownLibrary && addable.isNotEmpty) _SharedAlbumTile(widget.onAlbumSelected),
           _QuickSortAndViewMode(
             isGrid: isGrid,
             onToggleViewMode: toggleViewMode,
@@ -206,12 +229,55 @@ class _AlbumSelectorState extends ConsumerState<AlbumSelector> {
             currentIsReverse: sort.isReverse,
           ),
           isGrid
-              ? _AlbumGrid(albums: shownAlbums, userId: userId, onAlbumSelected: widget.onAlbumSelected)
-              : _AlbumList(albums: shownAlbums, userId: userId, onAlbumSelected: widget.onAlbumSelected),
+              ? _AlbumGrid(albums: albums, userId: userId, onAlbumSelected: widget.onAlbumSelected)
+              : _AlbumList(albums: albums, userId: userId, onAlbumSelected: widget.onAlbumSelected),
         ],
       ),
     );
   }
+}
+
+/// Leads to the albums other people see.
+class _SharedAlbumTile extends StatelessWidget {
+  const _SharedAlbumTile(this.onAlbumSelected);
+
+  final AlbumSelectorCallback onAlbumSelected;
+
+  Future<void> _choose(BuildContext context) async {
+    final album = await showModalBottomSheet<RemoteAlbum>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheet) => BaseBottomSheet(
+        actions: const [],
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            sliver: SliverToBoxAdapter(child: Text(sheet.t.add_to_shared_album, style: sheet.textTheme.titleSmall)),
+          ),
+          AlbumSelector._shared(onAlbumSelected: (album) => Navigator.of(sheet).pop(album)),
+        ],
+        initialChildSize: 0.6,
+        minChildSize: 0.3,
+        maxChildSize: 0.95,
+        expand: false,
+      ),
+    );
+    if (album != null) {
+      onAlbumSelected(album);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SliverToBoxAdapter(
+    child: ListTile(
+      leading: const Icon(Icons.people_alt_outlined),
+      title: Text(context.t.add_to_shared_album),
+      subtitle: Text(context.t.add_to_shared_album_about),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () => unawaited(_choose(context)),
+    ),
+  );
 }
 
 class _SortButton extends ConsumerStatefulWidget {
@@ -454,11 +520,11 @@ class _QuickFilterButtonRow extends StatelessWidget {
               },
             ),
             _QuickFilterButton(
-              label: context.t.shared_with_me,
-              isSelected: filterMode == QuickFilterMode.sharedWithMe,
+              label: context.t.shared,
+              isSelected: filterMode == QuickFilterMode.shared,
               onTap: () {
-                onChangeFilter(QuickFilterMode.sharedWithMe);
-                onSearch(searchController.text, QuickFilterMode.sharedWithMe);
+                onChangeFilter(QuickFilterMode.shared);
+                onSearch(searchController.text, QuickFilterMode.shared);
               },
             ),
             _QuickFilterButton(
@@ -710,7 +776,7 @@ class _GridAlbumCard extends ConsumerWidget {
                       style: context.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
                     ),
                     Text(
-                      '${context.t.items_count(count: album.assetCount)} • ${album.ownerId != userId ? context.t.shared_by_user(user: album.ownerName) : context.t.owned}',
+                      '${context.t.items_count(count: album.assetCount)} • ${albumOwnerLabel(context, album, isOwner: album.ownerId == userId)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: context.textTheme.labelMedium?.copyWith(color: context.colorScheme.onSurfaceSecondary),

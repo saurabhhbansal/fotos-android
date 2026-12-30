@@ -9,6 +9,7 @@ import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/drime_view_only.dart';
+import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/shared_notes.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
@@ -44,6 +45,9 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
   String? _job;
   (int, int)? _progress;
 
+  /// Cancel was pressed: whatever the copying still answers, nothing is shared after it
+  bool _isCancelled = false;
+
   DrimeService get _drime => DrimeService.instance;
 
   @override
@@ -63,10 +67,17 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
     });
     String? problem;
     AlbumSharing? sharing;
+    var isDone = false;
     try {
       sharing = await work();
+      isDone = true;
     } on DrimeException catch (error) {
-      problem = error.status == DrimeService.cancelled ? null : error.message;
+      if (error.status == DrimeService.cancelled) {
+        // what was copied until then stays, and the next try adds the rest
+        sharing = await _drime.share(widget.album.id).then<AlbumSharing?>((now) => now, onError: (_) => null);
+      } else {
+        problem = error.message;
+      }
     } catch (error, stack) {
       _log.warning('Sharing did not work', error, stack);
       problem = mounted ? context.t.share_album_error : null;
@@ -81,7 +92,7 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
       _sharing = sharing ?? _sharing;
       _problem = problem ?? _problem;
     });
-    return sharing != null;
+    return isDone;
   }
 
   Future<AlbumSharing> _act(String action, [Map<String, Object?> how = const {}]) =>
@@ -90,10 +101,13 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
   /// An album of the library needs its copies in Drime first.
   Future<void> _copy({required bool isPlain}) async {
     final sharing = _sharing!;
-    if (sharing.missing == 0 && sharing.album != null) {
+    // (an empty one is looked at again: there has to be something to show)
+    final isFilled = sharing.missing == 0 && sharing.photos != 0;
+    if (sharing.album != null && (isFilled || SharedAlbums.isId(widget.album.id))) {
       return;
     }
     final job = DrimeOAuth.random();
+    _isCancelled = false;
     setState(() => _job = job);
     final copied = await _drime.copyAlbum(
       widget.album.id,
@@ -112,6 +126,15 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
         _problem = copied.problem;
       });
     }
+    if (_isCancelled) {
+      throw const DrimeException(DrimeService.cancelled, 'Cancelled.');
+    }
+  }
+
+  void _cancel() {
+    _isCancelled = true;
+    // (without an answer nothing is lost: the page doesn't go on)
+    unawaited(_drime.call('share', {'action': 'stop', 'job': _job}).then((_) {}, onError: (_) {}));
   }
 
   /// What was done to the shared album, with what the page is about
@@ -121,6 +144,7 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
     arePeopleKnown: done.arePeopleKnown,
     people: done.people,
     link: done.link,
+    photos: done.photos,
     missing: _sharing?.missing ?? 0,
     bytes: _sharing?.bytes ?? 0,
     isListed: done.isListed,
@@ -242,10 +266,7 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
                 : context.t.share_album_copying(done: progress.$1, total: progress.$2),
           ),
           LinearProgressIndicator(value: progress == null || progress.$2 == 0 ? null : progress.$1 / progress.$2),
-          TextButton(
-            onPressed: () => unawaited(_drime.call('share', {'action': 'stop', 'job': _job})),
-            child: Text(context.t.cancel),
-          ),
+          TextButton(onPressed: _cancel, child: Text(context.t.cancel)),
         ],
       ),
     );

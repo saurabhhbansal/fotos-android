@@ -22,6 +22,7 @@ import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_records.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/featured_rules.dart';
+import 'package:immich_mobile/drime/gallery_hearts.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/shared_notes.dart';
 import 'package:immich_mobile/drime/smart/face_groups.dart';
@@ -55,6 +56,7 @@ class DrimeServer {
   final DrimeLibrary library;
   final DrimeDetailsStore details;
   final SharedAlbums shared;
+  final GalleryHearts hearts;
 
   /// null: places have no names
   final DrimePlaceNames? places;
@@ -122,7 +124,8 @@ class DrimeServer {
     Future<bool> Function()? isFree,
     this.heartbeat = const Duration(seconds: 10),
   }) : details = DrimeDetailsStore(api, library, directory: directory, isFree: isFree ?? () async => false),
-       shared = SharedAlbums(api, library, directory: directory);
+       shared = SharedAlbums(api, library, directory: directory),
+       hearts = GalleryHearts(library, directory);
 
   int get port => _server!.port;
 
@@ -140,6 +143,7 @@ class DrimeServer {
     await library.load();
     await shared.load(_account);
     await details.load();
+    await hearts.load();
     _server = server;
     details.changed = _tellChange;
     library
@@ -329,6 +333,27 @@ class DrimeServer {
       case 'POST /api/drime/disconnect':
         await _inTurn(_disconnectAll);
         return _reply(request, const <String, Object?>{});
+      case 'POST /api/drime/unsent':
+        // before somebody signs out: is there anything Drime doesn't have, also after one more try?
+        if (library.hasUnsent) {
+          await _sendRest();
+        }
+        return _reply(request, {'unsent': library.hasUnsent});
+      case 'POST /api/drime/hearts':
+        final body = await _body(request);
+        if (body['wrote'] case final Map wrote) {
+          await hearts.wrote(wrote.cast<String, bool>());
+          return _reply(request, const <String, Object?>{});
+        }
+        if (body['hearts'] case final List told) {
+          final wrong = await hearts.look([
+            for (final [id as String, checksum as String, isFavorite as bool] in told.cast<List>())
+              (id: id, checksum: checksum, isFavorite: isFavorite),
+          ]);
+          return _reply(request, {'wrong': wrong});
+        }
+        final (:ids, :checksums) = hearts.wanted;
+        return _reply(request, {'ids': ids, 'checksums': checksums});
       case 'POST /api/drime/mode':
         _viewOnly = (await _body(request))['viewOnly'] == true;
         library.isReadOnly = _viewOnly;
@@ -697,18 +722,23 @@ class DrimeServer {
       }
       rethrow;
     }
-    if (_account != null) {
+    final isSame = _account?.id == account.id;
+    if (_account != null && !isSame) {
       // what was changed here a moment ago belongs to the last sign-in
       await _sendRest();
+    }
+    await library.clear(account: _account?.id, isSame: isSame);
+    if (!isSame) {
+      await hearts.clear();
     }
     await api.tokens.replace(tokens);
     _synced = null;
     _offered.clear();
-    await library.clear();
+    await library.adopt(account.id);
     await shared.clear(account);
     await _clearRead();
     _isUnlocked = false;
-    if (_account?.id != account.id) {
+    if (!isSame) {
       await _forgetPerson();
     }
     _account = account;
@@ -725,13 +755,14 @@ class DrimeServer {
     await _agents?.signedOut();
     await _agentSide.forget();
     await _sendRest();
+    await library.clear(account: _account?.id);
+    await hearts.clear();
     await api.tokens.replace(null);
     _synced = null;
     _offered.clear();
     _account = null;
     _isUnlocked = false;
     await _forgetPerson();
-    await library.clear();
     await shared.clear(null);
     await _clearRead();
     await _save();
@@ -746,6 +777,8 @@ class DrimeServer {
     if (tokens == null || tokens.refresh.isEmpty) {
       throw const DrimeException(409, 'An access token can only be ended on Drime’s website.');
     }
+    // afterwards nothing can be sent any more
+    await _sendRest();
     final (status, _) = await api.form('/oauth/revoke', {'token': tokens.refresh, 'client_id': DrimeOAuth.clientId});
     if (status != HttpStatus.ok) {
       throw DrimeException(status, 'Drime could not disconnect the other devices. Please try again.');
@@ -1333,6 +1366,12 @@ class DrimeServer {
         },
       );
       await details.readFrom(file, entry).catchError((_) {});
+      final (id, checksum) = (body['localId'], body['checksum']);
+      if (id is String && checksum is String && body['isFavorite'] == true) {
+        // (without it the next look at the gallery finds it)
+        final heart = (id: id, checksum: checksum, isFavorite: true);
+        await hearts.look([heart], uploaded: entry).then((_) {}, onError: (_) {});
+      }
       line({'id': assetId(entry.id)});
     } on DrimeException catch (error) {
       line({'error': error.message, 'status': error.status});

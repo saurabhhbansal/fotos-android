@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart' hide Store;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/drime/app_update.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -112,14 +113,26 @@ class ImmichAppBarDialog extends HookConsumerWidget {
             return;
           }
 
+          // changes Drime doesn't have yet: one more try, then the person decides
+          isLoggingOut.value = true;
+          final hasUnsent = await DrimeService.instance
+              .hasUnsent()
+              .timeout(const Duration(seconds: 8))
+              .catchError((_) => false);
+          if (!context.mounted) {
+            return;
+          }
+          isLoggingOut.value = false;
+
           unawaited(
             showDialog(
               context: context,
               builder: (BuildContext ctx) {
                 return ConfirmDialog(
                   title: context.t.app_bar_signout_dialog_title,
-                  content: context.t.app_bar_signout_dialog_content,
-                  ok: context.t.yes,
+                  content: hasUnsent ? context.t.sign_out_unsent : context.t.app_bar_signout_dialog_content,
+                  ok: hasUnsent ? context.t.sign_out_anyway : context.t.yes,
+                  cancel: hasUnsent ? context.t.sign_out_wait : null,
                   onOk: () async {
                     isLoggingOut.value = true;
                     await ref.read(authProvider.notifier).logout().whenComplete(() => isLoggingOut.value = false);
@@ -146,7 +159,8 @@ class ImmichAppBarDialog extends HookConsumerWidget {
     }
 
     Widget buildStorageInformation() {
-      final hasTotal = backupState.diskSize.isNotEmpty && backupState.diskSize != '0 B' && backupState.diskSize != '0.0 B';
+      final hasTotal =
+          backupState.diskSize.isNotEmpty && backupState.diskSize != '0 B' && backupState.diskSize != '0.0 B';
       final percentage = hasTotal ? (backupState.diskUsagePercentage / 100).clamp(0.0, 1.0) : 0.0;
       final usedDiskSpace = backupState.diskUse;
       final totalDiskSpace = backupState.diskSize;

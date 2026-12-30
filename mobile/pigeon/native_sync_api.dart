@@ -157,6 +157,10 @@ abstract class NativeSyncApi {
   @async
   bool restoreFromTrashById(String mediaId, int type);
 
+  /// The IDs of [images] and [videos] in the gallery. Android 11 and later; false: it was not done.
+  @async
+  bool setFavorites(List<String> images, List<String> videos, bool isFavorite);
+
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   List<CloudIdResult> getCloudIdForAssetIds(List<String> assetIds);
 }

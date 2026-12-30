@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -18,6 +19,7 @@ import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_server.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/drime_sharing.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
@@ -165,7 +167,14 @@ void main() {
     for (final row in await ctx.db.select(ctx.db.remoteAssetEntity).get()) row.name: row,
   };
 
-  Future<List<Map<String, dynamic>>> backUp(File file, {String? album, String? name, String? checksum}) async {
+  Future<List<Map<String, dynamic>>> backUp(
+    File file, {
+    String? album,
+    String? name,
+    String? checksum,
+    String? localId,
+    bool isFavorite = false,
+  }) async {
     final response = await client.post(
       uri('/api/drime/backup'),
       body: jsonEncode({
@@ -178,6 +187,8 @@ void main() {
         'width': 4000,
         'height': 3000,
         'checksum': checksum,
+        'localId': localId,
+        'isFavorite': isFavorite,
       }),
     );
     return const LineSplitter()
@@ -276,6 +287,85 @@ void main() {
       expect(answer.statusCode, 200);
       expect(utf8.decode(drime.named('fotos-android.json').single.data), contains('At the lake'));
       expect(server.library.notes.isEmpty, isTrue);
+    });
+
+    group('what Drime does not have yet', () {
+      late FakeFile hidden;
+      late FakeFile other;
+      const locked = openapi.AssetVisibility.locked;
+
+      Future<int> signIn(int account) async {
+        drime
+          ..account = account
+          ..authorizationEnded = false
+          ..access = 'access-new-$account';
+        return (await client.post(uri('/api/drime/token'), body: jsonEncode({'token': drime.access}))).statusCode;
+      }
+
+      /// The sign-in has ended; then a photo is hidden and another gets a caption.
+      setUp(() async {
+        final folder = drime.folder('iPhone', drime.folder('Camera uploads'));
+        hidden = drime.file('a.jpg', folder, [1]);
+        other = drime.file('b.jpg', folder, [2]);
+        await syncNow();
+        await api.usersApi.getMyUser();
+        drime
+          ..access = 'ended'
+          ..authorizationEnded = true;
+        await api.assetsApi.updateAssets(
+          AssetBulkUpdateDto(ids: [DrimeServer.assetId(hidden.id)], visibility: const Optional.present(locked)),
+        );
+        await api.assetsApi.updateAsset(
+          DrimeServer.assetId(other.id),
+          UpdateAssetDto(description: const Optional.present('At the lake')),
+        );
+        await server.library.share();
+        expect(server.library.hasUnsent, isTrue);
+        expect(drime.named('fotos-android.json'), isEmpty);
+      });
+
+      Future<void> isAllThere() async {
+        expect(server.library.item(hidden.id)?.isHidden, isTrue);
+        await syncNow();
+        expect(await appAssets(), contains('b.jpg'));
+        expect(utf8.decode(drime.named('fotos-android.json').single.data), contains('At the lake'));
+        expect(utf8.decode(drime.named('drime-photos-hidden.json').single.data), contains('${hidden.id}'));
+        expect(server.library.hasUnsent, isFalse);
+      }
+
+      test('stays and is sent with the next sign-in', () async {
+        expect(await signIn(7), 200);
+        await server.library.refresh();
+        await isAllThere();
+      });
+
+      test('waits on the phone after signing out, also when the app was closed', () async {
+        expect(jsonDecode((await client.post(uri('/api/drime/unsent'))).body), {'unsent': true});
+        await api.authenticationApi.logout();
+        expect(server.library.notes.isEmpty, isTrue);
+        await server.stop();
+        await startServer();
+        expect(await signIn(7), 200);
+        await server.library.refresh();
+        await isAllThere();
+        expect(File('${directory.path}/kept-7.json').existsSync(), isFalse);
+        expect(jsonDecode((await client.post(uri('/api/drime/unsent'))).body), {'unsent': false});
+      });
+
+      test('is never sent for another account, and is there when the right one is back', () async {
+        expect(await signIn(8), 200);
+        await syncNow();
+        expect(server.library.item(hidden.id)?.isHidden, isFalse);
+        expect((server.library.hidden.isEmpty, server.library.notes.isEmpty), (true, true));
+        for (final name in ['fotos-android.json', 'drime-photos-hidden.json']) {
+          for (final file in drime.named(name)) {
+            expect(utf8.decode(file.data), isNot(anyOf(contains('At the lake'), contains('${hidden.id}'))));
+          }
+        }
+        expect(await signIn(7), 200);
+        await server.library.refresh();
+        await isAllThere();
+      });
     });
 
     test('with an access token, a wrong one changes nothing', () async {
@@ -849,7 +939,10 @@ void main() {
       await api.assetsApi.deleteAssets(AssetBulkDeleteDto(ids: [id(other)]));
       final document = drime.file('taxes.pdf', null, [9], mime: 'application/pdf')..trashed = true;
       mayErase = true;
-      expect((await api.trashApi.emptyTrash())!.count, 1);
+      // only what was chosen: nothing deletes or restores all of the trash
+      expect((await call('POST', '/trash/empty'), await call('POST', '/trash/restore')), (501, 501));
+      expect(drime.erased, isEmpty);
+      await api.assetsApi.deleteAssets(AssetBulkDeleteDto(ids: [id(other)], force: const Optional.present(true)));
       expect(drime.erased, [other.id]);
       expect(drime.files, contains(document.id), reason: 'only what the app shows');
       await syncNow();
@@ -859,9 +952,20 @@ void main() {
     test('something restored elsewhere in the meantime is not deleted for good', () async {
       final photo = drime.file('a.jpg', iPhone, [1])..trashed = true;
       await syncNow();
+      final gone = drime.file('b.jpg', iPhone, [2])..trashed = true;
+      await server.library.refresh(force: true);
       photo.trashed = false;
-      await expectLater(api.trashApi.emptyTrash(), throwsA(isA<ApiException>().having((e) => e.code, 'code', 409)));
-      expect(drime.files, contains(photo.id));
+      final delete = AssetBulkDeleteDto(ids: [id(photo), id(gone)], force: const Optional.present(true));
+      await expectLater(
+        api.assetsApi.deleteAssets(delete),
+        throwsA(isA<ApiException>().having((e) => e.code, 'code', 409)),
+      );
+      expect(drime.files.keys, containsAll([photo.id, gone.id]));
+      // the app reads the trash again, so that the person is asked about what is really in it
+      await server.library.refresh(force: true);
+      await sync.sync();
+      expect((await appAssets())['a.jpg'].deletedAt, null);
+      expect((await appAssets())['b.jpg'].deletedAt, isNot(null));
     });
 
     test('a file in the trash does not stand in for the same photo on this phone', () async {
@@ -884,7 +988,6 @@ void main() {
       expect(photo.trashed, true);
       await syncNow();
       expect(await appAssets(), isEmpty);
-      expect((await api.trashApi.emptyTrash())!.count, 0);
     });
 
     test('a file of this phone is proven only when Drime holds exactly that', () async {
@@ -982,7 +1085,10 @@ void main() {
 
       expect(await call('POST', '/search/metadata', {'page': 0, 'size': -5}), 200);
       expect((await client.get(uri('/api'))).statusCode, 404);
-      expect(await call('PATCH', '/memories/00000000-0000-4000-8002-200101012000', {'seenAt': '2026-12-27T00:00:00Z'}), 404);
+      expect(
+        await call('PATCH', '/memories/00000000-0000-4000-8002-200101012000', {'seenAt': '2026-12-27T00:00:00Z'}),
+        404,
+      );
     });
 
     test('damaged notes on this phone: nothing hidden comes to light', () async {
@@ -1048,7 +1154,7 @@ void main() {
         }),
         403,
       );
-      expect(await call('POST', '/trash/empty'), 403);
+      expect(await call('POST', '/trash/restore/assets'), 403);
       expect(await call('POST', '/albums', {'albumName': 'x'}), 403);
       expect(drime.calls.where((call) => call.startsWith('POST')), isEmpty);
     });
@@ -1266,6 +1372,66 @@ void main() {
       expect((await share(shared, 'unlink'))['link'], null);
     });
 
+    for (final count in [5, 60]) {
+      test('cancel while $count photos are copied: nothing to share, and the next try adds the rest', () async {
+        final photos = [
+          for (var i = 0; i < count; i++) drime.file('p$i.jpg', phone, [i, count], taken: taken),
+        ];
+        final id = await album(photos);
+        drime.delays['file-entries/duplicate'] = const Duration(milliseconds: 300);
+        final copying = share(id, 'copy', {'job': 'x', 'isPlain': true});
+        while (drime.asked('file-entries/duplicate') == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        await share(id, 'stop', {'job': 'x'});
+        final cancelled = await copying;
+        expect((cancelled['error'], cancelled['state']), ('Cancelled.', null));
+        final folder = drime.named('Goa').single;
+        final first = min(count, 20);
+        expect(inFolder(folder), hasLength(first), reason: 'what Drime was at stays');
+        expect((await share(id, 'show'))['missing'], count - first);
+        expect(drime.links, isEmpty);
+
+        drime.delays.clear();
+        final copied = await share(id, 'copy', {'job': 'y', 'isPlain': true});
+        expect((copied['error'], (copied['state'] as Map)['photos']), (null, count));
+        expect(inFolder(folder).map((file) => file.name).toSet(), hasLength(count));
+        expect(inFolder(folder), hasLength(count));
+      });
+    }
+
+    test('an album without a single photo in it is not ready to be shared', () async {
+      final photo = drime.file('a.jpg', phone, [1], taken: taken);
+      final id = await album([photo]);
+      drime.mayDuplicate = false;
+      final failed = await share(id, 'copy', {'job': '1'});
+      expect(failed['state'], null);
+      expect(failed['error'], contains('Nothing is in the shared album'));
+
+      drime.mayDuplicate = true;
+      expect(((await share(id, 'copy', {'job': '2'}))['state'] as Map)['photos'], 1);
+      // taken out again elsewhere
+      inFolder(drime.named('Goa').single).firstWhere((file) => file.name == 'a.jpg').trashed = true;
+      await server.shared.refresh(force: true);
+      final empty = await share(id, 'copy', {'job': '3'});
+      expect(empty['state'], null);
+      expect(empty['error'], contains('Nothing is in the shared album'));
+    });
+
+    test('deleting an album takes away a public link this phone does not know of', () async {
+      final photo = drime.file('a.jpg', phone, [1], taken: taken);
+      final id = await album([photo]);
+      final shared = ((await share(id, 'copy', {'job': '1'}))['state'] as Map)['album'] as String;
+      final folder = drime.named('Goa').single;
+      // made on the web
+      await server.api.setLink(folder.id, exists: false, password: null, expires: null, download: true);
+      expect(server.shared.album(folder.id)!.link, null);
+      expect(drime.links, isNotEmpty);
+      await api.albumsApi.deleteAlbum(shared);
+      expect(folder.trashed, true);
+      expect(drime.links, isEmpty);
+    });
+
     test('people can be changed and removed; deleting the album leaves the library alone', () async {
       final photo = drime.file('a.jpg', phone, [1], taken: taken);
       final id = await album([photo]);
@@ -1402,8 +1568,7 @@ void main() {
             'ids': [asset],
           },
         ),
-        ('POST', 'trash/empty', null),
-        ('POST', 'trash/restore', null),
+        ('POST', 'trash/restore/assets', null),
         ('POST', 'albums', {'albumName': 'x'}),
         ('PATCH', 'albums/$id', {'albumName': 'x'}),
         (
@@ -1864,6 +2029,111 @@ void main() {
         await backUp(phoneFile(name, [index + 1]));
         expect(drime.named(name), hasLength(2));
       }
+    });
+
+    group('hearts of the gallery', () {
+      Future<Map<String, dynamic>> ask([Map<String, Object?> body = const {}]) async =>
+          jsonDecode((await client.post(uri('/api/drime/hearts'), body: jsonEncode(body))).body)
+              as Map<String, dynamic>;
+
+      /// Tells what the gallery says; what it answers has to be changed there.
+      Future<Object?> look(Map<String, bool> gallery, FakeFile file) async => (await ask({
+        'hearts': [
+          for (final MapEntry(:key, :value) in gallery.entries) [key, server.library.item(file.id)!.checksum, value],
+        ],
+      }))['wrong'];
+
+      Object? word(FakeFile file) => server.library.notes.photo(server.library.item(file.id)!.entry, 'favorite');
+
+      Future<void> tap(FakeFile file, {required bool isFavorite}) => api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(ids: [DrimeServer.assetId(file.id)], isFavorite: Optional.present(isFavorite)),
+      );
+
+      late FakeFile photo;
+
+      setUp(() async {
+        photo = drime.file('a.jpg', drime.folder('Galaxy S25', drime.folder('Camera uploads')), [1]);
+        await syncNow();
+      });
+
+      test('go with the backup, and are in Drime with it', () async {
+        final file = phoneFile('b.jpg', [2]);
+        final checksum = base64Encode(sha256.convert([2]).bytes);
+        final sent = await backUp(file, checksum: checksum, localId: '5', isFavorite: true);
+        final entry = drime.files[int.parse((sent.last['id'] as String).substring(24), radix: 16)]!;
+        expect(word(entry), true);
+        await server.library.share();
+        expect(server.library.hasUnsent, false);
+        expect(
+          utf8.decode(drime.named('fotos-android.json').singleWhere((file) => !file.trashed).data),
+          contains('"favorite":[true,'),
+        );
+        // taken away in the gallery before the first look
+        expect(await look({'5': false}, entry), isEmpty);
+        expect(word(entry), false);
+      });
+
+      test('one that is there before the first look is taken over; none takes nothing away', () async {
+        expect(await look({'1': false}, photo), isEmpty);
+        expect(word(photo), null);
+        expect(await look({'1': true}, photo), isEmpty);
+        expect(word(photo), true);
+
+        final other = drime.file('b.jpg', drime.named('Galaxy S25').single, [2]);
+        now = now.add(const Duration(hours: 1));
+        await server.library.refresh(force: true);
+        await tap(other, isFavorite: true);
+        expect(await look({'2': false}, other), {'2': true}, reason: 'set in the app');
+        expect(word(other), true);
+      });
+
+      test('a later change in the gallery counts, also after a restart', () async {
+        await look({'1': true}, photo);
+        await server.stop();
+        await startServer();
+        expect(await look({'1': false}, photo), isEmpty);
+        expect(word(photo), false);
+        expect(await look({'1': true}, photo), isEmpty);
+        expect(word(photo), true);
+      });
+
+      test('a later change in the app counts, and goes into the gallery once', () async {
+        await look({'1': true}, photo);
+        await tap(photo, isFavorite: false);
+        expect((await ask())['checksums'], [server.library.item(photo.id)!.checksum]);
+        expect(await look({'1': true}, photo), {'1': false});
+        await ask({
+          'wrote': {'1': false},
+        });
+        // the phone's own listing is behind
+        expect(await look({'1': true}, photo), isEmpty);
+        expect(word(photo), false);
+        await tap(photo, isFavorite: true);
+        expect(await look({'1': true}, photo), {'1': true});
+        await ask({
+          'wrote': {'1': true},
+        });
+        expect(await look({'1': true}, photo), isEmpty);
+        expect(word(photo), true);
+      });
+
+      test('a copy of the photo without a heart takes none away', () async {
+        expect(await look({'1': true, '2': false}, photo), {'2': true});
+        expect(await look({'1': false, '2': true}, photo), {'1': true});
+        expect(word(photo), true);
+      });
+
+      test('a phone that only looks changes nothing', () async {
+        await client.post(uri('/api/drime/mode'), body: jsonEncode({'viewOnly': true}));
+        expect(await look({'1': true}, photo), isEmpty);
+        expect(word(photo), null);
+      });
+
+      test('signing out forgets them', () async {
+        await look({'1': true}, photo);
+        await api.authenticationApi.logout();
+        expect((await ask())['ids'], isEmpty);
+      });
     });
 
     test('a taken name gets a number instead of replacing the other file', () async {

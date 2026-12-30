@@ -115,7 +115,10 @@ class _RemoteAlbumBottomSheetState extends ConsumerState<RemoteAlbumBottomSheet>
           ),
       ],
       slivers: ownsAlbum
-          ? [const AddToAlbumHeader(), AlbumSelector(onAlbumSelected: addToAlbum, onKeyboardExpanded: onKeyboardExpand)]
+          ? [
+              const AddToAlbumHeader(),
+              AlbumSelector.forAdding(onAlbumSelected: addToAlbum, onKeyboardExpanded: onKeyboardExpand),
+            ]
           : null,
     );
   }

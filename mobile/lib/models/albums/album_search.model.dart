@@ -1,1 +1,1 @@
-enum QuickFilterMode { all, sharedWithMe, myAlbums }
+enum QuickFilterMode { all, shared, myAlbums }

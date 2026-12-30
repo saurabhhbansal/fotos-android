@@ -155,11 +155,14 @@ class DeleteAction extends AssetActionBuilder {
     List<String> localIds,
   ) async {
     final assetService = ref.read(assetServiceProvider);
+    final clearSelection = ref.read(clearSelectionProvider(source));
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => ConfirmDialog(
         title: context.t.delete_dialog_title,
-        content: context.t.delete_dialog_alert,
+        content: localIds.isEmpty
+            ? context.t.delete_dialog_alert_drime(count: remoteIds.length)
+            : context.t.delete_dialog_alert_drime_and_phone(count: remoteIds.length),
         ok: context.t.delete_permanently,
       ),
     );
@@ -169,7 +172,13 @@ class DeleteAction extends AssetActionBuilder {
 
     final message = context.t.delete_permanently_action_prompt(count: remoteIds.length);
     // Server first, so a failed request will not remove the local copy
-    await assetService.delete(remoteIds);
+    try {
+      await assetService.delete(remoteIds);
+    } catch (_) {
+      // Drime's trash may have changed: the person chooses again from what is there now
+      clearSelection();
+      rethrow;
+    }
     if (localIds.isNotEmpty && context.mounted) {
       await _cleanupLocalAssets(context, ref, localIds, requestCustomPrompt: false);
     }
@@ -260,9 +269,8 @@ Future<int> _cleanupLocalAssets(
 
 /// iOS always shows a prompt and adds to on device trash
 /// Android varies by API version:
-///   < 30: Does not prompt by default. Immediately deletes. We provide a prompt to notify the user
-///   30: Prompts by default. Immediately deletes
-///   > 30: When `MANAGE_MEDIA` is present, does not prompt by default. When `MANAGE_MEDIA` is not present, does prompt
+///   < 30: Does not prompt by default. Immediately deletes. We provide a prompt to notify the user (Fotos needs 30)
+///   30 and later: When `MANAGE_MEDIA` is present, does not prompt by default. When `MANAGE_MEDIA` is not present, does prompt
 ///         by default. Either way adds to trash. We provide a prompt to notify the user in the `MANAGE_MEDIA` case
 Future<bool> _allowsDeletion(
   BuildContext context,

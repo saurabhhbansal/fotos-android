@@ -13,6 +13,7 @@ import 'package:immich_mobile/domain/services/log.service.dart';
 import 'package:immich_mobile/domain/services/sync_linked_album.service.dart';
 import 'package:immich_mobile/domain/services/sync_stream.service.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/phone_hearts.dart';
 // ignore: library_prefixes
 import 'package:immich_mobile/entities/store.entity.dart' as dbStore;
 import 'package:immich_mobile/extensions/platform_extensions.dart';
@@ -201,6 +202,9 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
         return true;
       }
 
+      if (!_isCleanedUp && DrimeService.isRunning) {
+        await _ref?.read(phoneHeartsProvider).look();
+      }
       final backupFuture = _handleBackup(remoteSync: Future.value(true));
       Timer? cancelTimer;
       if (backupTimeout != null) {

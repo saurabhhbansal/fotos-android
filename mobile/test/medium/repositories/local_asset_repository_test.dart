@@ -34,6 +34,22 @@ void main() {
     });
   });
 
+  test('getForHearts finds the favorites and what is asked for, if the content is known', () async {
+    final favorite = await ctx.newLocalAsset(checksum: 'a', isFavorite: true);
+    await ctx.newLocalAsset(checksumOption: const Option.none(), isFavorite: true);
+    final byId = await ctx.newLocalAsset(checksum: 'b', isFavorite: false);
+    final byChecksum = await ctx.newLocalAsset(checksum: 'c', isFavorite: false);
+    final other = await ctx.newLocalAsset(checksum: 'd', isFavorite: false);
+
+    final found = await sut.getForHearts(ids: [byId.id, 'gone'], checksums: ['c', 'nowhere']);
+
+    expect(
+      {for (final asset in found) asset.id: asset.isFavorite},
+      {favorite.id: true, byId.id: false, byChecksum.id: false},
+    );
+    expect(await sut.getFavorites([other.id, favorite.id]), {favorite.id});
+  });
+
   group('get', () {
     late String userId;
 

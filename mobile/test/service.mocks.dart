@@ -7,6 +7,7 @@ import 'package:immich_mobile/domain/services/remote_album.service.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/domain/services/user.service.dart';
 import 'package:immich_mobile/domain/utils/background_sync.dart';
+import 'package:immich_mobile/drime/phone_hearts.dart';
 import 'package:immich_mobile/platform/native_sync_api.g.dart';
 import 'package:immich_mobile/services/api.service.dart';
 import 'package:immich_mobile/services/app_settings.service.dart';
@@ -51,6 +52,8 @@ class MockServerInfoService extends Mock implements ServerInfoService {}
 class MockCleanupService extends Mock implements CleanupService {}
 
 class MockBackgroundSyncManager extends Mock implements BackgroundSyncManager {}
+
+class MockPhoneHearts extends Mock implements PhoneHearts {}
 
 class MockToastService extends Mock implements ToastService {}
 

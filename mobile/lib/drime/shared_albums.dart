@@ -702,12 +702,12 @@ class SharedAlbums {
         // the trash ends it
       }
     }
-    if (album.link != null) {
-      try {
-        await api.removeLink(folder);
-      } on DrimeException {
-        // as above
-      }
+    // also one made on the web, on another device or before a reinstall, which this phone does not know of: it would open
+    // the folder again if that is ever restored
+    try {
+      await api.removeLink(folder);
+    } on DrimeException {
+      // there is none, or as above
     }
     await api.trash([folder]);
     _albums = _albums.where((album) => album.folder != folder).toList();
@@ -737,12 +737,13 @@ class SharedAlbums {
   };
 
   /// Adds photos of the library as copies made by Drime. [isPlain]: only the pictures and videos, for the visitors of a
-  /// link. `progress`: how many are done; it may throw to stop.
+  /// link. `progress`: how many are done. It and `check`, which is asked before each single photo, may throw to stop.
   Future<SharedResult> add(
     int folder,
     List<SharedSource> sources, {
     bool isPlain = false,
     void Function(int done)? progress,
+    void Function()? check,
   }) async {
     final me = _me;
     final album = require(folder);
@@ -759,7 +760,7 @@ class SharedAlbums {
       final part = sources.skip(at).take(_batch).toList();
       try {
         progress?.call(at);
-        final placed = await _placeAll(part, album, isPlain: isPlain, notes: notes, done: done);
+        final placed = await _placeAll(part, album, isPlain: isPlain, notes: notes, done: done, check: check);
         count = placed.count + count;
         if (placed.error case final error?) {
           reason = explain(error);
@@ -800,6 +801,7 @@ class SharedAlbums {
     required bool isPlain,
     required List<SharedNote> notes,
     required Set<int> done,
+    void Function()? check,
   }) async {
     var count = 0;
     var rest = sources;
@@ -841,6 +843,7 @@ class SharedAlbums {
     DrimeException? problem;
     for (final source in rest) {
       try {
+        check?.call();
         notes.add(await _place(source, album, isPlain: isPlain));
         done.add(source.main.id);
         count++;

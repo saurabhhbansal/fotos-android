@@ -338,6 +338,7 @@ class ForegroundUploadService {
         'width': ?asset.width?.toString(),
         'height': ?asset.height?.toString(),
         'checksum': ?asset.checksum,
+        'localId': asset.id,
       };
 
       // Upload live photo video first if available

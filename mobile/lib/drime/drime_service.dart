@@ -18,6 +18,7 @@ import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_server.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
+import 'package:immich_mobile/drime/gallery_hearts.dart';
 import 'package:immich_mobile/drime/restore_originals.dart';
 import 'package:immich_mobile/drime/smart/smart_brain.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
@@ -215,6 +216,9 @@ class AlbumSharing {
   final List<AlbumMember> people;
   final AlbumLink? link;
 
+  /// How many are in the shared album; null: not known
+  final int? photos;
+
   /// Photos of the album in the library that are not in the shared one, and their size
   final int missing;
   final int bytes;
@@ -228,6 +232,7 @@ class AlbumSharing {
     this.arePeopleKnown = true,
     this.people = const [],
     this.link,
+    this.photos,
     this.missing = 0,
     this.bytes = 0,
     this.isListed = true,
@@ -255,6 +260,7 @@ class AlbumSharing {
       ),
       _ => null,
     },
+    photos: json['photos'] as int?,
     missing: json['missing'] as int,
     bytes: json['bytes'] as int,
     isListed: json['isListed'] as bool? ?? true,
@@ -507,6 +513,28 @@ class DrimeService {
       ],
     );
   }
+
+  /// Changes that are not in Drime yet, after one more try to send them
+  Future<bool> hasUnsent() async => (await call('unsent'))['unsent'] == true;
+
+  /// The photos whose heart in the phone's gallery is asked for, besides its favorites
+  Future<({List<String> ids, List<String> checksums})> wantedHearts() async {
+    final json = await call('hearts');
+    return (ids: (json['ids'] as List).cast<String>(), checksums: (json['checksums'] as List).cast<String>());
+  }
+
+  /// Tells what the gallery says. Returns the photos whose heart there has to become another one.
+  Future<Map<String, bool>> tellHearts(List<GalleryHeart> hearts) async {
+    final json = await call('hearts', {
+      'hearts': [
+        for (final heart in hearts) [heart.id, heart.checksum, heart.isFavorite],
+      ],
+    });
+    return (json['wrong'] as Map).cast<String, bool>();
+  }
+
+  /// The gallery has these now.
+  Future<void> wroteHearts(Map<String, bool> hearts) => call('hearts', {'wrote': hearts});
 
   /// Does Drime answer?
   Future<bool> isReachable() async {

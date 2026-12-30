@@ -1,12 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
+import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/pages/common/large_leading_tile.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
+
+/// Whose album it is, and whether other people see it
+String albumOwnerLabel(BuildContext context, RemoteAlbum album, {required bool isOwner}) => switch (isOwner) {
+  false => context.t.shared_by_user(user: album.ownerName),
+  true when SharedAlbums.isId(album.id) => context.t.shared_by_you,
+  true => context.t.owned,
+};
 
 class AlbumTile extends ConsumerWidget {
   const AlbumTile({super.key, required this.album, required this.isOwner, this.onAlbumSelected});
@@ -27,7 +35,7 @@ class AlbumTile extends ConsumerWidget {
         style: context.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
       ),
       subtitle: Text(
-        '${context.t.items_count(count: album.assetCount)} • ${isOwner ? context.t.owned : context.t.shared_by_user(user: album.ownerName)}',
+        '${context.t.items_count(count: album.assetCount)} • ${albumOwnerLabel(context, album, isOwner: isOwner)}',
         overflow: TextOverflow.ellipsis,
         style: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.onSurfaceSecondary),
       ),
