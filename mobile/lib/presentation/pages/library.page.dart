@@ -526,7 +526,7 @@ class _KindList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final counts = ref.watch(photoKindsProvider).value ?? const <PhotoKind, int>{};
+    final counts = ref.watch(photoKindsProvider).valueOrNull ?? const <PhotoKind, int>{};
     final items = [
       for (final kind in counts.keys)
         if (kind.isUtility == isUtility)
