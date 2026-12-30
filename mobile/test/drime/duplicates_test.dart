@@ -17,8 +17,14 @@ import '../service.mocks.dart';
 class _Storage implements StorageRepository {
   final files = <String, File>{};
 
+  /// Told when a file is asked for
+  void Function(String id)? asked;
+
   @override
-  Future<File?> getFileForAsset(String assetId) async => files[assetId];
+  Future<File?> getFileForAsset(String assetId) async {
+    asked?.call(assetId);
+    return files[assetId];
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -100,6 +106,32 @@ void main() {
     ]);
     expect(gone, 1);
     verify(() => assets.deleteLocal(['same'])).called(1);
+  });
+
+  test('what changes while the others are read stays, and so does the copy of what changed', () async {
+    for (final name in ['keep 1', 'copy 1', 'keep 2', 'copy 2', 'keep 3', 'copy 3']) {
+      storage.files[name] = File('${directory.path}/$name')..writeAsBytesSync([1, 2, 3]);
+    }
+    storage.asked = (id) {
+      if (id == 'keep 3') {
+        storage.files['copy 1']!.writeAsBytesSync([1, 2, 3, 4]);
+        storage.files['keep 2']!.deleteSync();
+      }
+    };
+    final gone = await copies.merge([
+      for (final n in [1, 2, 3]) (keep: 'keep $n', remove: ['copy $n']),
+    ]);
+    expect(gone, 1);
+    verify(() => assets.deleteLocal(['copy 3'])).called(1);
+  });
+
+  test('the files behind a photo are found by content, in every folder', () async {
+    await ctx.newLocalAsset(id: 'camera', checksum: 'same');
+    await ctx.newLocalAsset(id: 'chat', checksum: 'same');
+    await ctx.newLocalAsset(id: 'other', checksum: 'other');
+    final repository = LocalAssetRepository(ctx.db);
+    expect(await repository.getIdsByChecksums(['same', 'missing']), ['camera', 'chat']);
+    expect(await repository.getIdsByChecksums(const []), isEmpty);
   });
 
   test('photos with a place, for the trips', () async {
