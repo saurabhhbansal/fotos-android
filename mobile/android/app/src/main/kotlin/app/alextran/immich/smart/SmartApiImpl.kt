@@ -31,6 +31,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.TimeUnit
@@ -190,7 +191,7 @@ class SmartApiImpl(context: Context) : SmartApi {
   override fun save(path: String, name: String, taken: Long, folder: String, callback: (Result<String?>) -> Unit) {
     editor.execute {
       val id = try {
-        store(File(path), name, taken, folder)
+        store(File(path), name, taken, folder)?.also { if (name.contains(SMALL_COPY)) seals.edit().putString(it, seal(File(path))).apply() }
       } catch (e: Exception) {
         Log.w("Smart", "Not saved: ${e.javaClass.simpleName}")
         null
@@ -261,13 +262,20 @@ class SmartApiImpl(context: Context) : SmartApi {
         val all = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.DATE_ADDED)
         val found = mutableListOf<Long>()
+        val edited = mutableListOf<Pair<Long, File>>()
         ctx.contentResolver.query(all, columns, "${MediaStore.MediaColumns.DISPLAY_NAME} = ?", arrayOf(name), null)?.use {
           while (it.moveToNext()) {
             val path = it.getString(1) ?: continue
-            if (path.endsWith("/$folder/$name") && !isEdited(File(path), it.getLong(2))) found.add(it.getLong(0))
+            if (!path.endsWith("/$folder/$name")) continue
+            val id = it.getLong(0)
+            if (isEdited(id, File(path), it.getLong(2))) edited.add(id to File(path)) else found.add(id)
           }
         }
-        for (id in found) ctx.contentResolver.delete(ContentUris.withAppendedId(all, id), null, null)
+        for (id in found) {
+          ctx.contentResolver.delete(ContentUris.withAppendedId(all, id), null, null)
+          seals.edit().remove(id.toString()).apply()
+        }
+        for ((id, file) in edited) makePhoto(ContentUris.withAppendedId(all, id), file, name)
       } catch (e: Exception) {
         Log.w("Smart", "Not removed: ${e.javaClass.simpleName}")
       }
@@ -276,10 +284,45 @@ class SmartApiImpl(context: Context) : SmartApi {
   }
 
   /**
-   * Another app wrote over it: that is somebody's work, and only there. store() gives a file the time of its picture,
-   * which lies before the day it came to the phone.
+   * Another app wrote over it: that is somebody's work, and only there. For copies made before their content was noted, the
+   * time tells: store() gives a file the time of its picture, which lies before the day it came to the phone.
    */
-  private fun isEdited(file: File, addedSeconds: Long): Boolean = file.lastModified() / 1000 > addedSeconds + 60
+  private fun isEdited(id: Long, file: File, addedSeconds: Long): Boolean {
+    val before = seals.getString(id.toString(), null) ?: return file.lastModified() / 1000 > addedSeconds + 60
+    return seal(file) != before
+  }
+
+  /** What was edited is a photo like any other from now on: without the marker it is shown in the app and backed up. */
+  private fun makePhoto(uri: Uri, file: File, name: String) {
+    try {
+      val photo = name.replace(SMALL_COPY, " (edited)")
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        ctx.contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, photo) }, null, null)
+      } else {
+        val target = File(file.parentFile, photo)
+        if (target.exists() || !file.renameTo(target)) return
+        MediaScannerConnection.scanFile(ctx, arrayOf(file.path, target.path), null, null)
+      }
+    } catch (e: Exception) {
+      Log.w("Smart", "Keeps its name: ${e.javaClass.simpleName}") // the editor made it its own
+    }
+  }
+
+  /** Small copies as this app saved them: ID in the phone's photos, then size and SHA-256 */
+  private val seals by lazy { ctx.getSharedPreferences("small-copies", Context.MODE_PRIVATE) }
+
+  private fun seal(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use {
+      val part = ByteArray(1 shl 16)
+      while (true) {
+        val read = it.read(part)
+        if (read < 0) break
+        digest.update(part, 0, read)
+      }
+    }
+    return "${file.length()} ${digest.digest().joinToString("") { b -> "%02x".format(b) }}"
+  }
 
   override fun freeSpace(): Long = StatFs(Environment.getExternalStorageDirectory().path).availableBytes
 
@@ -310,6 +353,9 @@ class SmartApiImpl(context: Context) : SmartApi {
     }
 
   private companion object {
+    /** In the name of every small copy (SmallCopies.marker in Dart) */
+    const val SMALL_COPY = " (Drime preview)"
+
     val executor = Executors.newFixedThreadPool(2)!!
 
     /** One at a time, as a whole photo takes a lot of memory */
