@@ -173,6 +173,7 @@ void main() {
     String? name,
     String? checksum,
     String? localId,
+    String? instead,
     bool isFavorite = false,
   }) async {
     final response = await client.post(
@@ -188,6 +189,7 @@ void main() {
         'height': 3000,
         'checksum': checksum,
         'localId': localId,
+        'instead': instead,
         'isFavorite': isFavorite,
       }),
     );
@@ -1015,6 +1017,36 @@ void main() {
           if (jsonDecode(line) case {'id': final String id, 'proven': true}) id,
       };
       expect(proven, {id(same), id(large)});
+    });
+
+    test('asked right before the removal, only what Drime holds at that moment is named', () async {
+      final there = drime.file('there.jpg', iPhone, [1]);
+      final other = drime.file('other.jpg', iPhone, [2]);
+      final trashed = drime.file('trashed.jpg', iPhone, [3]);
+      final unhashed = drime.file('unhashed.jpg', iPhone, [4])..hashed = false;
+      final broken = drime.file('broken.jpg', iPhone, [5])..hashed = false;
+      final large = drime.file('large.mp4', iPhone, bytes(3000), mime: 'video/mp4')..hashed = false;
+      final gone = drime.file('gone.jpg', iPhone, [6]);
+      await syncNow();
+      final hashes = {
+        for (final file in [there, trashed, unhashed, broken, large, gone]) id(file): file.sha,
+        id(other): there.sha,
+      };
+      Future<(int, Object?)> ask() async {
+        final response = await client.post(uri('/api/drime/still'), body: jsonEncode({'files': hashes}));
+        return (response.statusCode, (jsonDecode(response.body) as Map)['ids']);
+      }
+
+      // the app has just read the trash: it is asked for again all the same
+      expect(await server.library.isTrashed(trashed.id), isFalse);
+      trashed.trashed = true;
+      drime.files.remove(gone.id);
+      drime.broken.add(broken.id);
+      drime.failures['file-entries/${large.id}/verify-integrity'] = [504, 504];
+      expect((await ask()).$2, unorderedEquals([id(there), id(unhashed), id(large)]));
+
+      drime.failures['drive/file-entries'] = [403];
+      expect((await ask()).$1, 403);
     });
 
     test('photos of this day in earlier years are a memory, without those of an album left out', () async {
@@ -2005,6 +2037,40 @@ void main() {
       final trashed = (await appAssets()).values.single;
       expect(trashed.deletedAt, isNot(null));
       expect(trashed.checksum, isNot(DrimeItem.toBase64(elsewhere.sha)), reason: 'in the trash it is no backup');
+    });
+
+    test('a hidden photo whose copy in Drime is damaged or gone is sent once more, and is hidden again', () async {
+      final folder = drime.folder('Camera uploads');
+      final damaged = drime.file('1.jpg', folder, [1]);
+      final gone = drime.file('2.jpg', folder, [2]);
+      final unhashed = drime.file('3.jpg', folder, [3])..hashed = false;
+      final trashed = drime.file('4.jpg', folder, [4]);
+      final fine = drime.file('5.jpg', folder, [5]);
+      final all = [damaged, gone, unhashed, trashed, fine];
+      await syncNow();
+      await api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(
+          ids: [for (final file in all) DrimeServer.assetId(file.id)],
+          visibility: const Optional.present(openapi.AssetVisibility.locked),
+        ),
+      );
+      drime.broken.addAll([damaged.id, unhashed.id]);
+      drime.files.remove(gone.id);
+      trashed.trashed = true;
+
+      for (final (index, file) in all.indexed) {
+        final lines = await backUp(phoneFile(file.name, [index + 1]), instead: DrimeServer.assetId(file.id));
+        if (file == trashed) {
+          expect(lines.last['status'], 410, reason: 'somebody deleted it');
+        } else if (file == fine) {
+          expect(lines.last['id'], DrimeServer.assetId(fine.id));
+        } else {
+          expect(lines.last['id'], isNot(DrimeServer.assetId(file.id)));
+          final id = int.parse('${lines.last['id']}'.substring(24), radix: 16);
+          expect(drime.files[id]!.data, [index + 1]);
+          expect(server.library.item(id)!.isHidden, isTrue);
+        }
+      }
     });
 
     test('a file without a hash is compared by Drime', () async {

@@ -2,6 +2,7 @@
 
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart';
+import 'package:immich_mobile/infrastructure/repositories/freed_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/log.repository.dart';
@@ -39,6 +40,8 @@ class MockLocalAlbumRepository extends Mock implements LocalAlbumRepository {}
 class MockRemoteAlbumRepository extends Mock implements RemoteAlbumRepository {}
 
 class MockLocalAssetRepository extends Mock implements LocalAssetRepository {}
+
+class MockFreedAssetRepository extends Mock implements FreedAssetRepository {}
 
 class MockRemoteAssetRepository extends Mock implements RemoteAssetRepository {}
 

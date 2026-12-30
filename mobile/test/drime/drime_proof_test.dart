@@ -30,7 +30,7 @@ void main() {
       (call) => Stream.fromIterable([
         for (final MapEntry(:key, :value)
             in (call.positionalArguments.first as Map<String, String>).entries.toList().reversed)
-          (id: key, isProven: exact.contains(value)),
+          (id: key, sha256: exact.contains(value) ? 'sha of $value' : null),
       ]),
     );
   });
@@ -95,6 +95,29 @@ void main() {
     File('${dir.path}/removed').deleteSync();
 
     expect(await sut.unchanged([...ids, 'never compared'], proven), ['same']);
+  });
+
+  test('right before the removal Drime is asked again, and the file looked at', () async {
+    final dir = await Directory.systemTemp.createTemp('proof');
+    addTearDown(() => dir.delete(recursive: true));
+    final ids = ['same', 'trashed meanwhile', 'edited'];
+    for (final id in ids) {
+      File('${dir.path}/$id').writeAsStringSync('photo');
+    }
+    when(
+      () => storage.getFileForAsset(any()),
+    ).thenAnswer((call) async => File('${dir.path}/${call.positionalArguments.first}'));
+    inDrime({for (final id in ids) id: 'r$id'});
+    exact = {for (final id in ids) '${dir.path}/$id'};
+    final proven = await sut.proven(ids);
+    File('${dir.path}/edited').writeAsStringSync('photo, edited');
+    when(() => service.stillHolds(any())).thenAnswer((_) async => {'rsame', 'redited'});
+
+    expect(await sut.stillTrue([...ids, 'never compared'], proven), ['same']);
+    verify(() => service.stillHolds({for (final id in ids) 'r$id': 'sha of ${dir.path}/$id'})).called(1);
+
+    when(() => service.stillHolds(any())).thenThrow(const DrimeException(502, 'The connection to Drime was lost.'));
+    await expectLater(sut.stillTrue(ids, proven), throwsA(isA<DrimeException>()));
   });
 
   test('more than one part', () async {

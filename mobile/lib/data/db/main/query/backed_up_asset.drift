@@ -1,0 +1,48 @@
+import '../table/local/asset.dart';
+import '../table/local/backed_up_asset.dart';
+import '../table/remote/asset.dart';
+
+-- Remember what Drime has of this phone, whichever of the two is known first: the item in Drime ...
+-- (An older entry goes first: a trigger takes over how the statement around it handles conflicts.)
+CREATE TRIGGER remember_backup_of_new_item AFTER INSERT ON remote_asset_entity
+WHEN NEW.deleted_at IS NULL
+	AND EXISTS (SELECT 1 FROM local_asset_entity lae WHERE lae.checksum = NEW.checksum)
+	AND NOT EXISTS (
+		SELECT 1 FROM backed_up_asset_entity bu
+		WHERE bu.account_id = NEW.owner_id AND bu.checksum = NEW.checksum AND bu.remote_id = NEW.id
+	)
+BEGIN
+	DELETE FROM backed_up_asset_entity WHERE account_id = NEW.owner_id AND checksum = NEW.checksum;
+	INSERT OR IGNORE INTO backed_up_asset_entity (account_id, checksum, remote_id)
+	VALUES (NEW.owner_id, NEW.checksum, NEW.id);
+END;
+
+CREATE TRIGGER remember_backup_of_changed_item AFTER UPDATE OF checksum, deleted_at ON remote_asset_entity
+WHEN NEW.deleted_at IS NULL
+	AND EXISTS (SELECT 1 FROM local_asset_entity lae WHERE lae.checksum = NEW.checksum)
+	AND NOT EXISTS (
+		SELECT 1 FROM backed_up_asset_entity bu
+		WHERE bu.account_id = NEW.owner_id AND bu.checksum = NEW.checksum AND bu.remote_id = NEW.id
+	)
+BEGIN
+	DELETE FROM backed_up_asset_entity WHERE account_id = NEW.owner_id AND checksum = NEW.checksum;
+	INSERT OR IGNORE INTO backed_up_asset_entity (account_id, checksum, remote_id)
+	VALUES (NEW.owner_id, NEW.checksum, NEW.id);
+END;
+
+-- ... or the content of the file
+CREATE TRIGGER remember_backup_of_new_file AFTER INSERT ON local_asset_entity
+WHEN NEW.checksum IS NOT NULL
+BEGIN
+	INSERT OR IGNORE INTO backed_up_asset_entity (account_id, checksum, remote_id)
+	SELECT rae.owner_id, rae.checksum, rae.id FROM remote_asset_entity rae
+	WHERE rae.checksum = NEW.checksum AND rae.deleted_at IS NULL;
+END;
+
+CREATE TRIGGER remember_backup_of_read_file AFTER UPDATE OF checksum ON local_asset_entity
+WHEN NEW.checksum IS NOT NULL AND NEW.checksum IS NOT OLD.checksum
+BEGIN
+	INSERT OR IGNORE INTO backed_up_asset_entity (account_id, checksum, remote_id)
+	SELECT rae.owner_id, rae.checksum, rae.id FROM remote_asset_entity rae
+	WHERE rae.checksum = NEW.checksum AND rae.deleted_at IS NULL;
+END;

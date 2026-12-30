@@ -31,8 +31,8 @@ abstract interface class RestorePlace {
   /// Into the phone's photos. Returns its ID there.
   Future<String?> save(File file, String name, DateTime taken);
 
-  /// The original is back: its small copy goes, unless it was edited since.
-  Future<void> dropSmallCopy(String name);
+  /// The original of this item is back: its small copy goes, unless it was edited since.
+  Future<void> dropSmallCopy(String id);
 
   /// Is this photo still there?
   Future<bool> has(String localId);
@@ -420,7 +420,7 @@ class RestoreOriginals {
   Future<bool> _count(RestoreItem item, String id) async {
     // whatever comes next: not a second time
     _state = _state.copyWith(saved: {..._state.saved, item.id: id}, unproven: {..._state.unproven}..remove(item.id));
-    await _place.dropSmallCopy(item.name);
+    await _place.dropSmallCopy(item.id);
     return true;
   }
 }

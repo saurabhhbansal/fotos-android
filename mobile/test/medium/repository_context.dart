@@ -156,8 +156,10 @@ class MediumRepositoryContext {
         );
   }
 
-  Future<void> newRemoteExif({required String assetId, String? city}) {
-    return db.into(db.remoteExifEntity).insert(RemoteExifEntityCompanion(assetId: .new(assetId), city: .new(city)));
+  Future<void> newRemoteExif({required String assetId, String? city, int? fileSize}) {
+    return db
+        .into(db.remoteExifEntity)
+        .insert(RemoteExifEntityCompanion(assetId: .new(assetId), city: .new(city), fileSize: .new(fileSize)));
   }
 
   Future<RemoteAssetCloudIdEntityData> newRemoteAssetCloudId({

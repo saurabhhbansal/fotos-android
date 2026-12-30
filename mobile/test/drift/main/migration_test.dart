@@ -92,4 +92,23 @@ void main() {
       },
     );
   });
+
+  test('v42 remembers what Drime has of this phone already', () async {
+    final schema = await verifier.schemaAt(41);
+    schema.rawDatabase.execute('''
+      INSERT INTO user_entity (id, name, email) VALUES ('me', 'Me', 'me@example.com');
+      INSERT INTO remote_asset_entity (id, name, type, checksum, owner_id, visibility, deleted_at) VALUES
+        ('both', 'a.jpg', 1, 'both', 'me', 0, NULL),
+        ('drime', 'b.jpg', 1, 'drime', 'me', 0, NULL),
+        ('trash', 'c.jpg', 1, 'trash', 'me', 0, '2026-01-01T00:00:00.000Z');
+      INSERT INTO local_asset_entity (id, name, type, checksum) VALUES
+        ('1', 'a.jpg', 1, 'both'), ('2', 'c.jpg', 1, 'trash'), ('3', 'd.jpg', 1, 'phone');
+    ''');
+
+    final db = Drift(schema.newConnection());
+    await verifier.migrateAndValidate(db, 42);
+    final rows = await db.select(db.backedUpAssetEntity).get();
+    expect(rows.map((row) => (row.accountId, row.checksum, row.remoteId)), [('me', 'both', 'both')]);
+    await db.close();
+  });
 }

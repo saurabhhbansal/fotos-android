@@ -140,6 +140,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                   const _TotalCard(),
                   const _BackupCard(),
                   const _RemainderCard(),
+                  const _DeletedInDrimeCard(),
                   const Divider(),
                   BackupToggleButton(
                     onStart: () async => await startBackup(),
@@ -535,6 +536,26 @@ class _RemainderCard extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Takes no space while there are none.
+class _DeletedInDrimeCard extends ConsumerWidget {
+  const _DeletedInDrimeCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final deleted = ref.watch(deletedInDrimeProvider).value ?? const [];
+    // (while Drime's list is read, everything can seem to be gone)
+    if (deleted.isEmpty || ref.watch(syncStatusProvider.select((status) => status.isRemoteSyncing))) {
+      return const SizedBox.shrink();
+    }
+    return BackupInfoCard(
+      title: context.t.deleted_in_drime,
+      subtitle: context.t.deleted_in_drime_description,
+      info: '${deleted.length}',
+      onTap: () => context.pushRoute(const DeletedInDrimeRoute()),
     );
   }
 }

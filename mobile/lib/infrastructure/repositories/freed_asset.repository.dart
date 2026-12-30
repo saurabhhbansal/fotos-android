@@ -1,0 +1,177 @@
+import 'package:collection/collection.dart';
+import 'package:drift/drift.dart';
+import 'package:immich_mobile/constants/constants.dart';
+import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/data/db/main/table/local/freed_asset.dart';
+import 'package:immich_mobile/data/db/main/table/local/freed_asset.drift.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/freed_asset.model.dart';
+import 'package:immich_mobile/infrastructure/repositories/freed_asset.repository.drift.dart';
+
+/// The record of what left this phone because Drime has it, for the account that is signed in.
+@DriftAccessor()
+class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepositoryMixin {
+  FreedAssetRepository(super.attachedDatabase);
+
+  Drift get _db => attachedDatabase;
+
+  Expression<bool> _isMine(Expression<String> account) => account.isInQuery(
+    _db.selectOnly(_db.authUserEntity)
+      ..addColumns([_db.authUserEntity.id])
+      ..limit(1),
+  );
+
+  /// What [add] keeps of these files. Asked while they are still here. [remoteIds]: file of this phone → item in Drime
+  Future<List<FreedAsset>> describe(Map<String, String> remoteIds) async {
+    final now = DateTime.now();
+    final (local, albums, inAlbum) = (_db.localAssetEntity, _db.localAlbumEntity, _db.localAlbumAssetEntity);
+    final found = <String, FreedAsset>{};
+    for (final slice in remoteIds.keys.slices(kDriftMaxChunk)) {
+      final query =
+          local.select().join([
+              leftOuterJoin(inAlbum, inAlbum.assetId.equalsExp(local.id), useColumns: false),
+              leftOuterJoin(albums, albums.id.equalsExp(inAlbum.albumId)),
+            ])
+            ..where(local.id.isIn(slice) & local.checksum.isNotNull())
+            ..orderBy([OrderingTerm.asc(albums.id)]);
+      for (final row in await query.get()) {
+        final asset = row.readTable(local);
+        final album = row.readTableOrNull(albums);
+        found[asset.id] ??= FreedAsset(
+          id: asset.id,
+          remoteId: remoteIds[asset.id]!,
+          checksum: asset.checksum!,
+          name: asset.name,
+          albumId: album?.id,
+          albumName: album?.name,
+          takenAt: asset.createdAt,
+          freedAt: now,
+        );
+      }
+    }
+    return found.values.toList();
+  }
+
+  Future<void> add(Iterable<FreedAsset> assets) async {
+    if (assets.isEmpty) {
+      return;
+    }
+    final account = await (_db.authUserEntity.select()..limit(1)).getSingleOrNull();
+    if (account == null) {
+      return;
+    }
+    await _db.batch((batch) {
+      batch.insertAll(_db.freedAssetEntity, [
+        for (final asset in assets)
+          FreedAssetEntityCompanion.insert(
+            accountId: account.id,
+            id: asset.id,
+            remoteId: asset.remoteId,
+            checksum: asset.checksum,
+            name: asset.name,
+            albumId: Value(asset.albumId),
+            albumName: Value(asset.albumName),
+            takenAt: asset.takenAt,
+            freedAt: Value(asset.freedAt),
+            copyId: Value(asset.copyId),
+            copySize: Value(asset.copySize),
+          ),
+      ], mode: InsertMode.insertOrReplace);
+    });
+  }
+
+  Future<void> setCopy(String id, ({String id, int size}) copy) async {
+    final query = _db.freedAssetEntity.update()..where((row) => _isMine(row.accountId) & row.id.equals(id));
+    await query.write(FreedAssetEntityCompanion(copyId: Value(copy.id), copySize: Value(copy.size)));
+  }
+
+  /// Those of these items in Drime
+  Future<List<FreedAsset>> get(Iterable<String> remoteIds) async {
+    final found = <FreedAsset>[];
+    for (final slice in remoteIds.toSet().slices(kDriftMaxChunk)) {
+      final query = _db.freedAssetEntity.select()
+        ..where((row) => _isMine(row.accountId) & row.remoteId.isIn(slice))
+        ..orderBy([(row) => OrderingTerm.asc(row.id)]);
+      found.addAll(await query.map((row) => row.toDto()).get());
+    }
+    return found;
+  }
+
+  /// The small copies that belong to a photo, whoever is signed in
+  Future<Set<String>> getCopyIds() async {
+    final copyId = _db.freedAssetEntity.copyId;
+    final query = _db.freedAssetEntity.selectOnly()
+      ..addColumns([copyId])
+      ..where(copyId.isNotNull());
+    return (await query.map((row) => row.read(copyId)!).get()).toSet();
+  }
+
+  /// These small copies are gone, or no longer copies.
+  Future<void> forgetCopies(Iterable<String> copyIds) async {
+    for (final slice in copyIds.slices(kDriftMaxChunk)) {
+      final query = _db.freedAssetEntity.update()..where((row) => row.copyId.isIn(slice));
+      await query.write(const FreedAssetEntityCompanion(copyId: Value(null), copySize: Value(null)));
+    }
+  }
+
+  /// These are on the phone again. The record of one whose small copy could not be removed stays.
+  Future<void> forget(Iterable<String> remoteIds) async {
+    for (final slice in remoteIds.slices(kDriftMaxChunk)) {
+      final query = _db.freedAssetEntity.delete()
+        ..where((row) => _isMine(row.accountId) & row.remoteId.isIn(slice) & row.copyId.isNull());
+      await query.go();
+    }
+  }
+
+  /// Freed ones with a small copy whose original is on this phone again, for example out of the phone's trash
+  Future<List<String>> getReturned() {
+    final (freed, local) = (_db.freedAssetEntity, _db.localAssetEntity);
+    final query = freed.selectOnly(distinct: true)
+      ..addColumns([freed.remoteId])
+      ..where(
+        _isMine(freed.accountId) &
+            freed.copyId.isNotNull() &
+            existsQuery(
+              local.selectOnly()
+                ..addColumns([local.id])
+                ..where(local.checksum.equalsExp(freed.checksum)),
+            ),
+      );
+    return query.map((row) => row.read(freed.remoteId)!).get();
+  }
+
+  /// Items in the locked folder with a small copy on this phone
+  Future<List<String>> getHidden() {
+    final (freed, remote) = (_db.freedAssetEntity, _db.remoteAssetEntity);
+    final query =
+        freed.selectOnly(distinct: true).join([
+            innerJoin(remote, remote.id.equalsExp(freed.remoteId), useColumns: false),
+          ])
+          ..addColumns([freed.remoteId])
+          ..where(
+            _isMine(freed.accountId) &
+                freed.copyId.isNotNull() &
+                remote.visibility.equalsValue(AssetVisibility.locked) &
+                remote.deletedAt.isNull(),
+          );
+    return query.map((row) => row.read(freed.remoteId)!).get();
+  }
+
+  /// Every picture of this account in Drime, to find out which one a small copy belongs to
+  Future<List<({String id, String checksum, String name, DateTime taken})>> getPictures() {
+    final remote = _db.remoteAssetEntity;
+    final query = remote.selectOnly()
+      ..addColumns([remote.id, remote.checksum, remote.name, remote.createdAt])
+      ..where(_isMine(remote.ownerId) & remote.deletedAt.isNull() & remote.type.equalsValue(AssetType.image));
+    return query
+        .map(
+          (row) => (
+            id: row.read(remote.id)!,
+            checksum: row.read(remote.checksum)!,
+            name: row.read(remote.name)!,
+            taken: row.read(remote.createdAt)!,
+          ),
+        )
+        .get();
+  }
+}

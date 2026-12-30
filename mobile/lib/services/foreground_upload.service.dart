@@ -103,7 +103,7 @@ class ForegroundUploadService {
         items: candidates,
         cancelToken: cancelToken,
         shouldSkip: (asset) {
-          final requireWifi = _shouldRequireWiFi(asset);
+          final requireWifi = requiresWiFi(asset);
           return requireWifi && !hasWifi;
         },
         processItem: (asset) => uploadSingleAsset(asset, cancelToken, callbacks: callbacks),
@@ -126,7 +126,7 @@ class ForegroundUploadService {
         break;
       }
 
-      final requireWifi = _shouldRequireWiFi(asset);
+      final requireWifi = requiresWiFi(asset);
       if (requireWifi && !hasWifi) {
         _logger.warning('Skipping upload for ${asset.id} because it requires WiFi');
         continue;
@@ -136,11 +136,13 @@ class ForegroundUploadService {
     }
   }
 
-  /// Manually upload picked local assets
+  /// Manually upload picked local assets. [instead]: photo → its hidden item in Drime, which turned out not to hold this
+  /// file. These are sent although the app knows them as backed up.
   Future<void> uploadManual(
     List<LocalAsset> localAssets, {
     Completer<void>? cancelToken,
     UploadCallbacks callbacks = const UploadCallbacks(),
+    Map<String, String> instead = const {},
   }) async {
     if (localAssets.isEmpty) {
       return;
@@ -149,7 +151,7 @@ class ForegroundUploadService {
     await _executeWithWorkerPool<LocalAsset>(
       items: localAssets,
       cancelToken: cancelToken,
-      processItem: (asset) => uploadSingleAsset(asset, cancelToken, callbacks: callbacks),
+      processItem: (asset) => uploadSingleAsset(asset, cancelToken, callbacks: callbacks, instead: instead[asset.id]),
     );
   }
 
@@ -245,6 +247,7 @@ class ForegroundUploadService {
     LocalAsset asset,
     Completer<void>? cancelToken, {
     required UploadCallbacks callbacks,
+    String? instead,
   }) async {
     final t = StaticTranslations.instance;
     final assetNotFoundOnDevice = CurrentPlatform.isAndroid
@@ -254,7 +257,7 @@ class ForegroundUploadService {
     File? livePhotoFile;
 
     try {
-      final remoteId = (await _assetService.getLocalAsset(asset.id))?.remoteId;
+      final remoteId = instead != null ? null : (await _assetService.getLocalAsset(asset.id))?.remoteId;
       if (remoteId != null) {
         await _handleUploadSuccess(asset, remoteId, callbacks);
         return;
@@ -339,6 +342,7 @@ class ForegroundUploadService {
         'height': ?asset.height?.toString(),
         'checksum': ?asset.checksum,
         'localId': asset.id,
+        'instead': ?instead,
       };
 
       // Upload live photo video first if available
@@ -482,7 +486,7 @@ class ForegroundUploadService {
     }
   }
 
-  bool _shouldRequireWiFi(LocalAsset asset) {
+  static bool requiresWiFi(LocalAsset asset) {
     final backup = SettingsRepository.instance.appConfig.backup;
     if (asset.isVideo && backup.useCellularForVideos) {
       return false;

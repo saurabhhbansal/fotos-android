@@ -80,7 +80,7 @@ class _Place implements RestorePlace {
   }
 
   @override
-  Future<void> dropSmallCopy(String name) async => dropped.add(name);
+  Future<void> dropSmallCopy(String id) async => dropped.add(items.singleWhere((item) => item.id == id).name);
   @override
   Future<bool> has(String localId) async => phone.containsKey(localId);
   @override

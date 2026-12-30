@@ -13,6 +13,7 @@ import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/platform/smart_api.g.dart';
 import 'package:immich_mobile/providers/gallery_permission.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/small_copies.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/storage.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:path_provider/path_provider.dart';
@@ -31,6 +32,7 @@ class RestoreNotifier extends AsyncNotifier<RestoreOriginals?> {
     final place = _Phone(
       ref.watch(driftProvider).localAssetRepository,
       ref.watch(storageRepositoryProvider),
+      ref.watch(smallCopiesProvider),
       // (asked for anew: what the app knows of it is "denied" until it has asked once)
       () async => (await ref.read(galleryPermissionNotifier.notifier).getGalleryPermissionStatus()).hasAccess,
     );
@@ -62,10 +64,10 @@ class _Phone implements RestorePlace {
   final StorageRepository _storage;
   final Future<bool> Function() _mayRead;
   final _phone = SmartApi();
-  final _smallCopies = SmallCopies();
+  final SmallCopies _smallCopies;
   final _connectivity = ConnectivityApi();
 
-  _Phone(this._localAssets, this._storage, this._mayRead);
+  _Phone(this._localAssets, this._storage, this._smallCopies, this._mayRead);
 
   @override
   Future<({String own, int hidden, List<RestoreItem> items})> inDrime() => DrimeService.instance.originals();
@@ -90,7 +92,7 @@ class _Phone implements RestorePlace {
       _phone.save(file.path, name, taken.millisecondsSinceEpoch, 'Fotos');
 
   @override
-  Future<void> dropSmallCopy(String name) => _smallCopies.remove(name);
+  Future<void> dropSmallCopy(String id) => _smallCopies.replaced([id]);
 
   @override
   Future<bool> has(String localId) async => await AssetEntity.fromId(localId) != null;

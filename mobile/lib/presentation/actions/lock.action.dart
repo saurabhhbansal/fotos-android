@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -9,7 +10,9 @@ import 'package:immich_mobile/presentation/actions/action.dart';
 import 'package:immich_mobile/presentation/actions/remove_from_phone.dart';
 import 'package:immich_mobile/presentation/actions/upload.action.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
+import 'package:immich_mobile/services/cleanup.service.dart';
 import 'package:immich_mobile/services/toast.service.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
@@ -68,7 +71,12 @@ class LockAction extends AssetActionBuilder {
     final List<String> localIds;
     try {
       // Only locking has on-device copies to clean up; unlocking leaves the device alone.
-      localIds = shouldLock ? await assetService.getPhoneFiles(assets) : const [];
+      if (shouldLock) {
+        await ref.read(phoneFilesProvider).readLike([...assets, ...toUpload]);
+        localIds = await assetService.getPhoneFiles(assets);
+      } else {
+        localIds = const [];
+      }
     } catch (error, stack) {
       handleError(error, stack: stack, description: "Failed to look up the device copies");
       return;
@@ -114,25 +122,37 @@ class LockAction extends AssetActionBuilder {
       if (onPhone.isNotEmpty && context.mounted) {
         // A locked asset still sits in the device gallery. Not in the phone's trash either, so only after Drime has
         // confirmed its copy.
-        final (:deleted, kept: _) = await removeFromPhone(context, ref, onPhone, uploaded: sent, trash: false);
-        keptCount = onPhone.length - deleted;
-        if (keptCount != 0) {
-          _log.warning('Only deleted $deleted of ${onPhone.length} local copies');
+        try {
+          final (:deleted, kept: _) = await removeFromPhone(context, ref, onPhone, uploaded: sent, trash: false);
+          keptCount = onPhone.length - deleted;
+        } on DrimeException catch (error, stack) {
+          // they are hidden in the app all the same, and the message says that they are still on the phone
+          _log.warning('Drime could not be asked', error, stack);
+          keptCount = onPhone.length;
         }
+        if (keptCount != 0) {
+          _log.warning('$keptCount of ${onPhone.length} local copies stay');
+        }
+      }
+      // of photos that left the phone before
+      final copies = shouldLock ? await ref.read(cleanupServiceProvider).hideSmallCopies(targets) : const <String>{};
+      if (keptCount > 0 || copies.isNotEmpty) {
+        // the locked folder lists them and tries again, but not right now
+        ref.read(hideFinisherProvider).value?.postpone();
       }
       if (!context.mounted) {
         return;
       }
       final message = shouldLock
           ? keptCount > 0
-                ? context.t.move_to_lock_folder_partial_prompt(count: targets.length)
+                ? context.t.move_to_lock_folder_partial_prompt(count: targets.length, files: keptCount)
                 : context.t.move_to_lock_folder_action_prompt(count: targets.length)
           : context.t.remove_from_lock_folder_action_prompt(count: targets.length);
       // Unlocking is a sensitive action and requires an elevated session
       final toast = shouldLock
           ? null
           : ToastOption(onUndo: () => assetService.update(targets, visibility: const .some(.locked)));
-      toastService.success(message, toast: toast);
+      toastService.success([message, ?smallCopiesStay(context, copies)].join('. '), toast: toast);
       clearSelection();
     } catch (error, stack) {
       handleError(error, stack: stack, description: "Failed to update the locked folder for assets");

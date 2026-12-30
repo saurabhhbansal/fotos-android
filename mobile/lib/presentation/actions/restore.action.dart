@@ -5,6 +5,7 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
+import 'package:immich_mobile/services/cleanup.service.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
 
 final _stateProvider = Provider.family.autoDispose<List<String>?, ActionSource>((ref, source) {
@@ -33,12 +34,23 @@ class RestoreAction extends AssetActionBuilder {
 
     final message = context.t.assets_restored_count(count: assetIds.length);
     final assetService = ref.read(assetServiceProvider);
+    final cleanupService = ref.read(cleanupServiceProvider);
     final toastService = ref.read(toastServiceProvider);
     final clearSelection = ref.read(clearSelectionProvider(source));
 
     try {
       await assetService.restoreTrash(assetIds);
-      toastService.success(message, toast: .new(onUndo: () => assetService.trash(assetIds)));
+      // the small copies that went with them
+      await cleanupService.restoreSmallCopies(assetIds);
+      toastService.success(
+        message,
+        toast: .new(
+          onUndo: () async {
+            await assetService.trash(assetIds);
+            await cleanupService.trashSmallCopies(assetIds);
+          },
+        ),
+      );
       clearSelection();
     } catch (error, stack) {
       handleError(error, stack: stack, description: "Failed to restore assets");

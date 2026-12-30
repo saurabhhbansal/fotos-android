@@ -158,6 +158,53 @@ void main() {
       expect(result.assets.first.id, includedAsset.id);
     });
 
+    test('hidden photos are left out, also the motion part of one', () async {
+      final open = await ctx.newRemoteAsset(ownerId: userId);
+      final locked = await ctx.newRemoteAsset(ownerId: userId, visibility: .locked);
+      final motion = await ctx.newRemoteAsset(ownerId: userId, visibility: .hidden);
+      await ctx.newRemoteAsset(ownerId: userId, visibility: .locked, livePhotoVideoId: motion.id);
+      final openMotion = await ctx.newRemoteAsset(ownerId: userId, visibility: .hidden);
+      await ctx.newRemoteAsset(ownerId: userId, livePhotoVideoId: openMotion.id);
+      for (final (id, asset) in [('1', open), ('2', locked), ('3', motion), ('4', openMotion)]) {
+        await ctx.newLocalAsset(id: id, checksum: asset.checksum, createdAt: beforeCutoff);
+      }
+
+      final result = await sut.getRemovalCandidates(userId, cutoffDate);
+
+      expect(result.assets.map((asset) => asset.id), unorderedEquals(['1', '4']));
+      expect(await sut.getHidden(['1', '2', '3', '4', 'unknown']), {'2', '3'});
+    });
+
+    test('finds the files of hidden photos, also those of folders that the backup does not read', () async {
+      final locked = await ctx.newRemoteAsset(ownerId: userId, visibility: .locked);
+      final deleted = await ctx.newRemoteAsset(ownerId: userId, visibility: .locked, deletedAt: DateTime(2026));
+      final open = await ctx.newRemoteAsset(ownerId: userId);
+      for (final (asset, size) in [(locked, 100), (deleted, 200), (open, 300)]) {
+        await ctx.newRemoteExif(assetId: asset.id, fileSize: size);
+      }
+      await ctx.newLocalAsset(id: '1', checksum: locked.checksum, size: 100);
+      await ctx.newLocalAsset(id: '2', checksum: deleted.checksum, size: 200);
+      await ctx.newLocalAsset(id: '3', checksum: open.checksum, size: 300);
+      for (final size in [100, 200, 300, 400]) {
+        await ctx.newLocalAsset(id: 'unread $size', checksumOption: const .none(), size: size);
+      }
+
+      expect(await sut.getHiddenFiles(), {'1': locked.id});
+      expect(await sut.getUnreadLike(null), ['unread 100']);
+      expect(await sut.getUnreadLike([open.id, locked.id]), unorderedEquals(['unread 100', 'unread 300']));
+      expect(await sut.getUnreadTwins(of: ['2', 'unread 400']), ['unread 200']);
+    });
+
+    test('tells the folder of a file', () async {
+      final album = await ctx.newLocalAlbum(name: 'Camera');
+      await ctx.newLocalAsset(id: '1');
+      await ctx.newLocalAsset(id: '2');
+      await ctx.newLocalAlbumAsset(albumId: album.id, assetId: '1');
+
+      final files = await sut.getFiles(['1', '2', 'unknown']);
+      expect({for (final (:asset, :folder) in files) asset.id: folder}, {'1': 'Camera', '2': null});
+    });
+
     test('includes favorites when keepFavorites is false', () async {
       final remoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       final favoriteAsset = await ctx.newLocalAsset(

@@ -28,13 +28,18 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
 
   Stream<List<LocalAlbum>> watchAll({Set<SortLocalAlbumsBy> sortBy = const {}}) => _selectAll(sortBy: sortBy).watch();
 
+  /// Without the photos of the locked folder whose file is still on this phone
+  Expression<bool> _isShown(Expression<String> assetId) =>
+      assetId.isNotInQuery(_db.hiddenLocalAsset.selectOnly()..addColumns([_db.hiddenLocalAsset.assetId]));
+
   Selectable<LocalAlbum> _selectAll({Set<SortLocalAlbumsBy> sortBy = const {}}) {
     final assetCount = _db.localAlbumAssetEntity.assetId.count();
 
     final query = _db.localAlbumEntity.select().join([
       leftOuterJoin(
         _db.localAlbumAssetEntity,
-        _db.localAlbumAssetEntity.albumId.equalsExp(_db.localAlbumEntity.id),
+        _db.localAlbumAssetEntity.albumId.equalsExp(_db.localAlbumEntity.id) &
+            _isShown(_db.localAlbumAssetEntity.assetId),
         useColumns: false,
       ),
     ]);
@@ -499,7 +504,7 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
         _db.localAlbumAssetEntity.select().join([
             innerJoin(_db.localAssetEntity, _db.localAlbumAssetEntity.assetId.equalsExp(_db.localAssetEntity.id)),
           ])
-          ..where(_db.localAlbumAssetEntity.albumId.equals(albumId))
+          ..where(_db.localAlbumAssetEntity.albumId.equals(albumId) & _isShown(_db.localAssetEntity.id))
           ..orderBy([OrderingTerm.desc(_db.localAssetEntity.createdAt)])
           ..limit(1);
 

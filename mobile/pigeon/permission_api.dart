@@ -24,4 +24,8 @@ abstract class PermissionApi {
 
   @async
   bool manageMediaPermission();
+
+  /// While hidden photos are on the screen: the list of recent apps shows no picture of this app. From Android 13 on
+  /// screenshots stay possible; before, the only way forbids them, too.
+  void setPrivate(bool isPrivate);
 }

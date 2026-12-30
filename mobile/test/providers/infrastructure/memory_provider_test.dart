@@ -19,6 +19,7 @@ class MockUserService extends Mock implements UserService {}
 void main() {
   late MockMemoryRepository memoryRepository;
   late MockUserService userService;
+  late MockRemoteAssetRepository library;
 
   UserDto user({bool memoryEnabled = true}) => UserDto(
     id: 'user-1',
@@ -31,6 +32,7 @@ void main() {
   Drift mockDrift(MemoryRepository repository) {
     final drift = MockDrift();
     when(() => drift.memoryRepository).thenReturn(repository);
+    when(() => drift.remoteAssetRepository).thenReturn(library);
     return drift;
   }
 
@@ -48,9 +50,11 @@ void main() {
   setUp(() {
     memoryRepository = MockMemoryRepository();
     userService = MockUserService();
+    library = MockRemoteAssetRepository();
 
     when(() => memoryRepository.getAll('user-1', birthdaysFirst: true)).thenAnswer((_) async => []);
     when(() => memoryRepository.watchChanges()).thenAnswer((_) => const Stream.empty());
+    when(() => library.watchLibrary()).thenAnswer((_) => const Stream.empty());
     when(() => userService.tryGetMyUser()).thenReturn(user());
     when(() => userService.watchMyUser()).thenAnswer((_) => const Stream.empty());
   });

@@ -9,6 +9,7 @@ import 'package:immich_mobile/domain/models/asset_edit.model.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
 import 'package:immich_mobile/domain/models/tag.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
+import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/platform/native_sync_api.g.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:immich_mobile/utils/option.dart';
@@ -70,6 +71,7 @@ class RepositoryMocks {
   }
 
   void _stubRemoteAssetRepository() {
+    when(() => remoteAsset.repo.watchVisible(any())).thenAnswer((_) => const Stream.empty());
     when(remoteAsset.watchExif).thenAnswer((_) => Stream.value(null));
     when(remoteAsset.getAssetEdits).thenAnswer((_) async => const []);
     when(remoteAsset.update).thenAnswer((_) async {});
@@ -88,6 +90,7 @@ class RepositoryMocks {
     when(localAsset.reconcileHashesFromCloudId).thenAnswer((_) async => {});
     when(localAsset.updateHashes).thenAnswer((_) async => {});
     when(localAsset.deleteAssets).thenAnswer((_) async => {});
+    when(() => localAsset.repo.forgetBackups(any())).thenAnswer((_) async {});
   }
 
   void _stubNativeSyncApi() {
@@ -132,6 +135,7 @@ class ServiceMocks {
   final serverInfo = MockServerInfoService();
   final toast = MockToastService();
   final hearts = MockPhoneHearts();
+  final phoneFiles = MockPhoneFiles();
 
   ServiceMocks() {
     resetAll();
@@ -158,6 +162,8 @@ class ServiceMocks {
     _stubTagApi();
     _stubBackgroundSync();
     when(hearts.look).thenAnswer((_) async {});
+    reset(phoneFiles);
+    when(() => phoneFiles.readLike(any())).thenAnswer((_) async {});
     _stubForegroundUpload();
   }
 
@@ -189,6 +195,7 @@ class ServiceMocks {
     when(asset.delete).thenAnswer((_) async {});
     when(asset.applyEdits).thenAnswer((_) async {});
     when(asset.deleteLocal).thenAnswer((_) async => 0);
+    when(asset.getFiles).thenAnswer((_) async => const []);
     when(asset.getPhoneFiles).thenAnswer(
       (call) async => [for (final asset in call.positionalArguments.first as Iterable<BaseAsset>) ?asset.localId],
     );
@@ -202,6 +209,11 @@ class ServiceMocks {
   void _stubCleanupService() {
     when(cleanup.deleteLocalAssets).thenAnswer((_) async => 0);
     when(cleanup.removeStoredInDrime).thenAnswer((_) async => (deleted: 0, kept: 0));
+    when(cleanup.hideSmallCopies).thenAnswer((_) async => const {});
+    when(cleanup.foreignSmallCopies).thenAnswer((_) async => const []);
+    when(cleanup.trashSmallCopies).thenAnswer((_) async => const {});
+    when(cleanup.restoreSmallCopies).thenAnswer((_) async {});
+    when(cleanup.restoreLocalAssets).thenAnswer((_) async => true);
   }
 
   void _stubTagApi() {
@@ -383,6 +395,9 @@ extension type const AssetServiceStub(MockAssetService service) implements Stub<
   Future<int> Function() get deleteLocal =>
       () => service.deleteLocal(any(), trash: any(named: 'trash'));
 
+  Future<List<PhoneFile>> Function() get getFiles =>
+      () => service.getFiles(any());
+
   Future<List<String>> Function() get getPhoneFiles =>
       () => service.getPhoneFiles(any());
 }
@@ -411,6 +426,21 @@ extension type const CleanupServiceStub(MockCleanupService service) implements S
         trash: any(named: 'trash'),
         smallCopies: any(named: 'smallCopies'),
       );
+
+  Future<Set<String>> Function() get hideSmallCopies =>
+      () => service.hideSmallCopies(any());
+
+  Future<List<String>> Function() get foreignSmallCopies =>
+      () => service.foreignSmallCopies(any());
+
+  Future<Set<String>> Function() get trashSmallCopies =>
+      () => service.trashSmallCopies(any());
+
+  Future<void> Function() get restoreSmallCopies =>
+      () => service.restoreSmallCopies(any());
+
+  Future<bool> Function() get restoreLocalAssets =>
+      () => service.restoreLocalAssets(any(), smallCopies: any(named: 'smallCopies'));
 }
 
 extension type const NativeSyncApiStub(MockNativeSyncApi api) implements Stub<MockNativeSyncApi> {

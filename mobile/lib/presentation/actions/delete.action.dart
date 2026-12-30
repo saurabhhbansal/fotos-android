@@ -2,12 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/presentation/actions/action.dart';
 import 'package:immich_mobile/presentation/actions/remove_from_phone.dart';
+import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/store.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
@@ -85,6 +89,9 @@ class DeleteAction extends AssetActionBuilder {
     try {
       // What is already in the trash went from the phone back then: a file that is here now was put here on purpose.
       final open = remote.where((asset) => !asset.isTrashed).toList(growable: false);
+      if (open.isNotEmpty) {
+        await ref.read(phoneFilesProvider).readLike(open);
+      }
       final files = open.isEmpty ? const <String>[] : await assetService.getPhoneFiles(open);
       final localIds = {...known, ...files}.toList(growable: false);
       if (!context.mounted) {
@@ -97,8 +104,9 @@ class DeleteAction extends AssetActionBuilder {
       if (remoteIds.isEmpty) {
         message = await _removeLocalAssets(context, ref, localIds, isLocalOnly: isLocalOnly);
       } else if (trash) {
-        message = await _moveToTrash(context, ref, remoteIds, localIds, isLocalOnly: isLocalOnly);
-        undo = .new(onUndo: () => assetService.restoreTrash(remoteIds));
+        final done = await _moveToTrash(context, ref, remote, localIds, isLocalOnly: isLocalOnly);
+        message = done?.message;
+        undo = done?.undo;
       } else {
         message = await _deletePermanently(context, ref, remoteIds, localIds);
       }
@@ -128,25 +136,153 @@ class DeleteAction extends AssetActionBuilder {
     return context.t.cleanup_deleted_assets(count: count);
   }
 
-  Future<String?> _moveToTrash(
+  /// All files of a photo go together: those on the phone, and the one in Drime. What stays on the phone stays in Drime,
+  /// too, or it would have no backup any more.
+  Future<({String message, ToastOption? undo})?> _moveToTrash(
     BuildContext context,
     WidgetRef ref,
-    List<String> remoteIds,
+    List<RemoteAsset> remote,
     List<String> localIds, {
     required bool isLocalOnly,
   }) async {
     final assetService = ref.read(assetServiceProvider);
-    final message = context.t.trash_action_prompt(count: remoteIds.length);
-    if (localIds.isNotEmpty) {
-      final count = await _cleanupLocalAssets(context, ref, localIds, isLocalOnly: isLocalOnly);
-      if (count <= 0) {
+    final cleanupService = ref.read(cleanupServiceProvider);
+    final toastService = ref.read(toastServiceProvider);
+    final sync = ref.read(backgroundSyncProvider);
+    final locked = {
+      for (final asset in remote)
+        if (asset.isLocked) asset.id,
+    };
+
+    final files = localIds.isEmpty ? const <PhoneFile>[] : await assetService.getFiles(localIds);
+    bool isOf(PhoneFile file, RemoteAsset asset) =>
+        file.asset.id == asset.localId || file.asset.checksum != null && file.asset.checksum == asset.checksum;
+    final copied = [
+      for (final asset in remote)
+        if (files.where((file) => isOf(file, asset)).toList() case final copies when copies.length > 1) copies,
+    ];
+    if (!context.mounted) {
+      return null;
+    }
+    if (copied.isNotEmpty) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (_) => ConfirmDialog(
+          title: context.t.delete_all_copies,
+          content: context.t.delete_all_copies_description(
+            count: copied.length,
+            folders: _foldersOf(copied.expand((copies) => copies)),
+          ),
+          ok: context.t.delete_all_copies,
+        ),
+      );
+      if (confirmed != true || !context.mounted) {
         return null;
       }
     }
 
-    await assetService.trash(remoteIds);
-    return message;
+    // Everybody who holds the phone can look into its trash: hidden photos leave as Hide does it.
+    final hidden = {
+      for (final asset in remote.where((asset) => locked.contains(asset.id)))
+        for (final file in files)
+          if (isOf(file, asset)) file.asset.id,
+    };
+    final open = localIds.where((id) => !hidden.contains(id)).toList();
+    // small copies that Android has to ask about join its question about the photos
+    final openRemoteIds = [
+      for (final asset in remote)
+        if (!locked.contains(asset.id)) asset.id,
+    ];
+    final foreignCopies = await cleanupService.foreignSmallCopies(openRemoteIds);
+    final onPhone = [...open, ...foreignCopies];
+    if (!context.mounted) {
+      return null;
+    }
+    // (the action can be gone from the screen when everything is done)
+    final t = context.t;
+
+    var isAllGone = true;
+    if (onPhone.isNotEmpty) {
+      final count = await _cleanupLocalAssets(
+        context,
+        ref,
+        onPhone,
+        isLocalOnly: isLocalOnly,
+        requestCustomPrompt: copied.isEmpty,
+      );
+      if (count <= 0) {
+        return null;
+      }
+      isAllGone = count >= onPhone.length;
+    }
+    if (hidden.isNotEmpty) {
+      try {
+        final (:deleted, kept: _) = context.mounted
+            ? await removeFromPhone(context, ref, hidden.toList(), trash: false)
+            : await cleanupService.removeStoredInDrime(hidden.toList(), trash: false);
+        isAllGone = isAllGone && deleted >= hidden.length;
+      } on DrimeException {
+        if (onPhone.isEmpty) {
+          rethrow;
+        }
+        isAllGone = false;
+      }
+    }
+
+    final left = isAllGone
+        ? const <String>{}
+        : {
+            ...await assetService.getPhoneFiles(remote.where((asset) => !asset.isTrashed)),
+          }.intersection(localIds.toSet());
+    final leftFiles = files.where((file) => left.contains(file.asset.id)).toList();
+    final staying = {
+      for (final asset in remote)
+        if (left.contains(asset.localId) || leftFiles.any((file) => isOf(file, asset))) asset.id,
+    };
+    final going = [
+      for (final asset in remote)
+        if (!staying.contains(asset.id)) asset.id,
+    ];
+    final openGoing = going.where((id) => !locked.contains(id)).toList();
+    final lockedGoing = going.where(locked.contains).toList();
+    final stays = staying.isEmpty ? null : t.delete_stays(count: staying.length, folders: _foldersOf(leftFiles));
+    if (going.isEmpty) {
+      return (message: stays!, undo: null);
+    }
+
+    // (while Drime still has the photo: they go for good)
+    final lockedCopies = lockedGoing.isEmpty ? const <String>{} : await cleanupService.hideSmallCopies(lockedGoing);
+    await assetService.trash(going);
+    final copies = {...lockedCopies, if (openGoing.isNotEmpty) ...await cleanupService.trashSmallCopies(openGoing)};
+    final inTrash = [
+      for (final (:asset, folder: _) in files)
+        if (!hidden.contains(asset.id) && !left.contains(asset.id)) asset,
+    ];
+    final undoFailed = t.undo_phone_failed;
+    return (
+      message: [
+        t.trash_action_prompt(count: going.length),
+        ?stays,
+        if (copies.isNotEmpty) t.small_copies_stay(count: copies.length),
+      ].join('. '),
+      undo: ToastOption(
+        onUndo: () async {
+          await assetService.restoreTrash(going);
+          await cleanupService.restoreSmallCopies(openGoing);
+          if (inTrash.isEmpty && foreignCopies.isEmpty) {
+            return;
+          }
+          if (!await cleanupService.restoreLocalAssets(inTrash, smallCopies: foreignCopies)) {
+            toastService.error(undoFailed);
+          }
+          await sync.syncLocal();
+        },
+      ),
+    );
   }
+
+  static String _foldersOf(Iterable<PhoneFile> files) =>
+      (files.map((file) => file.folder).nonNulls.toSet().toList()..sort()).join(', ');
 
   Future<String?> _deletePermanently(
     BuildContext context,
@@ -155,6 +291,7 @@ class DeleteAction extends AssetActionBuilder {
     List<String> localIds,
   ) async {
     final assetService = ref.read(assetServiceProvider);
+    final cleanupService = ref.read(cleanupServiceProvider);
     final clearSelection = ref.read(clearSelectionProvider(source));
     final confirmed = await showDialog<bool>(
       context: context,
@@ -182,15 +319,28 @@ class DeleteAction extends AssetActionBuilder {
     if (localIds.isNotEmpty && context.mounted) {
       await _cleanupLocalAssets(context, ref, localIds, requestCustomPrompt: false);
     }
+    final copies = await cleanupService.trashSmallCopies(remoteIds);
 
-    return message;
+    return context.mounted ? [message, ?smallCopiesStay(context, copies)].join('. ') : message;
   }
 }
 
-final _cleanupStateProvider = Provider.family.autoDispose<List<String>?, ActionSource>((ref, source) {
-  final assets = ref.watch(assetsActionProvider(source));
-  final assetIds = assets.backedUp().map((asset) => asset.localId).nonNulls.toList(growable: false);
-  return assetIds.isEmpty ? null : assetIds;
+/// `hidden`: files of photos in the locked folder. They leave as Hide does it, without a small copy and not into the
+/// phone's trash.
+typedef _CleanupState = ({List<String> open, List<String> hidden});
+
+final _cleanupStateProvider = Provider.family.autoDispose<_CleanupState?, ActionSource>((ref, source) {
+  final assets = ref.watch(assetsActionProvider(source)).backedUp().where((asset) => asset.localId != null);
+  final hidden = assets.where((asset) => asset is RemoteAsset && asset.isLocked).toSet();
+  return assets.isEmpty
+      ? null
+      : (
+          open: [
+            for (final asset in assets)
+              if (!hidden.contains(asset)) asset.localId!,
+          ],
+          hidden: [for (final asset in hidden) asset.localId!],
+        );
 }, dependencies: [assetsActionProvider]);
 
 class CleanupLocalAction extends AssetActionBuilder {
@@ -211,10 +361,11 @@ class CleanupLocalAction extends AssetActionBuilder {
   }
 
   Future<void> _cleanup(BuildContext context, WidgetRef ref) async {
-    final assetIds = ref.read(_cleanupStateProvider(source));
-    if (assetIds == null) {
+    final state = ref.read(_cleanupStateProvider(source));
+    if (state == null) {
       return;
     }
+    final (:open, :hidden) = state;
 
     final toastService = ref.read(toastServiceProvider);
     final clearSelection = ref.read(clearSelectionProvider(source));
@@ -224,12 +375,18 @@ class CleanupLocalAction extends AssetActionBuilder {
         return;
       }
 
-      final (:deleted, :kept) = await removeFromPhone(
-        context,
-        ref,
-        assetIds,
-        smallCopies: ref.read(settingsProvider).appConfig.cleanup.smallCopies,
-      );
+      var (:deleted, :kept) = open.isEmpty
+          ? (deleted: 0, kept: 0)
+          : await removeFromPhone(
+              context,
+              ref,
+              open,
+              smallCopies: ref.read(settingsProvider).appConfig.cleanup.smallCopies,
+            );
+      if (hidden.isNotEmpty && context.mounted) {
+        final result = await removeFromPhone(context, ref, hidden, trash: false);
+        (deleted, kept) = (deleted + result.deleted, kept + result.kept);
+      }
       if (!context.mounted) {
         return;
       }

@@ -71,6 +71,16 @@ class AssetMediaRepository {
     }
   }
 
+  /// Out of the phone's trash, with one question of Android for all of them, unless the app may do it without. false: they
+  /// are still in there.
+  Future<bool> restoreAllFromTrash(Iterable<LocalAsset> assets, {List<String> pictures = const []}) {
+    List<String> idsOf(bool isVideo) => [
+      for (final asset in assets)
+        if (asset.isVideo == isVideo) asset.id,
+    ];
+    return _nativeSyncApi.restoreFromTrash([...idsOf(false), ...pictures], idsOf(true));
+  }
+
   Future<List<String>> restoreAssetsFromTrash(Iterable<LocalAsset> assets) async {
     final restoredIds = <String>[];
     for (final asset in assets) {

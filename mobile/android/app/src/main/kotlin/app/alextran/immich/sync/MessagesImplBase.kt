@@ -536,6 +536,10 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
     mediaTrashDelegate.restoreFromTrashById(mediaId, type) { completeWhenActive(callback, it) }
   }
 
+  fun restoreFromTrash(images: List<String>, videos: List<String>, callback: (Result<Boolean>) -> Unit) {
+    mediaTrashDelegate.restoreFromTrash(images, videos) { completeWhenActive(callback, it) }
+  }
+
   fun setFavorites(images: List<String>, videos: List<String>, isFavorite: Boolean, callback: (Result<Boolean>) -> Unit) {
     mediaFavoriteDelegate.setFavorites(images, videos, isFavorite) { completeWhenActive(callback, it) }
   }

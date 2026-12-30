@@ -127,6 +127,137 @@ void main() {
         verify(() => assetService.trash([asset.id])).called(1);
       });
 
+      group('with the same photo in the camera folder and in one that is not backed up', () {
+        late RemoteAsset asset;
+        late LocalAsset camera;
+        late LocalAsset chat;
+
+        setUp(() {
+          asset = owned(localId: 'camera');
+          camera = LocalAssetFactory.create(id: 'camera').copyWith(checksum: asset.checksum);
+          chat = LocalAssetFactory.create(id: 'chat').copyWith(checksum: asset.checksum);
+          when(() => assetService.getPhoneFiles([asset])).thenAnswer((_) async => ['camera', 'chat']);
+          when(
+            () => assetService.getFiles(['camera', 'chat']),
+          ).thenAnswer((_) async => [(asset: camera, folder: 'Camera'), (asset: chat, folder: 'WhatsApp Images')]);
+        });
+
+        testWidgets('asks once, names the folders, and Undo brings back all of them', (tester) async {
+          when(() => cleanupService.deleteLocalAssets(['camera', 'chat'])).thenAnswer((_) async => 2);
+
+          await pumpDelete(tester, {asset});
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(find.textContaining('Camera, WhatsApp Images'), findsOneWidget);
+          await respondToDialog(tester, confirm: true);
+
+          verifyInOrder([
+            () => context.service.phoneFiles.readLike([asset]),
+            () => cleanupService.deleteLocalAssets(['camera', 'chat']),
+            () => assetService.trash([asset.id]),
+          ]);
+          await tester.tap(find.text('Undo'));
+          await tester.pumpAndSettle();
+          verifyInOrder([
+            () => assetService.restoreTrash([asset.id]),
+            () => cleanupService.restoreLocalAssets([camera, chat]),
+          ]);
+        });
+
+        testWidgets('after a no nothing goes', (tester) async {
+          await pumpDelete(tester, {asset});
+          await respondToDialog(tester, confirm: false);
+
+          verifyNever(() => cleanupService.deleteLocalAssets(any()));
+          verifyNever(() => assetService.trash(any()));
+        });
+
+        testWidgets('while a file stays on the phone the one in Drime stays, too', (tester) async {
+          final other = owned();
+          when(() => assetService.getPhoneFiles([asset, other])).thenAnswer((_) async => ['camera', 'chat']);
+          when(() => cleanupService.deleteLocalAssets(['camera', 'chat'])).thenAnswer((_) async {
+            when(() => assetService.getPhoneFiles(any())).thenAnswer((_) async => ['chat']);
+            return 1;
+          });
+
+          await pumpDelete(tester, {asset, other});
+          await respondToDialog(tester, confirm: true);
+
+          verify(() => assetService.trash([other.id])).called(1);
+          expect(
+            find.textContaining(StaticTranslations.instance.delete_stays(count: 1, folders: 'WhatsApp Images')),
+            findsOneWidget,
+          );
+        });
+      });
+
+      testWidgets('a hidden photo that is still on the phone leaves as Hide does it, not into its trash', (
+        tester,
+      ) async {
+        final asset = owned(visibility: .locked);
+        final file = LocalAssetFactory.create(id: 'file').copyWith(checksum: asset.checksum);
+        when(() => assetService.getPhoneFiles([asset])).thenAnswer((_) async => ['file']);
+        when(() => assetService.getFiles(['file'])).thenAnswer((_) async => [(asset: file, folder: 'Camera')]);
+        when(context.service.cleanup.removeStoredInDrime).thenAnswer((_) async => (deleted: 1, kept: 0));
+
+        await pumpDelete(tester, {asset});
+        await tester.pumpAndSettle();
+
+        verifyInOrder([
+          () => cleanupService.removeStoredInDrime(
+            ['file'],
+            trash: false,
+            progress: any(named: 'progress'),
+            isCancelled: any(named: 'isCancelled'),
+          ),
+          () => cleanupService.hideSmallCopies([asset.id]),
+          () => assetService.trash([asset.id]),
+        ]);
+        verifyNever(() => cleanupService.deleteLocalAssets(any()));
+      });
+
+      testWidgets('takes the small copy of a photo that left the phone before, and Undo brings it back', (
+        tester,
+      ) async {
+        final asset = owned();
+
+        await pumpDelete(tester, {asset});
+        await tester.pumpAndSettle();
+
+        verifyInOrder([
+          () => assetService.trash([asset.id]),
+          () => cleanupService.trashSmallCopies([asset.id]),
+        ]);
+
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+        verifyInOrder([
+          () => assetService.restoreTrash([asset.id]),
+          () => cleanupService.restoreSmallCopies([asset.id]),
+        ]);
+      });
+
+      testWidgets('a small copy that Android asks about: after a no both stay', (tester) async {
+        final asset = owned();
+        when(context.service.cleanup.foreignSmallCopies).thenAnswer((_) async => ['copy']);
+
+        await pumpDelete(tester, {asset});
+        await tester.pumpAndSettle();
+
+        verify(() => cleanupService.deleteLocalAssets(['copy'])).called(1);
+        verifyNever(() => assetService.trash(any()));
+        verifyNever(context.service.cleanup.trashSmallCopies);
+      });
+
+      testWidgets('says that a small copy is still on the phone', (tester) async {
+        final asset = owned();
+        when(context.service.cleanup.trashSmallCopies).thenAnswer((_) async => {asset.id});
+
+        await pumpDelete(tester, {asset});
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining(StaticTranslations.instance.small_copies_stay(count: 1)), findsOneWidget);
+      });
+
       testWidgets('does not trash a merged asset when the MANAGE_MEDIA prompt is cancelled', (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         await StoreService.I.put(StoreKey.deleteWithoutAsking, true);
@@ -366,7 +497,7 @@ void main() {
         when(context.repository.permission.getAndroidSdkVersion).thenAnswer((_) async => 28);
         final backedUp = owned(localId: 'local');
         final localOnly = LocalAssetFactory.create();
-        when(() => cleanupService.deleteLocalAssets(['local', localOnly.id])).thenAnswer((_) async => 1);
+        when(() => cleanupService.deleteLocalAssets(['local', localOnly.id])).thenAnswer((_) async => 2);
 
         await pumpDelete(tester, {backedUp, localOnly});
         await tester.pump(const Duration(milliseconds: 300));
@@ -445,6 +576,26 @@ void main() {
 
       expect(removed(), [backedUp.id]);
       verifyNever(() => cleanupService.deleteLocalAssets(any()));
+    });
+
+    testWidgets('a hidden photo goes without a small copy, and not into the trash of the phone', (tester) async {
+      await tester.pumpTestAction(
+        context,
+        const CleanupLocalAction(source: .timeline),
+        overrides: context.selected({owned(localId: 'open'), owned(localId: 'hidden', visibility: .locked)}),
+      );
+      await tester.pumpAndSettle();
+
+      expect(removed(), ['open']);
+      verify(
+        () => cleanupService.removeStoredInDrime(
+          ['hidden'],
+          uploaded: any(named: 'uploaded'),
+          progress: any(named: 'progress'),
+          isCancelled: any(named: 'isCancelled'),
+          trash: false,
+        ),
+      ).called(1);
     });
 
     testWidgets('is hidden when no backed up assets are selected', (tester) async {

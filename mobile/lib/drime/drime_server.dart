@@ -367,6 +367,8 @@ class DrimeServer {
         return _backup(request);
       case 'POST /api/drime/prove':
         return _prove(request);
+      case 'POST /api/drime/still':
+        return _still(request);
       case 'POST /api/drime/backup/cancel':
         _cancelled.add('${(await _body(request))['job']}');
         return _reply(request, const <String, Object?>{});
@@ -1299,7 +1301,7 @@ class DrimeServer {
 
   /// Which files on this phone Drime holds byte for byte: `files` maps the app's photos to paths; what follows a `#`
   /// tells several files of one photo apart. The answer is a line per
-  /// file, `id` and `proven`. Whatever fails counts as not proven.
+  /// file, `id` and `proven`, and `sha256` of what is. Whatever fails counts as not proven.
   Future<void> _prove(HttpRequest request) async {
     final files = ((await _body(request))['files'] as Map? ?? const {}).cast<String, String>().entries.toList();
     final response = request.response
@@ -1311,14 +1313,14 @@ class DrimeServer {
     Future<void> worker() async {
       while (next < files.length) {
         final MapEntry(key: id, value: path) = files[next++];
-        var proven = false;
+        String? hash;
         try {
           final entry = _entryId(id.split('#').first);
-          proven = entry != null && await library.proves(entry, File(path));
+          hash = entry == null ? null : await library.proof(entry, File(path));
         } on Exception {
-          proven = false;
+          hash = null;
         }
-        response.write('${jsonEncode({'id': id, 'proven': proven})}\n');
+        response.write('${jsonEncode({'id': id, 'proven': hash != null, 'sha256': ?hash})}\n');
       }
     }
 
@@ -1328,6 +1330,17 @@ class DrimeServer {
       waiting.cancel();
     }
     await response.close();
+  }
+
+  /// Which of `files` (the app's photos, each with the SHA-256 of its proof) Drime holds at this moment: `ids`
+  Future<void> _still(HttpRequest request) async {
+    final files = ((await _body(request))['files'] as Map? ?? const {}).cast<String, String>();
+    final held = await library.stillHolds({
+      for (final MapEntry(key: id, value: hash) in files.entries) ?_entryId(id): hash,
+    });
+    await _reply(request, {
+      'ids': [for (final id in held) assetId(id)],
+    });
   }
 
   /// One file of this phone, by its path. The answer is a line per step: `sent` and `total`, at the end `id` or `error`.
@@ -1364,6 +1377,7 @@ class DrimeServer {
           }
           line({'sent': sent, 'total': total});
         },
+        instead: _entryId('${body['instead']}'),
       );
       await details.readFrom(file, entry).catchError((_) {});
       final (id, checksum) = (body['localId'], body['checksum']);

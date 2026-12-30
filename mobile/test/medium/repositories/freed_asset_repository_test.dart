@@ -1,0 +1,93 @@
+import 'package:drift/drift.dart' hide isNotNull, isNull;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/domain/models/freed_asset.model.dart';
+import 'package:immich_mobile/infrastructure/repositories/freed_asset.repository.dart';
+
+import '../repository_context.dart';
+
+void main() {
+  late MediumRepositoryContext ctx;
+  late FreedAssetRepository sut;
+
+  setUp(() async {
+    ctx = MediumRepositoryContext();
+    sut = FreedAssetRepository(ctx.db);
+    await ctx.newAuthUser(id: 'me');
+  });
+
+  tearDown(() => ctx.dispose());
+
+  test('keeps what a photo was, where it was and when it left', () async {
+    final taken = DateTime.utc(2025, 3, 4, 5, 6, 7);
+    final folder = await ctx.newLocalAlbum(id: 'album', name: 'Camera');
+    await ctx.newLocalAsset(id: '7', name: 'IMG_7.jpg', checksum: 'sum', createdAt: taken);
+    await ctx.newLocalAlbumAsset(albumId: folder.id, assetId: '7');
+
+    await sut.add(await sut.describe({'7': 'remote', 'gone already': 'other'}));
+    await sut.setCopy('7', (id: '70', size: 1234));
+    await ctx.db.localAssetRepository.deleteAssets(['7']);
+
+    final [asset] = await sut.get(['remote', 'other']);
+    expect(
+      asset,
+      FreedAsset(
+        id: '7',
+        remoteId: 'remote',
+        checksum: 'sum',
+        name: 'IMG_7.jpg',
+        albumId: 'album',
+        albumName: 'Camera',
+        takenAt: taken,
+        freedAt: asset.freedAt,
+        copyId: '70',
+        copySize: 1234,
+      ),
+    );
+    expect(DateTime.now().difference(asset.freedAt!), lessThan(const Duration(minutes: 1)));
+  });
+
+  test('names the small copies of hidden photos', () async {
+    await ctx.newUser(id: 'me');
+    for (final (id, isLocked, copy) in [('a', true, true), ('b', false, true), ('c', true, false)]) {
+      await ctx.newRemoteAsset(id: 'remote $id', ownerId: 'me', visibility: isLocked ? .locked : .timeline);
+      await ctx.newLocalAsset(id: id, checksum: id);
+      await sut.add(await sut.describe({id: 'remote $id'}));
+      if (copy) {
+        await sut.setCopy(id, (id: 'copy $id', size: 1));
+      }
+    }
+    expect(await sut.getHidden(), ['remote a']);
+  });
+
+  test('another account does not see it, and does not take its small copy for an unknown one', () async {
+    await ctx.newLocalAsset(id: '7', checksum: 'sum');
+    await sut.add(await sut.describe({'7': 'remote'}));
+    await sut.setCopy('7', (id: '70', size: 1));
+
+    await ctx.db.authUserEntity.deleteAll();
+    await ctx.newAuthUser(id: 'somebody else');
+    await sut.forget(['remote']);
+
+    expect(await sut.get(['remote']), isEmpty);
+    expect(await sut.getCopyIds(), {'70'});
+
+    await ctx.db.authUserEntity.deleteAll();
+    await ctx.newAuthUser(id: 'me');
+    expect(await sut.get(['remote']), hasLength(1));
+  });
+
+  test('the record goes when the photo is back, but not while its small copy is still there', () async {
+    for (final id in ['1', '2']) {
+      await ctx.newLocalAsset(id: id, checksum: 'sum $id');
+    }
+    await sut.add(await sut.describe({'1': 'r1', '2': 'r2'}));
+    await sut.setCopy('2', (id: '20', size: 1));
+
+    await sut.forget(['r1', 'r2']);
+    expect((await sut.get(['r1', 'r2'])).map((asset) => asset.remoteId), ['r2']);
+
+    await sut.forgetCopies(['20']);
+    await sut.forget(['r2']);
+    expect(await sut.get(['r2']), isEmpty);
+  });
+}

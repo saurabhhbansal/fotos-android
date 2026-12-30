@@ -19,7 +19,9 @@ import 'package:immich_mobile/data/db/main/table/local/album.dart';
 import 'package:immich_mobile/data/db/main/table/local/album_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
+import 'package:immich_mobile/data/db/main/table/local/backed_up_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/former_album_asset.dart';
+import 'package:immich_mobile/data/db/main/table/local/freed_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/trashed_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/trashed_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/memory/asset.dart';
@@ -39,6 +41,7 @@ import 'package:immich_mobile/data/db/main/table/user/metadata.dart';
 import 'package:immich_mobile/data/db/main/table/user/partner.dart';
 import 'package:immich_mobile/data/db/main/table/user/user.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart';
+import 'package:immich_mobile/infrastructure/repositories/freed_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/map.repository.dart';
@@ -87,14 +90,19 @@ import 'package:sqlite_async/sqlite_async.dart';
     SettingsEntity,
     AssetOcrEntity,
     FormerLocalAlbumAssetEntity,
+    FreedAssetEntity,
+    BackedUpAssetEntity,
   ],
   include: {
     'package:immich_mobile/data/db/main/query/merged_asset.drift',
     'package:immich_mobile/data/db/main/query/timeline_exclusion.drift',
+    'package:immich_mobile/data/db/main/query/hidden_local_asset.drift',
+    'package:immich_mobile/data/db/main/query/backed_up_asset.drift',
   },
   daos: [
     AuthUserRepository,
     BackupRepository,
+    FreedAssetRepository,
     LocalAlbumRepository,
     LocalAssetRepository,
     MapRepository,
@@ -165,7 +173,7 @@ class Drift extends $Drift {
   }
 
   @override
-  int get schemaVersion => 40;
+  int get schemaVersion => 42;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -407,6 +415,25 @@ class Drift extends $Drift {
                 await m.create(v40.forgetFormerAlbumOfAsset);
                 await m.create(v40.excludedRemoteAsset);
                 await m.create(v40.excludedLocalAsset);
+              },
+              from40To41: (m, v41) async {
+                await m.create(v41.freedAssetEntity);
+                await m.create(v41.idxFreedAssetRemote);
+                await m.create(v41.hiddenLocalAsset);
+              },
+              from41To42: (m, v42) async {
+                await m.create(v42.backedUpAssetEntity);
+                await m.create(v42.idxBackedUpAssetRemote);
+                await m.create(v42.rememberBackupOfNewItem);
+                await m.create(v42.rememberBackupOfChangedItem);
+                await m.create(v42.rememberBackupOfNewFile);
+                await m.create(v42.rememberBackupOfReadFile);
+                await customStatement('''
+                  INSERT OR IGNORE INTO backed_up_asset_entity (account_id, checksum, remote_id)
+                  SELECT rae.owner_id, rae.checksum, rae.id FROM remote_asset_entity rae
+                  WHERE rae.deleted_at IS NULL
+                    AND EXISTS (SELECT 1 FROM local_asset_entity lae WHERE lae.checksum = rae.checksum)
+                ''');
               },
             ),
           );

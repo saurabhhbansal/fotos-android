@@ -580,7 +580,8 @@ class DrimeService {
   }
 
   /// Lets Drime compare files of this phone with its own (`paths`: by item, see [DrimeServer]). Answers as they come.
-  Stream<({String id, bool isProven})> prove(Map<String, String> paths) async* {
+  /// `sha256` is that of the file, and null when Drime does not hold it.
+  Stream<({String id, String? sha256})> prove(Map<String, String> paths) async* {
     if (paths.isEmpty) {
       return;
     }
@@ -596,14 +597,20 @@ class DrimeService {
           .transform(const LineSplitter())
           .timeout(const Duration(minutes: 2));
       await for (final line in lines) {
-        if (jsonDecode(line) case {'id': final String id, 'proven': final bool isProven}) {
-          yield (id: id, isProven: isProven);
+        if (jsonDecode(line) case {'id': final String id, 'proven': final bool isProven} && final answer) {
+          yield (id: id, sha256: isProven ? answer['sha256'] as String? : null);
         }
       }
     } finally {
       client.close(force: true);
     }
   }
+
+  /// Those of these items, each with the SHA-256 of its proof, that Drime holds at this moment. Throws a [DrimeException]
+  /// if Drime can't be asked.
+  Future<Set<String>> stillHolds(Map<String, String> hashes) async => hashes.isEmpty
+      ? const {}
+      : {...((await call('still', {'files': hashes}))['ids'] as List).cast<String>()};
 
   /// Sends a file of this phone to Drime. The ID of its item, once Drime holds it. After [cancel] nothing more is sent.
   Future<String> backUp(

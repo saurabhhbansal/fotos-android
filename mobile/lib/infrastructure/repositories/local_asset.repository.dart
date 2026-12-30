@@ -19,6 +19,9 @@ class RemovalCandidatesResult {
   const RemovalCandidatesResult({required this.assets, required this.totalBytes});
 }
 
+/// A photo on this phone, and the folder it is in
+typedef PhoneFile = ({LocalAsset asset, String? folder});
+
 @DriftAccessor()
 class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepositoryMixin {
   LocalAssetRepository(super.attachedDatabase);
@@ -68,6 +71,26 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
       found.addAll(await query.map((row) => row.read(local.id)!).get());
     }
     return found;
+  }
+
+  /// These files, each with its folder
+  Future<List<PhoneFile>> getFiles(Iterable<String> ids) async {
+    final (local, albums, inAlbum) = (_db.localAssetEntity, _db.localAlbumEntity, _db.localAlbumAssetEntity);
+    final found = <String, PhoneFile>{};
+    for (final slice in ids.toSet().slices(kDriftMaxChunk)) {
+      final query =
+          local.select().join([
+              leftOuterJoin(inAlbum, inAlbum.assetId.equalsExp(local.id), useColumns: false),
+              leftOuterJoin(albums, albums.id.equalsExp(inAlbum.albumId)),
+            ])
+            ..where(local.id.isIn(slice))
+            ..orderBy([OrderingTerm.asc(albums.name), OrderingTerm.asc(local.id)]);
+      for (final row in await query.get()) {
+        final asset = row.readTable(local).toDto();
+        found[asset.id] ??= (asset: asset, folder: row.readTableOrNull(albums)?.name);
+      }
+    }
+    return found.values.toList();
   }
 
   Stream<LocalAsset?> watch(String id) => _assetSelectable(id).watchSingleOrNull();
@@ -239,8 +262,77 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     return favorites.where(wanted.contains).toSet();
   }
 
-  /// Photos whose content was not read yet, with another file of the same size on this phone
-  Future<List<String>> getUnreadTwins() {
+  /// Those of [localIds] whose photo is in the locked folder
+  Future<Set<String>> getHidden(Iterable<String> localIds) async {
+    final hidden = _db.hiddenLocalAsset;
+    final found = <String>{};
+    for (final slice in localIds.slices(kDriftMaxChunk)) {
+      final query = hidden.selectOnly()
+        ..addColumns([hidden.assetId])
+        ..where(hidden.assetId.isIn(slice));
+      found.addAll(await query.map((row) => row.read(hidden.assetId)!).get());
+    }
+    return found;
+  }
+
+  /// These items were deleted in this app, together with their files: one that comes out of the phone's trash again later
+  /// is wanted, and is backed up like a new one.
+  Future<void> forgetBackups(Iterable<String> remoteIds) async {
+    final (backedUp, local) = (_db.backedUpAssetEntity, _db.localAssetEntity);
+    for (final slice in remoteIds.slices(kDriftMaxChunk)) {
+      final query = backedUp.delete()
+        ..where(
+          (row) =>
+              row.remoteId.isIn(slice) &
+              notExistsQuery(
+                local.selectOnly()
+                  ..addColumns([local.id])
+                  ..where(local.checksum.equalsExp(row.checksum)),
+              ),
+        );
+      await query.go();
+    }
+  }
+
+  /// Files whose photo is in the locked folder → its item in Drime. What was deleted there is not among them.
+  Future<Map<String, String>> getHiddenFiles() async {
+    final hidden = _db.hiddenLocalAsset;
+    final query = hidden.selectOnly()..addColumns([hidden.assetId]);
+    return getRemoteIds(await query.map((row) => row.read(hidden.assetId)!).get());
+  }
+
+  /// Files whose content was not read yet, as large as one of these items in Drime, or with null as one in the locked
+  /// folder: each may be that photo. The backup reads the folders that are ticked only.
+  Future<List<String>> getUnreadLike(Iterable<String>? remoteIds) async {
+    final (local, remote, exif) = (_db.localAssetEntity, _db.remoteAssetEntity, _db.remoteExifEntity);
+    final found = <String>{};
+    for (final slice in remoteIds?.slices(kDriftMaxChunk) ?? const [<String>[]]) {
+      final sizes = exif.selectOnly()
+        ..addColumns([exif.fileSize])
+        ..join([innerJoin(remote, remote.id.equalsExp(exif.assetId), useColumns: false)])
+        ..where(
+          exif.fileSize.isBiggerThanValue(0) &
+              (remoteIds == null
+                  ? remote.visibility.equalsValue(AssetVisibility.locked) & remote.deletedAt.isNull()
+                  : remote.id.isIn(slice)),
+        );
+      final query = local.selectOnly()
+        ..addColumns([local.id])
+        ..where(local.checksum.isNull() & local.size.isInQuery(sizes));
+      found.addAll(await query.map((row) => row.read(local.id)!).get());
+    }
+    return found.toList();
+  }
+
+  /// Photos whose content was not read yet, with another file of the same size on this phone; with [of] one of these
+  Future<List<String>> getUnreadTwins({Iterable<String>? of}) async {
+    if (of != null) {
+      return {for (final slice in of.slices(kDriftMaxChunk)) ...await _getUnreadTwins((id) => id.isIn(slice))}.toList();
+    }
+    return _getUnreadTwins((_) => const Constant(true));
+  }
+
+  Future<List<String>> _getUnreadTwins(Expression<bool> Function(Expression<String> id) isOther) {
     final local = _db.localAssetEntity;
     final other = _db.alias(local, 'other');
     final query = local.selectOnly()
@@ -251,7 +343,7 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
             existsQuery(
               other.selectOnly()
                 ..addColumns([other.id])
-                ..where(other.size.equalsExp(local.size) & other.id.equalsExp(local.id).not()),
+                ..where(other.size.equalsExp(local.size) & other.id.equalsExp(local.id).not() & isOther(other.id)),
             ),
       );
     return query.map((row) => row.read(local.id)!).get();
@@ -320,7 +412,11 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     Expression<bool> whereClause =
         _db.localAssetEntity.createdAt.isSmallerOrEqualValue(cutoffDate) &
         _db.remoteAssetEntity.ownerId.equals(userId) &
-        _db.remoteAssetEntity.deletedAt.isNull();
+        _db.remoteAssetEntity.deletedAt.isNull() &
+        // these leave through Hide, without a small copy, and are not shown outside of the locked folder
+        _db.localAssetEntity.id.isNotInQuery(
+          _db.hiddenLocalAsset.selectOnly()..addColumns([_db.hiddenLocalAsset.assetId]),
+        );
 
     // Exclude assets that are in iOS shared albums
     whereClause = whereClause & _db.localAssetEntity.id.isNotInQuery(iosSharedAlbumAssets);

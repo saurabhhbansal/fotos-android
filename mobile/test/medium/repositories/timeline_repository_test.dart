@@ -1,6 +1,8 @@
 import 'package:async/async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/timeline.model.dart';
+import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/partner.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/sync_stream.repository.dart';
@@ -344,6 +346,32 @@ void main() {
       expect(asset.id, local.id);
       // Must resolve the current user's remote id
       expect(asset.remoteId, myRemote.id);
+    });
+
+    test('leaves out what is in the locked folder, also in the count and on the cover', () async {
+      final album = await ctx.newLocalAlbum();
+      final hidden = await ctx.newRemoteAsset(ownerId: userId, visibility: .locked);
+      final open = await ctx.newRemoteAsset(ownerId: userId);
+      final files = [
+        await ctx.newLocalAsset(checksum: hidden.checksum, createdAt: DateTime(2026, 5, 3)),
+        await ctx.newLocalAsset(checksum: open.checksum, createdAt: DateTime(2026, 5, 2)),
+        await ctx.newLocalAsset(createdAt: DateTime(2026, 5)),
+        await ctx.newLocalAsset(checksumOption: const .none(), createdAt: DateTime(2026, 4)),
+      ];
+      for (final file in files) {
+        await ctx.newLocalAlbumAsset(albumId: album.id, assetId: file.id);
+      }
+      final empty = await ctx.newLocalAlbum();
+
+      final assets = await sut.localAlbum(album.id, .day).assetSource(0, 10);
+      expect(assets.map((asset) => asset.localId), [for (final file in files.skip(1)) file.id]);
+      for (final groupBy in [GroupAssetsBy.day, GroupAssetsBy.none]) {
+        final buckets = await sut.localAlbum(album.id, groupBy).bucketSource().first;
+        expect(buckets.fold(0, (sum, bucket) => sum + bucket.assetCount), 3);
+      }
+      final albums = LocalAlbumRepository(ctx.db);
+      expect({for (final album in await albums.getAll()) album.id: album.assetCount}, {album.id: 3, empty.id: 0});
+      expect((await albums.getThumbnail(album.id))?.id, files[1].id);
     });
 
     test('bucket count ignores a partner sharing the checksum', () async {

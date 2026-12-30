@@ -12,6 +12,7 @@ import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
+import 'package:immich_mobile/services/cleanup.service.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_mobile/widgets/settings/agent_activity.dart';
 
@@ -69,7 +70,9 @@ class _AgentRequestPageState extends ConsumerState<AgentRequestPage> {
       for (final asset in await _assets(items))
         if (asset.localId == null && !asset.isTrashed) asset.id,
     ];
+    final cleanupService = ref.read(cleanupServiceProvider);
     await ref.read(assetServiceProvider).trash(gone);
+    await cleanupService.trashSmallCopies(gone);
     return gone.length;
   }
 

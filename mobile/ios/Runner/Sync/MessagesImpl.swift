@@ -445,6 +445,10 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
     completion(.success(false))
   }
 
+  func restoreFromTrash(images: [String], videos: [String], completion: @escaping (Result<Bool, Error>) -> Void) {
+    completion(.success(false))
+  }
+
   func restoreFromTrashById(mediaId: String, type: Int64, completion: @escaping (Result<Bool, Error>) -> Void) {
     completion(.success(false))
   }
