@@ -13,7 +13,7 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 - **Application ID:** `dev.saurabhbansal.fotos` (debug suffix `.debug`)
 - **App name:** `Fotos`
 - **Current version:** `0.1.0-beta.1+1` (`mobile/pubspec.yaml`)
-- **Minimum SDK:** Android 26 (Android 8.0)
+- **Minimum SDK:** Android 30 (Android 11): older versions have no trash for photos
 - **Target architecture for releases:** `android-arm64` (`app-arm64-v8a-release.apk`)
 - **Signing key:** stored in GitHub Actions secrets (`ANDROID_KEY`, base64-encoded JKS, alias `fotos`, `ANDROID_KEY_PASSWORD`)
 - **Required certificate SHA-256:** `01999c38f33c98edb06af179c7817c1550703ad4d8d070daff74205c2cac8b67` — verified in `.github/workflows/android.yml` on every signed build so updates always install cleanly over earlier builds

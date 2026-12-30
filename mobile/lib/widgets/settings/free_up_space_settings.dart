@@ -13,7 +13,6 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/cleanup.provider.dart';
 import 'package:immich_mobile/providers/haptic_feedback.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
-import 'package:immich_mobile/providers/phone_trash.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/bytes_units.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
@@ -196,14 +195,6 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
 
   @override
   Widget build(BuildContext context) {
-    // what is removed has to have a way back (#63)
-    final hasTrash = ref.watch(phoneTrashProvider).valueOrNull ?? true;
-    if (!hasTrash) {
-      return Padding(
-        padding: const EdgeInsets.all(16),
-        child: Text(context.t.free_up_space_no_trash, style: context.textTheme.bodyMedium),
-      );
-    }
     final state = ref.watch(cleanupProvider);
     final hasDate = state.selectedDate != null;
     final hasAssets = _hasScanned && state.assetsToDelete.isNotEmpty;

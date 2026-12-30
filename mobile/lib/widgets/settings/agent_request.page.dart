@@ -12,7 +12,6 @@ import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
-import 'package:immich_mobile/providers/phone_trash.provider.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_mobile/widgets/settings/agent_activity.dart';
 
@@ -31,9 +30,6 @@ class _AgentRequestPageState extends ConsumerState<AgentRequestPage> {
   late final List<String> _items = (widget.request['items'] as List).cast<String>();
   final Set<String> _kept = {};
   bool _isBusy = false;
-
-  /// Freeing up space needs a phone with a trash (#63).
-  bool _hasTrash = true;
 
   String get _kind => widget.request['kind'] as String;
   bool get _isAlbum => _kind == 'delete_album';
@@ -138,7 +134,6 @@ class _AgentRequestPageState extends ConsumerState<AgentRequestPage> {
   }
 
   String _about(Translations t) => switch (_kind) {
-    'free_up' when !_hasTrash => t.free_up_space_no_trash,
     'free_up' => t.agents_free_up_about,
     'delete_album' => t.agents_delete_album_about,
     _ => t.agents_delete_items_about,
@@ -147,8 +142,6 @@ class _AgentRequestPageState extends ConsumerState<AgentRequestPage> {
   @override
   Widget build(BuildContext context) {
     final t = context.t;
-    _hasTrash = ref.watch(phoneTrashProvider).valueOrNull ?? true;
-    final isPossible = _hasTrash || _kind != 'free_up';
     final left = _items.where((item) => !_kept.contains(item)).toList();
     return Scaffold(
       appBar: AppBar(centerTitle: false, title: Text(t.agents_proposal)),
@@ -217,7 +210,7 @@ class _AgentRequestPageState extends ConsumerState<AgentRequestPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               FilledButton(
-                onPressed: _isBusy || !isPossible || !_isAlbum && left.isEmpty ? null : _confirm,
+                onPressed: _isBusy || !_isAlbum && left.isEmpty ? null : _confirm,
                 child: _isBusy
                     ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
                     : Text(AgentWords.request(t, {...widget.request, 'items': left})),

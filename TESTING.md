@@ -9,7 +9,7 @@ Fotos backs up your photos and videos to your own [Drime](https://drime.cloud) a
 
 ## Before you install
 
-- An **Android 8.0 or newer** phone with an **arm64** processor (almost every Android phone made in the last 8 years).
+- An **Android 11 or newer** phone with an **arm64** processor (almost every Android phone made in the last 8 years).
 - A **Drime** account.
 - **Note for iPhone users:** if you already use Fotos on an iPhone with the same Drime account, Fotos for Android detects it when you sign in and lets you browse in **view-only** mode so the two phones do not conflict.
 
@@ -91,7 +91,6 @@ Top bar on **Photos**:
 6. **Check:** the hidden photo is inside **Locked Folder** and no longer appears in the main **Photos** grid.
 
 ### E. Free Up Space
-*(Android 11 or later. Older versions have no trash for photos, so the page only says that it is off.)*
 1. Open your profile circle (top right) → **Free Up Space** (also available under **Settings** → **Free Up Space**).
 2. Review **Keep on device** (keeps **Favorites** by default).
 3. Under **1 Select cutoff date**, choose a preset (`30 days`, `60 days`, `90 days`, `1 year`, `2 years`, `3 years`) or **Custom date**, then tap **Continue**.
@@ -100,7 +99,7 @@ Top bar on **Photos**:
 6. On the **Success** dialog, verify the count moved and tap **Done**. To actually reclaim storage on Android, empty the system gallery's trash.
 7. **Check:** any photo that could not be verified byte-for-byte against Drime stays on the phone.
 
-### Favorites *(Android 11 or later)*
+### Favorites
 1. Mark a photo as a favorite in the phone's gallery, then open Fotos and wait for the backup.
 2. **Check:** the photo has a heart in Fotos, also after it was backed up.
 3. Tap the heart in Fotos off, or give another photo one. **Check:** the phone's gallery shows the same.
