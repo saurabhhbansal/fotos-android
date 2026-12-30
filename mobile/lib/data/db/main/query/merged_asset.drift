@@ -5,6 +5,7 @@ import '../table/local/album.dart';
 import '../table/local/album_asset.dart';
 import '../table/local/former_album_asset.dart';
 import '../table/user/auth_user.dart';
+import 'hidden_local_asset.drift';
 
 mergedAsset($remoteFilter = TRUE) AS MergedAssetResult:
 SELECT
@@ -127,7 +128,7 @@ GROUP BY bucket_date
 ORDER BY bucket_date DESC;
 
 -- A phone album. While it is excluded from All Photos, its photos that were freed from the phone are listed here too,
--- because they would be hard to find otherwise.
+-- because they would be hard to find otherwise. What is in the locked folder is left out while its file is still here.
 localAlbumAsset AS MergedAssetResult:
 SELECT
 	rae.id as remote_id,
@@ -206,6 +207,7 @@ INNER JOIN
 	local_asset_entity lae ON lae.id = laa.asset_id
 WHERE
 	laa.album_id = :album_id
+	AND lae.id NOT IN (SELECT asset_id FROM hidden_local_asset)
 	AND lae.group_date IS NOT NULL
 ORDER BY group_date DESC, created_at DESC
 LIMIT $limit;
@@ -244,6 +246,7 @@ FROM
 		local_asset_entity lae ON lae.id = laa.asset_id
 	WHERE
 		laa.album_id = :album_id
+		AND lae.id NOT IN (SELECT asset_id FROM hidden_local_asset)
 		AND lae.group_date IS NOT NULL
 )
 GROUP BY bucket_date
