@@ -12,6 +12,7 @@ import 'package:immich_mobile/drime/agents/agent_catalog.dart';
 import 'package:immich_mobile/drime/agents/agent_center.dart';
 import 'package:immich_mobile/drime/agents/agent_format.dart';
 import 'package:immich_mobile/drime/agents/agent_labels.dart';
+import 'package:immich_mobile/drime/category_rules.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_details.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
@@ -33,6 +34,7 @@ import 'package:immich_mobile/drime/smart/smart_reader.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
 
 part 'drime_server_agents.dart';
+part 'drime_server_categories.dart';
 part 'drime_server_duplicates.dart';
 part 'drime_server_edits.dart';
 part 'drime_server_featured.dart';
@@ -95,6 +97,14 @@ class DrimeServer {
   final Map<String, String> _seen = {};
   final Set<int> _notFeatured = {};
 
+  /// What was looked at and shared here, by its kind, the latest first; read when it is needed
+  Map<PhotoKind, List<int>>? _recently;
+  Timer? _writingRecent;
+
+  /// What the text on a picture says it is
+  final Map<int, (String, Set<PhotoKind>)> _said = {};
+  ({DateTime at, List<DrimeItem> items, Map<PhotoKind, List<int>> found})? _sorted;
+
   /// The PIN of the locked folder, salted and hashed, on this phone only
   String? _pin;
   bool _isUnlocked = false;
@@ -153,6 +163,9 @@ class DrimeServer {
 
   Future<void> stop() async {
     _telling?.cancel();
+    if (_writingRecent != null) {
+      await _writeRecent();
+    }
     for (final socket in _sockets.toList()) {
       await socket.close();
     }
@@ -363,6 +376,8 @@ class DrimeServer {
         return _duplicates(request);
       case 'POST /api/drime/featured':
         return _featured(request);
+      case 'POST /api/drime/categories':
+        return _categories(request);
       case 'POST /api/drime/share':
         return _share(request);
       case 'POST /api/drime/agents' when _agents != null:
@@ -673,7 +688,7 @@ class DrimeServer {
   }
 
   /// What belongs to the person who was signed in, not to the phone
-  void _forgetPerson() {
+  Future<void> _forgetPerson() async {
     _viewOnly = false;
     library.isReadOnly = false;
     _pin = null;
@@ -681,6 +696,7 @@ class DrimeServer {
     _pinAgain = null;
     _seen.clear();
     _notFeatured.clear();
+    await _forgetRecent();
   }
 
   /// A sign-in that is not used. Only this access token: ending the other one would sign out every device of the account.
@@ -723,7 +739,7 @@ class DrimeServer {
     await _clearRead();
     _isUnlocked = false;
     if (!isSame) {
-      _forgetPerson();
+      await _forgetPerson();
     }
     _account = account;
     await _save();
@@ -746,7 +762,7 @@ class DrimeServer {
     _offered.clear();
     _account = null;
     _isUnlocked = false;
-    _forgetPerson();
+    await _forgetPerson();
     await shared.clear(null);
     await _clearRead();
     await _save();

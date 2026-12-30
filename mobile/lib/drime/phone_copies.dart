@@ -1,6 +1,7 @@
 import 'package:crypto/crypto.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
+import 'package:immich_mobile/drime/drime_proof.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
 import 'package:immich_mobile/platform/native_sync_api.g.dart';
@@ -45,25 +46,36 @@ class PhoneCopies {
   }
 
   /// Every group: what stays, and what goes to the phone's trash. All files are read again before: only what is the same
-  /// to the last byte goes. Returns how many went; Android asks the person, who can say no.
+  /// to the last byte goes, and only while both are still the files that were read, because reading many takes a while.
+  /// Returns how many went; Android asks the person, who can say no.
   Future<int> merge(List<({String keep, List<String> remove})> groups) async {
-    final same = <String>[];
+    final same = <({SeenFile kept, String id, SeenFile file})>[];
     for (final (:keep, :remove) in groups) {
-      final wanted = await _hash(keep);
+      final wanted = await _read(keep);
       if (wanted == null) {
         continue;
       }
       for (final id in remove) {
-        if (id != keep && await _hash(id) == wanted) {
-          same.add(id);
+        final copy = id == keep ? null : await _read(id);
+        if (copy != null && copy.hash == wanted.hash) {
+          same.add((kept: wanted.file, id: id, file: copy.file));
         }
       }
     }
-    return _assets.deleteLocal(same);
+    return _assets.deleteLocal([
+      for (final (:kept, :id, :file) in same)
+        if (await _isUnchanged(kept) && await _isUnchanged(file)) id,
+    ]);
   }
 
-  Future<String?> _hash(String id) async {
+  Future<({SeenFile file, String hash})?> _read(String id) async {
     final file = await _storage.getFileForAsset(id);
-    return file == null ? null : '${await sha256.bind(file.openRead()).first}';
+    if (file == null) {
+      return null;
+    }
+    final seen = await DrimeProof.look(file.path);
+    return seen.size < 0 ? null : (file: seen, hash: '${await sha256.bind(file.openRead()).first}');
   }
+
+  static Future<bool> _isUnchanged(SeenFile file) async => await DrimeProof.look(file.path) == file;
 }

@@ -118,6 +118,20 @@ void main() {
       verifyNever(() => assetService.deleteLocal(any(), trash: any(named: 'trash')));
     });
 
+    testWidgets('takes every file of the phone with the same content', (tester) async {
+      final asset = owned();
+      when(() => assetService.getPhoneFiles([asset])).thenAnswer((_) async => ['camera', 'chat']);
+
+      await pumpLock(tester, {asset});
+      await respondToDialog(tester, confirm: true);
+
+      verify(() => assetService.update([asset.id], visibility: const .some(.locked))).called(1);
+      expect(removed().captured, [
+        ['camera', 'chat'],
+        const <String, String>{},
+      ]);
+    });
+
     testWidgets('backs up what is only on the phone, then hides and removes it', (tester) async {
       final asset = LocalAssetFactory.create();
       when(
@@ -129,6 +143,8 @@ void main() {
       ).thenAnswer((invocation) async {
         (invocation.namedArguments[#callbacks] as UploadCallbacks).onSuccess?.call(asset.id, 'in-drime');
       });
+      // the same file lies in another folder as well
+      when(() => assetService.getPhoneFiles([asset])).thenAnswer((_) async => [asset.id, 'twin']);
 
       await pumpLock(tester, {asset});
       await respondToDialog(tester, confirm: true);
@@ -136,8 +152,8 @@ void main() {
 
       verify(() => assetService.update(['in-drime'], visibility: const .some(.locked))).called(1);
       expect(removed().captured, [
-        [asset.id],
-        {asset.id: 'in-drime'},
+        [asset.id, 'twin'],
+        {asset.id: 'in-drime', 'twin': 'in-drime'},
       ]);
     });
 

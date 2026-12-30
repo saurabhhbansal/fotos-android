@@ -10,6 +10,7 @@ import 'package:immich_mobile/domain/models/memory.model.dart';
 import 'package:immich_mobile/domain/models/person.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
+import 'package:immich_mobile/drime/category_rules.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/models/folder/recursive_folder.model.dart';
 import 'package:immich_mobile/models/shared_link/shared_link.model.dart';
@@ -41,6 +42,7 @@ import 'package:immich_mobile/presentation/pages/album_options.page.dart';
 import 'package:immich_mobile/presentation/pages/archive.page.dart';
 import 'package:immich_mobile/presentation/pages/asset_selection_timeline.page.dart';
 import 'package:immich_mobile/presentation/pages/asset_troubleshoot.page.dart';
+import 'package:immich_mobile/presentation/pages/category.page.dart';
 import 'package:immich_mobile/presentation/pages/cleanup_preview.page.dart';
 import 'package:immich_mobile/presentation/pages/create_album.page.dart';
 import 'package:immich_mobile/presentation/pages/dev/main_timeline.page.dart';
@@ -180,6 +182,7 @@ class AppRouter extends RootStackRouter {
     AutoRoute(page: PlaceDetailRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: DuplicatesRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: FeaturedRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: CategoryRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: TripsRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: TripRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: PartnerRoute.page, guards: [_authGuard, _duplicateGuard]),

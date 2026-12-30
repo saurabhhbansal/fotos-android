@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/query/merged_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/query/timeline_exclusion_filter.dart';
+import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
@@ -43,6 +44,33 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
     remoteFilter: (rae, _) => _db.isRemoteAssetInTimeline(rae),
     localFilter: (lae) => _isInBackupSelection(lae) & _db.isLocalAssetInTimeline(lae),
   );
+
+  /// Photos of the backed up folders that Drime does not have yet, each with its folder. Only those whose content was read:
+  /// the others may be in Drime already, or hidden there.
+  Future<List<({LocalAsset asset, String folder})>> getOnlyOnPhone(String userId) async {
+    final local = _db.localAssetEntity;
+    final remote = _db.remoteAssetEntity;
+    final query =
+        local.select().join([
+          innerJoin(_db.localAlbumAssetEntity, _db.localAlbumAssetEntity.assetId.equalsExp(local.id)),
+          innerJoin(_db.localAlbumEntity, _db.localAlbumEntity.id.equalsExp(_db.localAlbumAssetEntity.albumId)),
+        ])..where(
+          local.checksum.isNotNull() &
+              _isInBackupSelection(local) &
+              notExistsQuery(
+                remote.selectOnly()
+                  ..addColumns([remote.id])
+                  ..where(remote.checksum.equalsExp(local.checksum) & remote.ownerId.equals(userId)),
+              ),
+        );
+    // (a photo is in one folder on Android)
+    final found = <String, ({LocalAsset asset, String folder})>{};
+    for (final row in await query.get()) {
+      final asset = row.readTable(local).toDto();
+      found[asset.id] ??= (asset: asset, folder: row.readTable(_db.localAlbumEntity).name);
+    }
+    return found.values.toList();
+  }
 
   /// Everything, also the photos of albums that are excluded from All Photos
   TimelineQuery mainWithAllLocalAssets(List<String> userIds, GroupAssetsBy groupBy) =>

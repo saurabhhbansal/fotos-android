@@ -11,6 +11,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/drime/agents/agent_center.dart';
 import 'package:immich_mobile/drime/agents/cloudflare.dart';
+import 'package:immich_mobile/drime/category_rules.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
@@ -461,6 +462,26 @@ class DrimeService {
 
   /// These don't come up there any more.
   Future<void> removeFromFeatured(List<String> ids) => call('featured', {'remove': ids});
+
+  /// The kinds of photos there are, with their number: only those that have any
+  Future<Map<PhotoKind, int>> photoKinds() async {
+    final kinds = (await call('categories'))['kinds'] as Map;
+    return {
+      for (final kind in PhotoKind.values)
+        if (kinds[kind.name] case final int count) kind: count,
+    };
+  }
+
+  Future<List<String>> photosOfKind(PhotoKind kind) async =>
+      ((await call('categories', {'kind': kind.name}))['ids'] as List).cast<String>();
+
+  /// For "Recently Viewed" and "Recently Shared". Nothing waits for it, and nothing fails without it.
+  Future<void> noteViewed(String id) => call('categories', {
+    'viewed': [id],
+  }).then<void>((_) {}, onError: (_) {});
+
+  Future<void> noteShared(List<String> ids) =>
+      call('categories', {'shared': ids}).then<void>((_) {}, onError: (_) {});
 
   Future<List<List<DrimeFileCopy>>> duplicates() async => [
     for (final group in (await call('duplicates'))['groups'] as List)

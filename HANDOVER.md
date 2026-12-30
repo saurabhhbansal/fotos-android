@@ -43,11 +43,11 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 | Area | Path |
 | --- | --- |
 | Drime API client & OAuth/token login | `mobile/lib/drime/drime_api.dart`, `drime_login.dart`, `drime_oauth.dart` |
-| In-process Immich-compatible server | `mobile/lib/drime/drime_server.dart`, `drime_server_library.dart`, `drime_server_shared.dart`, `drime_server_edits.dart`, `drime_server_duplicates.dart`, `drime_server_featured.dart`, `drime_server_smart.dart`, `drime_server_agents.dart` |
+| In-process Immich-compatible server | `mobile/lib/drime/drime_server.dart`, `drime_server_library.dart`, `drime_server_shared.dart`, `drime_server_edits.dart`, `drime_server_duplicates.dart`, `drime_server_featured.dart`, `drime_server_categories.dart`, `drime_server_smart.dart`, `drime_server_agents.dart` |
 | Library, records & cross-device sync | `mobile/lib/drime/drime_library.dart`, `drime_records.dart`, `shared_notes.dart`, `drime_view_only.dart` |
 | Backup proof & storage safety | `mobile/lib/drime/drime_proof.dart`, `restore_originals.dart`, `small_copies.dart`, `phone_copies.dart` |
 | Non-destructive edits | `mobile/lib/drime/edit_recipe.dart`, `drime_server_edits.dart` |
-| Media details, geocoding, trips, featured | `mobile/lib/drime/drime_media_details.dart`, `drime_place_names.dart`, `trip_rules.dart`, `featured_rules.dart` |
+| Media details, geocoding, trips, featured, media types and utilities | `mobile/lib/drime/drime_media_details.dart`, `drime_place_names.dart`, `trip_rules.dart`, `featured_rules.dart`, `category_rules.dart` |
 | Shared albums & links | `mobile/lib/drime/shared_albums.dart`, `drime_sharing.dart` |
 | On-device search / people / OCR | `mobile/lib/drime/smart/` + ONNX models built by `scripts/models.py` |
 | AI assistants (Cloudflare Worker) | `mobile/lib/drime/agents/`, `scripts/agent_server.py` |

@@ -53,6 +53,41 @@ void main() {
     expect((apple.latitude, apple.longitude), (-33.8688, 151.2093));
   });
 
+  test('how a video is stored, and pictures for two eyes', () async {
+    Uint8List box(String type, List<int> content) => Uint8List.fromList([
+      ...(ByteData(4)..setUint32(0, 8 + content.length)).buffer.asUint8List(),
+      ...type.codeUnits,
+      ...content,
+    ]);
+    Uint8List movie(String codec, List<int> inside) {
+      final head = Uint8List(84);
+      ByteData.sublistView(head)
+        ..setUint32(40, 0x10000)
+        ..setUint32(76, 1920 << 16)
+        ..setUint32(80, 1080 << 16);
+      final entry = box(codec, [...Uint8List(78), ...inside]);
+      final table = box('stsd', [0, 0, 0, 0, 0, 0, 0, 1, ...entry]);
+      final track = box('trak', [...box('tkhd', head), ...box('mdia', box('minf', box('stbl', table)))]);
+      return Uint8List.fromList([...box('ftyp', 'qt  \u0000\u0000\u0000\u0000'.codeUnits), ...box('moov', track)]);
+    }
+
+    final proRes = (await read(movie('apch', const []))).$1;
+    expect((proRes.width, proRes.height, proRes.codec, proRes.isSpatial), (1920, 1080, 'apch', null));
+    final spatial = (await read(movie('hvc1', box('vexu', box('eyes', const []))))).$1;
+    expect((spatial.codec, spatial.isSpatial), ('hvc1', true));
+    expect(DrimeDetails.fromJson(spatial.toJson()).toJson(), spatial.toJson());
+    // the projection of a video all round is no second eye
+    expect((await read(movie('hvc1', box('vexu', box('proj', const []))))).$1.isSpatial, isNull);
+
+    List<int> picture(String group) => [
+      ...box('ftyp', 'heic\u0000\u0000\u0000\u0000'.codeUnits),
+      ...box('meta', [0, 0, 0, 0, ...box('grpl', box(group, Uint8List(16)))]),
+    ];
+    expect((await read(Uint8List.fromList(picture('ster')))).$1.isSpatial, isTrue);
+    expect((await read(Uint8List.fromList(picture('altr')))).$1.isSpatial, isNull);
+    expect((await fixture('iphone.mov')).codec, hasLength(4));
+  });
+
   test('of a large video only the beginning and the table at the end are read', () async {
     final video = File('test/drime/fixtures/video.mp4').readAsBytesSync();
     final data = ByteData.sublistView(video);

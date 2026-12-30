@@ -20,6 +20,12 @@ class DrimeDetails {
   final double? latitude;
   final double? longitude;
 
+  /// Of a video, four letters as in the file; empty when it names none
+  final String? codec;
+
+  /// Made for two eyes. null: it does not say so.
+  final bool? isSpatial;
+
   const DrimeDetails({
     this.width,
     this.height,
@@ -33,6 +39,8 @@ class DrimeDetails {
     this.iso,
     this.latitude,
     this.longitude,
+    this.codec,
+    this.isSpatial,
   });
 
   factory DrimeDetails.fromJson(Map<String, dynamic> json) {
@@ -52,6 +60,8 @@ class DrimeDetails {
       iso: whole('iso'),
       latitude: number('la'),
       longitude: number('lo'),
+      codec: json['codec'] as String?,
+      isSpatial: json['3d'] as bool?,
     );
   }
 
@@ -68,6 +78,8 @@ class DrimeDetails {
     'iso': ?iso,
     'la': ?latitude,
     'lo': ?longitude,
+    'codec': ?codec,
+    '3d': ?isSpatial,
   };
 
   /// As photo apps write it: 1/125
@@ -322,8 +334,15 @@ class DrimeMediaReader {
       final bytes = await _at(place.$1, place.$2);
       exif = _Exif.tryRead(Uint8List.sublistView(bytes, 4 + ByteData.sublistView(bytes).getUint32(0)));
     }
+    // a pair of pictures, one for each eye
+    final isPair = _inside(boxes['grpl'] ?? Uint8List(0)).any((group) => group.$1 == 'ster');
     // the rotation is in `irot`, Exif only repeats it
-    return (exif ?? _Exif.none).details(turned ? height : width, turned ? width : height, rotate: false);
+    return (exif ?? _Exif.none).details(
+      turned ? height : width,
+      turned ? width : height,
+      rotate: false,
+      isSpatial: isPair ? true : null,
+    );
   }
 
   static int? _exifItem(Uint8List list) {
@@ -391,6 +410,7 @@ class _Movie {
     int? height;
     Duration? duration;
     (double, double)? place;
+    (String, bool)? picture;
     final said = <String, String>{};
     for (final (type, content) in DrimeMediaReader._inside(bytes)) {
       final data = ByteData.sublistView(content);
@@ -412,6 +432,7 @@ class _Movie {
             final w = data.getUint32(matrix + 36) >> 16;
             final h = data.getUint32(matrix + 40) >> 16;
             if (w * h > (width ?? 0) * (height ?? 0)) {
+              picture = _picture(content);
               final turned = data.getInt32(matrix) == 0 && data.getInt32(matrix + 4) != 0;
               width = turned ? h : w;
               height = turned ? w : h;
@@ -443,7 +464,33 @@ class _Movie {
       model: said['com.apple.quicktime.model'],
       latitude: place?.$1,
       longitude: place?.$2,
+      codec: picture?.$1 ?? '',
+      isSpatial: (picture?.$2 ?? false) ? true : null,
     );
+  }
+
+  /// How the pictures of a track are stored, and whether they are for two eyes (Apple's `vexu` with `eyes`)
+  static (String, bool)? _picture(Uint8List track) {
+    var bytes = track;
+    for (final name in const ['mdia', 'minf', 'stbl', 'stsd']) {
+      final box = DrimeMediaReader._inside(bytes).where((box) => box.$1 == name).firstOrNull;
+      if (box == null) {
+        return null;
+      }
+      bytes = box.$2;
+    }
+    final entry = DrimeMediaReader._inside(bytes, 8).firstOrNull;
+    if (entry == null) {
+      return null;
+    }
+    final (codec, content) = entry;
+    final isSpatial =
+        content.length > 78 &&
+        DrimeMediaReader._inside(
+          content,
+          78,
+        ).any((box) => box.$1 == 'vexu' && DrimeMediaReader._inside(box.$2).any((part) => part.$1 == 'eyes'));
+    return (codec, isSpatial);
   }
 
   /// Apple's list of names and values
@@ -591,7 +638,7 @@ class _Exif {
     _ => null,
   };
 
-  DrimeDetails details(int? width, int? height, {bool rotate = true}) {
+  DrimeDetails details(int? width, int? height, {bool rotate = true, bool? isSpatial}) {
     final turned = rotate && ((_main[0x0112] as num?) ?? 1) >= 5;
     final place = placeOrNull(_degrees(2, 1, 'S'), _degrees(4, 3, 'W'));
     String? text(Map<int, Object> from, int tag) => switch (from[tag]) {
@@ -610,6 +657,7 @@ class _Exif {
       iso: _number(_photo[0x8827])?.toInt(),
       latitude: place?.$1,
       longitude: place?.$2,
+      isSpatial: isSpatial,
     );
   }
 }

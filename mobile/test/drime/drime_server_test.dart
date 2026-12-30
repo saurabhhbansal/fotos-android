@@ -1819,6 +1819,50 @@ void main() {
       expect(await featured(), ['p4.jpg']);
     });
 
+    test('media types and utilities: only those that have photos, and none of what is hidden', () async {
+      Future<Map<String, dynamic>> ask([Map<String, Object?> body = const {}]) async =>
+          jsonDecode((await client.post(uri('/api/drime/categories'), body: jsonEncode(body))).body)
+              as Map<String, dynamic>;
+      Future<Map<String, dynamic>> kinds() async => (await ask())['kinds'] as Map<String, dynamic>;
+      Future<List<String>> photos(String kind) async => [
+        for (final id in (await ask({'kind': kind}))['ids'] as List)
+          drime.files.values.firstWhere((file) => DrimeServer.assetId(file.id) == id).name,
+      ]..sort();
+      String id(String name) => DrimeServer.assetId(drime.files.values.firstWhere((file) => file.name == name).id);
+
+      final phoneFolder = drime.files.values.firstWhere((file) => file.folder && file.name == 'iPhone');
+      drime.file('Screenshot_1.png', phoneFolder, [7, 9, 9], pictured: true).metadata = null;
+      eyes.sentences['a photo of a QR code'] = direction(2);
+      eyes.pictures[3] = seen(kind: 3, text: ['Milk 2.50', 'Bread 1.20', 'Total 3.70', 'Cash 5.00']);
+      await look();
+      expect((await kinds())..remove('recentlySaved'), {'screenshots': 1, 'receipts': 1, 'qrCodes': 1});
+      expect(await photos('screenshots'), ['Screenshot_1.png']);
+      expect(await photos('receipts'), ['p3.jpg']);
+      expect(await photos('qrCodes'), ['p2.jpg']);
+      expect(await photos('selfies'), isEmpty);
+      expect(await photos('nonsense'), isEmpty);
+
+      await ask({
+        'viewed': [id('p1.jpg')],
+      });
+      await ask({
+        'shared': [id('p4.jpg'), id('p3.jpg')],
+      });
+      await server.stop();
+      await startServer();
+      expect(await photos('recentlyViewed'), ['p1.jpg']);
+      expect(await photos('recentlyShared'), ['p3.jpg', 'p4.jpg']);
+
+      await syncNow();
+      await api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(
+          ids: [id('p1.jpg'), id('p3.jpg')],
+          visibility: const Optional.present(openapi.AssetVisibility.locked),
+        ),
+      );
+      expect((await kinds())..remove('recentlySaved'), {'screenshots': 1, 'qrCodes': 1, 'recentlyShared': 1});
+    });
+
     test('search by a sentence, by text, by person and by another photo', () async {
       await look();
       expect(await smart({'query': 'something red'}), unorderedEquals(['p5.jpg', 'p6.jpg']));

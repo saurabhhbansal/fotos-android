@@ -25,6 +25,8 @@ void main() {
   late _MockProof proof;
   late _MockSmallCopies smallCopies;
 
+  setUpAll(() => registerFallbackValue(LocalAssetFactory.create()));
+
   setUp(() {
     proof = _MockProof();
     localAssetRepository = MockLocalAssetRepository();
@@ -34,6 +36,7 @@ void main() {
   });
 
   group('CleanupService.removeStoredInDrime', () {
+    final file = (path: '/nowhere', size: 1, modified: DateTime(2026), changed: DateTime(2026));
     void answer(List<String> proven) => when(
       () => proof.proven(
         any(),
@@ -41,9 +44,12 @@ void main() {
         progress: any(named: 'progress'),
         isCancelled: any(named: 'isCancelled'),
       ),
-    ).thenAnswer((_) async => proven);
+    ).thenAnswer((_) async => {for (final id in proven) id: file});
 
     setUp(() {
+      when(
+        () => proof.unchanged(any(), any()),
+      ).thenAnswer((call) async => (call.positionalArguments.first as Iterable<String>).toList());
       when(
         () => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash')),
       ).thenAnswer((invocation) async => (invocation.positionalArguments.first as List<String>).toList());
@@ -108,6 +114,49 @@ void main() {
       );
       verify(() => assetMediaRepository.deleteAll(['made', 'video'], trash: true)).called(1);
       verifyNoMoreInteractions(assetMediaRepository);
+    });
+
+    test('a photo that was edited meanwhile stays, and its small copy goes', () async {
+      answer(['a', 'b']);
+      final copies = <String, SmallCopy>{};
+      for (final id in ['a', 'b']) {
+        final asset = LocalAssetFactory.create(id: id);
+        final copy = copies[id] = (file: File('/nowhere/$id'), name: '$id.jpg', taken: DateTime(2026));
+        when(() => localAssetRepository.getById(id)).thenAnswer((_) async => asset);
+        when(() => smallCopies.make(asset)).thenAnswer((_) async => copy);
+        when(() => smallCopies.keep(copy)).thenAnswer((_) async {});
+        when(() => smallCopies.discard(copy)).thenAnswer((_) async {});
+      }
+      when(() => proof.unchanged(any(), any())).thenAnswer((_) async => ['a']);
+
+      expect(await sut.removeStoredInDrime(['a', 'b'], smallCopies: true), (deleted: 1, kept: 1));
+      verify(() => assetMediaRepository.deleteAll(['a'], trash: true)).called(1);
+      verify(() => smallCopies.discard(copies['b']!)).called(1);
+      verifyNever(() => smallCopies.keep(copies['b']!));
+
+      expect(await sut.removeStoredInDrime(['a', 'b']), (deleted: 1, kept: 1));
+    });
+
+    test('stopping while the small copies are made removes nothing', () async {
+      answer(['a', 'b']);
+      final asset = LocalAssetFactory.create(id: 'a');
+      final copy = (file: File('/nowhere/a'), name: 'a.jpg', taken: DateTime(2026));
+      var isStopped = false;
+      when(() => localAssetRepository.getById('a')).thenAnswer((_) async => asset);
+      when(() => localAssetRepository.getById('b')).thenAnswer((_) async => LocalAssetFactory.create(id: 'b'));
+      when(() => smallCopies.make(asset)).thenAnswer((_) async {
+        isStopped = true;
+        return copy;
+      });
+      when(() => smallCopies.discard(copy)).thenAnswer((_) async {});
+
+      expect(await sut.removeStoredInDrime(['a', 'b'], smallCopies: true, isCancelled: () => isStopped), (
+        deleted: 0,
+        kept: 0,
+      ));
+      verify(() => smallCopies.make(any())).called(1);
+      verify(() => smallCopies.discard(copy)).called(1);
+      verifyZeroInteractions(assetMediaRepository);
     });
 
     test('nobody is asked when no small copy could be made', () async {
