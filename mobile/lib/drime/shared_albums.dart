@@ -702,12 +702,12 @@ class SharedAlbums {
         // the trash ends it
       }
     }
-    if (album.link != null) {
-      try {
-        await api.removeLink(folder);
-      } on DrimeException {
-        // as above
-      }
+    // also one made on the web, on another device or before a reinstall, which this phone does not know of: it would open
+    // the folder again if that is ever restored
+    try {
+      await api.removeLink(folder);
+    } on DrimeException {
+      // there is none, or as above
     }
     await api.trash([folder]);
     _albums = _albums.where((album) => album.folder != folder).toList();

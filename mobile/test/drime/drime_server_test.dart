@@ -18,6 +18,7 @@ import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_server.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/drime_sharing.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
@@ -1277,6 +1278,20 @@ void main() {
       expect((changed['link'] as Map)['isLocked'], false);
       expect(((await share(id, 'show'))['link'] as Map)['url'], link['url']);
       expect((await share(shared, 'unlink'))['link'], null);
+    });
+
+    test('deleting an album takes away a public link this phone does not know of', () async {
+      final photo = drime.file('a.jpg', phone, [1], taken: taken);
+      final id = await album([photo]);
+      final shared = ((await share(id, 'copy', {'job': '1'}))['state'] as Map)['album'] as String;
+      final folder = drime.named('Goa').single;
+      // made on the web
+      await server.api.setLink(folder.id, exists: false, password: null, expires: null, download: true);
+      expect(server.shared.album(folder.id)!.link, null);
+      expect(drime.links, isNotEmpty);
+      await api.albumsApi.deleteAlbum(shared);
+      expect(folder.trashed, true);
+      expect(drime.links, isEmpty);
     });
 
     test('people can be changed and removed; deleting the album leaves the library alone', () async {
