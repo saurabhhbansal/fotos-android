@@ -89,6 +89,9 @@ Top bar on **Photos**:
 4. First time only: on **Setup a PIN code**, enter a 6-digit code in **New PIN code** and **Confirm new PIN code**, then tap **Create**.
 5. On **Enter your PIN code to access the locked folder**, enter the same 6-digit code (it unlocks automatically on the 6th digit) or tap **Use biometric** if enabled.
 6. **Check:** the hidden photo is inside **Locked Folder** and no longer appears in the main **Photos** grid.
+7. Hide a photo and say no when Android asks. **Check:** **Locked Folder** says how many hidden photos are still in the phone's gallery and why. **Retry** asks again and takes them away.
+8. Switch to the list of recent apps with the locked folder open. **Check:** the app's picture shows no hidden photo.
+9. Open **Library** → **Trips** and hide a photo of an open trip. **Check:** it is gone at once, and the page stays where it was.
 
 ### E. Free Up Space
 1. Open your profile circle (top right) → **Free Up Space** (also available under **Settings** → **Free Up Space**).
@@ -122,6 +125,8 @@ Top bar on **Photos**:
 3. Long-press a photo to select it. The bottom bar shows **Delete** and **Restore**.
 4. Tap **Restore**.
 5. **Check:** the photo returns to your library and is removed from Drime's trash.
+6. Delete a photo that is in two folders of the phone. **Check:** Fotos asks once about all copies, and **Undo** brings back every file and the photo in Drime. If you say no to Android, the photo stays in Drime, too.
+7. Delete a backed-up photo on Drime's website, not in Fotos. **Check:** it is not sent again. **Backup** shows it under **Deleted in Drime**, where you can send it again.
 
 ### I. AI assistants *(optional)*
 1. Open your profile circle → **Settings** → **AI assistants**.
