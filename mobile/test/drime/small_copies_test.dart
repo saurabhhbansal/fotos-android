@@ -29,7 +29,13 @@ void main() {
         progress: any(named: 'progress'),
         isCancelled: any(named: 'isCancelled'),
       ),
-    ).thenAnswer((_) async => days.keys.toList());
+    ).thenAnswer((_) async {
+      final file = (path: '/nowhere', size: 1, modified: DateTime(2026), changed: DateTime(2026));
+      return {for (final id in days.keys) id: file};
+    });
+    when(
+      () => proof.unchanged(any(), any()),
+    ).thenAnswer((call) async => (call.positionalArguments.first as Iterable<String>).toList());
     when(
       () => media.deleteAll(any(), trash: any(named: 'trash')),
     ).thenAnswer((invocation) async => (invocation.positionalArguments.first as List<String>).toList());
