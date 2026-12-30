@@ -214,6 +214,9 @@ class AlbumSharing {
   final List<AlbumMember> people;
   final AlbumLink? link;
 
+  /// How many are in the shared album; null: not known
+  final int? photos;
+
   /// Photos of the album in the library that are not in the shared one, and their size
   final int missing;
   final int bytes;
@@ -227,6 +230,7 @@ class AlbumSharing {
     this.arePeopleKnown = true,
     this.people = const [],
     this.link,
+    this.photos,
     this.missing = 0,
     this.bytes = 0,
     this.isListed = true,
@@ -254,6 +258,7 @@ class AlbumSharing {
       ),
       _ => null,
     },
+    photos: json['photos'] as int?,
     missing: json['missing'] as int,
     bytes: json['bytes'] as int,
     isListed: json['isListed'] as bool? ?? true,

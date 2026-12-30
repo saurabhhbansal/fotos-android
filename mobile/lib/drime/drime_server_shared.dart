@@ -313,6 +313,7 @@ extension _Shared on DrimeServer {
               'expires': album.link!.expires?.toIso8601String(),
               'isLocked': album.link!.isLocked,
             },
+      'photos': album?.photos.length,
       'missing': missing.length,
       'bytes': missing.expand(_files).fold<int>(0, (sum, file) => sum + file.size),
     };
@@ -324,7 +325,8 @@ extension _Shared on DrimeServer {
   ];
 
   /// Copies what is missing of an album of the library. A line per step: `done` and `total`; at the end the state, or
-  /// `error`. What is copied stays copied: the next try adds only the rest.
+  /// `error`. What is copied stays copied: the next try adds only the rest. After a cancel, or when nothing is in the
+  /// shared album, there is only an `error`, so that it isn't shared.
   Future<void> _copyAlbum(HttpRequest request, DrimeSet album, Map<String, dynamic> body) async {
     final job = '${body['job']}';
     final isPlain = body['isPlain'] == true;
@@ -351,6 +353,7 @@ extension _Shared on DrimeServer {
       if (usage != null && bytes > usage.total - usage.used) {
         throw const DrimeException(507, 'Your Drime storage is full.');
       }
+      check();
       final copy = await shared.folderFor(album.id, '${album['name'] ?? ''}', isPlain: isPlain);
       final missing = _missing(album, copy);
       final sources = <SharedSource>[];
@@ -368,11 +371,21 @@ extension _Shared on DrimeServer {
             check();
             line({'done': done, 'total': sources.length});
           },
+          check: check,
         );
+        check();
         if (result.failed > 0) {
           error = '${result.done} of ${sources.length} added. ${result.reason ?? ''}'.trim();
         }
       }
+      if (shared.album(copy.folder)?.photos.isEmpty ?? true) {
+        // maybe only not read yet
+        await shared.refresh(force: true);
+        if (shared.album(copy.folder)?.photos.isEmpty ?? true) {
+          throw DrimeException(409, 'Nothing is in the shared album, so it was not shared. $error'.trim());
+        }
+      }
+      check();
       line({'state': _shareState(album.id), if (error.isNotEmpty) 'error': error});
     } on DrimeException catch (error) {
       line({'error': SharedAlbums.explain(error), 'status': error.status});

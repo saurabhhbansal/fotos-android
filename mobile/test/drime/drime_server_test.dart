@@ -1362,6 +1362,52 @@ void main() {
 
     test('nothing can be added where the owner does not allow it, or on a phone that only shows', () async {
       final own = drime.file('mine.jpg', phone, [1], taken: taken);
+    for (final count in [5, 60]) {
+      test('cancel while $count photos are copied: nothing to share, and the next try adds the rest', () async {
+        final photos = [
+          for (var i = 0; i < count; i++) drime.file('p$i.jpg', phone, [i, count], taken: taken),
+        ];
+        final id = await album(photos);
+        drime.delays['file-entries/duplicate'] = const Duration(milliseconds: 300);
+        final copying = share(id, 'copy', {'job': 'x', 'isPlain': true});
+        while (drime.asked('file-entries/duplicate') == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        await share(id, 'stop', {'job': 'x'});
+        final cancelled = await copying;
+        expect((cancelled['error'], cancelled['state']), ('Cancelled.', null));
+        final folder = drime.named('Goa').single;
+        final first = min(count, 20);
+        expect(inFolder(folder), hasLength(first), reason: 'what Drime was at stays');
+        expect((await share(id, 'show'))['missing'], count - first);
+        expect(drime.links, isEmpty);
+
+        drime.delays.clear();
+        final copied = await share(id, 'copy', {'job': 'y', 'isPlain': true});
+        expect((copied['error'], (copied['state'] as Map)['photos']), (null, count));
+        expect(inFolder(folder).map((file) => file.name).toSet(), hasLength(count));
+        expect(inFolder(folder), hasLength(count));
+      });
+    }
+
+    test('an album without a single photo in it is not ready to be shared', () async {
+      final photo = drime.file('a.jpg', phone, [1], taken: taken);
+      final id = await album([photo]);
+      drime.mayDuplicate = false;
+      final failed = await share(id, 'copy', {'job': '1'});
+      expect(failed['state'], null);
+      expect(failed['error'], contains('Nothing is in the shared album'));
+
+      drime.mayDuplicate = true;
+      expect(((await share(id, 'copy', {'job': '2'}))['state'] as Map)['photos'], 1);
+      // taken out again elsewhere
+      inFolder(drime.named('Goa').single).firstWhere((file) => file.name == 'a.jpg').trashed = true;
+      await server.shared.refresh(force: true);
+      final empty = await share(id, 'copy', {'job': '3'});
+      expect(empty['state'], null);
+      expect(empty['error'], contains('Nothing is in the shared album'));
+    });
+
       final folder = drime.folder('Party');
       drime.sharedWithMe.add(folder.id);
       drime.readOnly.add(folder.id);

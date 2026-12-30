@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
@@ -10,6 +12,9 @@ import '../unit/presentation/presentation_context.dart';
 class _Drime extends DrimeService {
   final asked = <(String, String, Map<String, Object?>)>[];
   AlbumSharing sharing;
+
+  /// Copying waits for this; then it answers as if nobody had cancelled
+  Completer<void>? copying;
 
   _Drime(this.sharing) : super(Uri.parse('http://127.0.0.1:1'), 'secret');
 
@@ -31,6 +36,15 @@ class _Drime extends DrimeService {
   }
 
   @override
+  Future<Map<String, dynamic>> call(String path, [Map<String, Object?> body = const {}]) async {
+    if (path != 'share') {
+      return super.call(path, body);
+    }
+    asked.add(('', '${body['action']}', body));
+    return const {};
+  }
+
+  @override
   Future<({String? problem, AlbumSharing sharing})> copyAlbum(
     String album, {
     required bool isPlain,
@@ -39,6 +53,7 @@ class _Drime extends DrimeService {
   }) async {
     asked.add((album, 'copy', {'isPlain': isPlain}));
     progress?.call(1, 2);
+    await copying?.future;
     return (sharing: sharing = const AlbumSharing(album: 'shared'), problem: '1 of 2 added.');
   }
 }
@@ -100,6 +115,30 @@ void main() {
     expect(drime.asked.last.$2, 'unlink');
     expect(find.text('https://dri.me/x'), findsNothing);
   });
+
+  for (final (what, button) in [('link', 'Create link'), ('invitation', 'Share')]) {
+    testWidgets('no $what after Cancel, even when the copying was just done', (tester) async {
+      final drime = DrimeService.instance = _Drime(const AlbumSharing(missing: 2))..copying = Completer();
+      await tester.pumpTestWidget(context, AlbumOptionsPage(album: RemoteAlbumFactory.create()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(what == 'link' ? 'Share Link' : 'Invite People'));
+      await tester.pumpAndSettle();
+      if (what == 'invitation') {
+        await tester.enterText(find.byType(TextField), 'anna@example.org');
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text(button));
+      // (the bar in the page never settles)
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('Cancel'));
+      drime.copying!.complete();
+      await tester.pumpAndSettle();
+      expect(drime.asked.map((call) => call.$2), ['show', 'copy', 'stop', 'show']);
+      expect(find.text('Cancel'), findsNothing);
+      expect(tester.takeException(), null);
+    });
+  }
 
   testWidgets('somebody else’s album can only be left', (tester) async {
     DrimeService.instance = _Drime(const AlbumSharing(album: 'shared', isMine: false));
