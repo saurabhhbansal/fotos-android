@@ -39,10 +39,10 @@ void main() {
       ),
     ).thenAnswer((_) async {
       final file = (path: '/nowhere', size: 1, modified: DateTime(2026), changed: DateTime(2026));
-      return {for (final id in days.keys) id: (remoteId: 'r$id', file: file)};
+      return {for (final id in days.keys) id: (remoteId: 'r$id', sha256: 's$id', file: file)};
     });
     when(
-      () => proof.unchanged(any(), any()),
+      () => proof.stillTrue(any(), any()),
     ).thenAnswer((call) async => (call.positionalArguments.first as Iterable<String>).toList());
     when(
       () => media.deleteAll(any(), trash: any(named: 'trash')),

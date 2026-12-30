@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/phone_hearts.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
@@ -10,7 +11,7 @@ import 'package:immich_mobile/infrastructure/repositories/storage.repository.dar
 typedef SeenFile = ({String path, int size, DateTime modified, DateTime changed});
 
 /// A file of this phone that Drime confirmed, and the item there that holds it
-typedef ProvenFile = ({String remoteId, SeenFile file});
+typedef ProvenFile = ({String remoteId, String sha256, SeenFile file});
 
 /// Before a photo leaves this phone because Drime has it: Drime reads its copy and compares it byte for byte with the file
 /// here. What it can't confirm now stays on the phone.
@@ -35,7 +36,7 @@ class DrimeProof {
       for (final MapEntry(:key, :value) in uploaded.entries)
         if (wanted.contains(key)) key: value,
     };
-    final proven = <String>{};
+    final proven = <String, String>{};
     final seen = <String, SeenFile>{};
     var done = localIds.length - inDrime.length;
     progress?.call(done, localIds.length);
@@ -58,10 +59,10 @@ class DrimeProof {
         paths[key] = file.path;
         seen[localId] = await look(file.path);
       }
-      await for (final (:id, :isProven) in DrimeService.instance.prove(paths)) {
+      await for (final (:id, :sha256) in DrimeService.instance.prove(paths)) {
         final [remoteId, index] = id.split('#');
-        if (isProven) {
-          proven.add(localOf[remoteId]![int.parse(index)]);
+        if (sha256 != null) {
+          proven[localOf[remoteId]![int.parse(index)]] = sha256;
         }
         progress?.call(++done, localIds.length);
         if (isCancelled?.call() ?? false) {
@@ -71,12 +72,21 @@ class DrimeProof {
     }
     return {
       for (final id in localIds)
-        if (proven.contains(id)) id: (remoteId: inDrime[id]!, file: seen[id]!),
+        if (proven[id] case final sha256?) id: (remoteId: inDrime[id]!, sha256: sha256, file: seen[id]!),
     };
   }
 
-  /// Those of [ids] whose file is still the one that was compared: asked right before they go, because comparing many takes a
-  /// while. One that is gone meanwhile is not among them.
+  /// Those of [ids] that may still go. Asked right before they do, because comparing many takes a while: Drime still holds
+  /// the same file, not in its trash, and the one here was not changed. Throws a [DrimeException] if Drime can't be asked.
+  Future<List<String>> stillTrue(Iterable<String> ids, Map<String, ProvenFile> proven) async {
+    final asked = ids.where(proven.containsKey).toList();
+    final held = await DrimeService.instance.stillHolds({
+      for (final id in asked) proven[id]!.remoteId: proven[id]!.sha256,
+    });
+    return unchanged(asked.where((id) => held.contains(proven[id]!.remoteId)), proven);
+  }
+
+  /// Those of [ids] whose file is still the one that was compared. One that is gone meanwhile is not among them.
   Future<List<String>> unchanged(Iterable<String> ids, Map<String, ProvenFile> proven) async {
     final same = <String>[];
     for (final id in ids) {

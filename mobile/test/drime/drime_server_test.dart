@@ -1017,6 +1017,36 @@ void main() {
       expect(proven, {id(same), id(large)});
     });
 
+    test('asked right before the removal, only what Drime holds at that moment is named', () async {
+      final there = drime.file('there.jpg', iPhone, [1]);
+      final other = drime.file('other.jpg', iPhone, [2]);
+      final trashed = drime.file('trashed.jpg', iPhone, [3]);
+      final unhashed = drime.file('unhashed.jpg', iPhone, [4])..hashed = false;
+      final broken = drime.file('broken.jpg', iPhone, [5])..hashed = false;
+      final large = drime.file('large.mp4', iPhone, bytes(3000), mime: 'video/mp4')..hashed = false;
+      final gone = drime.file('gone.jpg', iPhone, [6]);
+      await syncNow();
+      final hashes = {
+        for (final file in [there, trashed, unhashed, broken, large, gone]) id(file): file.sha,
+        id(other): there.sha,
+      };
+      Future<(int, Object?)> ask() async {
+        final response = await client.post(uri('/api/drime/still'), body: jsonEncode({'files': hashes}));
+        return (response.statusCode, (jsonDecode(response.body) as Map)['ids']);
+      }
+
+      // the app has just read the trash: it is asked for again all the same
+      expect(await server.library.isTrashed(trashed.id), isFalse);
+      trashed.trashed = true;
+      drime.files.remove(gone.id);
+      drime.broken.add(broken.id);
+      drime.failures['file-entries/${large.id}/verify-integrity'] = [504, 504];
+      expect((await ask()).$2, unorderedEquals([id(there), id(unhashed), id(large)]));
+
+      drime.failures['drive/file-entries'] = [403];
+      expect((await ask()).$1, 403);
+    });
+
     test('photos of this day in earlier years are a memory, without those of an album left out', () async {
       final today = DateTime.now();
       final then = DateTime(today.year - 2, today.month, today.day, 12);

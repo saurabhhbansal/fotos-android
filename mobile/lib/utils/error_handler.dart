@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/utils/debug_print.dart';
 import 'package:immich_ui/immich_ui.dart';
@@ -36,6 +37,9 @@ void handleError(Object error, {StackTrace? stack, String? description}) {
 }
 
 String? serverErrorMessage(Object error) {
+  if (error is DrimeException) {
+    return error.message;
+  }
   if (error is! ApiException || error.innerException != null || error.message == null) {
     return null;
   }

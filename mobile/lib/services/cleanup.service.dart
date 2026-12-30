@@ -3,6 +3,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_proof.dart';
 import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
@@ -47,6 +48,9 @@ class CleanupService {
   /// Removes from this phone what stays in Drime: only files that Drime has just confirmed byte for byte. The rest is
   /// left alone. `kept`: how many that were. With [smallCopies] a small copy of each photo takes its place, and a photo
   /// this phone can't make one of is kept as well.
+  ///
+  /// Drime is asked once more right before each part goes. If it can't be reached then, nothing of the part goes: throws a
+  /// [DrimeException] when nothing went before either, otherwise the rest is `kept`.
   Future<({int deleted, int kept})> removeStoredInDrime(
     List<String> localIds, {
     Map<String, String> uploaded = const {},
@@ -67,11 +71,31 @@ class CleanupService {
     var deleted = 0;
     var changed = 0;
     for (final part in proven.keys.toList().slices(_deleteBatchSize)) {
-      final same = await _proof.unchanged(part, proven);
+      final same = await _stillTrue(part, proven, isFirst: deleted == 0);
+      if (same == null) {
+        return (deleted: deleted, kept: localIds.length - deleted);
+      }
       changed += part.length - same.length;
       deleted += (await _remove(same, proven, trash: trash)).length;
     }
     return (deleted: deleted, kept: unproven + changed);
+  }
+
+  /// null: Drime can't be asked now.
+  Future<List<String>?> _stillTrue(
+    Iterable<String> ids,
+    Map<String, ProvenFile> proven, {
+    required bool isFirst,
+  }) async {
+    try {
+      return await _proof.stillTrue(ids, proven);
+    } on DrimeException catch (error, stack) {
+      _log.warning('Drime could not be asked before the removal', error, stack);
+      if (isFirst) {
+        throw DrimeException(error.status, 'Drime can’t be reached. Nothing was removed from this phone.');
+      }
+      return null;
+    }
   }
 
   /// Takes files off this phone, and keeps a record of those that went.
@@ -122,7 +146,10 @@ class CleanupService {
             ready.add(id);
           }
         }
-        final same = await _proof.unchanged(ready, proven);
+        final same = await _stillTrue(ready, proven, isFirst: deleted == 0);
+        if (same == null) {
+          return (deleted: deleted, kept: proven.length - deleted);
+        }
         if (isCancelled?.call() ?? false) {
           return (deleted: deleted, kept: kept);
         }

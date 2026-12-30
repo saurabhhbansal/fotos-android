@@ -951,10 +951,13 @@ class DrimeLibrary {
   Future<bool> isTrashed(int id) async {
     var trash = _trashed;
     if (trash == null || _now().difference(trash.at) > const Duration(minutes: 2)) {
-      _trashed = trash = (at: _now(), ids: (await api.trashed()).keys.toSet());
+      trash = await _readTrash();
     }
     return trash.ids.contains(id);
   }
+
+  Future<({DateTime at, Set<int> ids})> _readTrash() async =>
+      _trashed = (at: _now(), ids: (await api.trashed()).keys.toSet());
 
   Future<bool> _isAppFile(DrimeEntry entry) async {
     var current = entry;
@@ -980,20 +983,24 @@ class DrimeLibrary {
 
   // Proof
 
-  /// Which of these files on this phone Drime holds, byte for byte: Drime reads its own copy for this and compares. Only
-  /// then may one be removed from the phone.
-  Future<bool> proves(int id, File file) async {
+  /// Whether Drime holds this file of the phone, byte for byte: Drime reads its own copy for this and compares. Only then
+  /// may it be removed from the phone. Returns the SHA-256 of both, or null.
+  Future<String?> proof(int id, File file) async {
     final entry = _files[id]?.$1;
     if (entry == null || await isTrashed(id) || !file.existsSync()) {
-      return false;
+      return null;
     }
     final size = await file.length();
     if (size != entry.size) {
-      return false;
+      return null;
     }
     final hash = (await sha256.bind(file.openRead()).first).toString();
+    return await _holds(entry, hash) ? hash : null;
+  }
+
+  Future<bool> _holds(DrimeEntry entry, String hash) async {
     try {
-      return await api.verify(id, hash);
+      return await api.verify(entry.id, hash);
     } on DrimeException catch (error) {
       if (!const {408, 502, 504, 524}.contains(error.status)) {
         rethrow;
@@ -1002,6 +1009,33 @@ class DrimeLibrary {
     // Drime can't read a very large file in time: read it from there instead
     final stored = await sha256.bind(await api.download(entry.hash)).first;
     return stored.toString() == hash;
+  }
+
+  /// Which of these files Drime still holds, each with the SHA-256 that a [proof] gave: asked right before the ones on the
+  /// phone go, because a proof can be hours old by then. The trash is read anew; without it nothing is known, so that
+  /// throws. A single file Drime gives no answer about counts as gone.
+  Future<Set<int>> stillHolds(Map<int, String> hashes) async {
+    final trash = await _readTrash();
+    final held = <int>{};
+    final files = hashes.entries.where((file) => !trash.ids.contains(file.key)).toList();
+    var next = 0;
+    Future<void> worker() async {
+      while (next < files.length) {
+        final MapEntry(key: id, value: hash) = files[next++];
+        try {
+          final entry = await api.entry(id);
+          final known = entry.fileHash;
+          if (entry.deletedAt == null && (known == null ? await _holds(entry, hash) : known.toLowerCase() == hash)) {
+            held.add(id);
+          }
+        } on Exception {
+          // stays on the phone
+        }
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < 6; i++) worker()]);
+    return held;
   }
 
   /// The address of a small picture can run out: asks Drime for the file's present one.

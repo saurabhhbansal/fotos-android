@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/freed_asset.model.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_proof.dart';
 import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
@@ -50,11 +51,11 @@ void main() {
         progress: any(named: 'progress'),
         isCancelled: any(named: 'isCancelled'),
       ),
-    ).thenAnswer((_) async => {for (final id in proven) id: (remoteId: 'r$id', file: file)});
+    ).thenAnswer((_) async => {for (final id in proven) id: (remoteId: 'r$id', sha256: 's$id', file: file)});
 
     setUp(() {
       when(
-        () => proof.unchanged(any(), any()),
+        () => proof.stillTrue(any(), any()),
       ).thenAnswer((call) async => (call.positionalArguments.first as Iterable<String>).toList());
       when(
         () => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash')),
@@ -145,7 +146,7 @@ void main() {
         when(() => smallCopies.keep(copy)).thenAnswer((_) async => null);
         when(() => smallCopies.discard(copy)).thenAnswer((_) async {});
       }
-      when(() => proof.unchanged(any(), any())).thenAnswer((_) async => ['a']);
+      when(() => proof.stillTrue(any(), any())).thenAnswer((_) async => ['a']);
 
       expect(await sut.removeStoredInDrime(['a', 'b'], smallCopies: true), (deleted: 1, kept: 1));
       verify(() => assetMediaRepository.deleteAll(['a'], trash: true)).called(1);
@@ -153,6 +154,49 @@ void main() {
       verifyNever(() => smallCopies.keep(copies['b']!));
 
       expect(await sut.removeStoredInDrime(['a', 'b']), (deleted: 1, kept: 1));
+    });
+
+    test('Drime out of reach right before the removal: nothing goes, and the person is told', () async {
+      answer(['a']);
+      final asset = LocalAssetFactory.create(id: 'a');
+      final copy = (file: File('/nowhere/a'), name: 'a.jpg', taken: DateTime(2026));
+      when(() => localAssetRepository.getById('a')).thenAnswer((_) async => asset);
+      when(() => smallCopies.make(asset)).thenAnswer((_) async => copy);
+      when(() => smallCopies.discard(copy)).thenAnswer((_) async {});
+      when(
+        () => proof.stillTrue(any(), any()),
+      ).thenThrow(const DrimeException(502, 'The connection to Drime was lost.'));
+
+      for (final withCopies in [true, false]) {
+        await expectLater(
+          sut.removeStoredInDrime(['a'], smallCopies: withCopies),
+          throwsA(isA<DrimeException>().having((error) => error.message, 'message', contains('Nothing was removed'))),
+        );
+      }
+      verify(() => smallCopies.discard(copy)).called(1);
+      verifyZeroInteractions(assetMediaRepository);
+    });
+
+    test('Drime out of reach after the first part: the rest stays', () async {
+      final ids = [for (var i = 0; i < 501; i++) 'video ${'$i'.padLeft(3, '0')}'];
+      answer(ids);
+      when(() => localAssetRepository.getById(any())).thenAnswer(
+        (call) async => LocalAssetFactory.create(
+          id: call.positionalArguments.first as String,
+        ).copyWith(type: AssetType.video, createdAt: DateTime(2026)),
+      );
+      when(() => smallCopies.make(any())).thenAnswer((_) async => null);
+      var asked = 0;
+      when(() => proof.stillTrue(any(), any())).thenAnswer((call) async {
+        if (++asked > 1) {
+          throw const DrimeException(502, 'The connection to Drime was lost.');
+        }
+        return (call.positionalArguments.first as Iterable<String>).toList();
+      });
+
+      expect(await sut.removeStoredInDrime(ids, smallCopies: true), (deleted: 500, kept: 1));
+      verify(() => assetMediaRepository.deleteAll(ids.take(500).toList(), trash: true)).called(1);
+      verifyNoMoreInteractions(assetMediaRepository);
     });
 
     test('stopping while the small copies are made removes nothing', () async {
