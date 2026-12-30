@@ -64,7 +64,8 @@ class CleanupService {
   }
 
   /// The small copies are made first, but only get their place when the original went: Android asks the person, who can
-  /// say no. Videos go without one, as the setting says.
+  /// say no. Videos go without one, as the setting says. Oldest first: the phone's "recent" views and other apps sort by
+  /// when a photo was added, and showed the copies shuffled.
   Future<({int deleted, int kept})> _replace(
     Map<String, SeenFile> proven, {
     required bool trash,
@@ -72,8 +73,13 @@ class CleanupService {
   }) async {
     var deleted = 0;
     var kept = 0;
+    final assets = {for (final id in proven.keys) id: await _localAssetRepository.getById(id)};
+    final oldestFirst = proven.keys.sorted((a, b) {
+      final order = (assets[a]?.createdAt ?? DateTime(0)).compareTo(assets[b]?.createdAt ?? DateTime(0));
+      return order != 0 ? order : a.compareTo(b);
+    });
     // (they need room for a moment, which is what is short here)
-    for (final part in proven.keys.toList().slices(500)) {
+    for (final part in oldestFirst.slices(500)) {
       final copies = <String, SmallCopy>{};
       var gone = const <String>{};
       try {
@@ -82,7 +88,7 @@ class CleanupService {
           if (isCancelled?.call() ?? false) {
             return (deleted: deleted, kept: kept);
           }
-          final asset = await _localAssetRepository.getById(id);
+          final asset = assets[id];
           final copy = asset == null ? null : await _smallCopy(asset);
           if (copy != null) {
             copies[id] = copy;
