@@ -192,6 +192,7 @@ void main() {
       expect(await sut.getHiddenFiles(), {'1': locked.id});
       expect(await sut.getUnreadLike(null), ['unread 100']);
       expect(await sut.getUnreadLike([open.id, locked.id]), unorderedEquals(['unread 100', 'unread 300']));
+      expect(await sut.getUnreadTwins(of: ['2', 'unread 400']), ['unread 200']);
     });
 
     test('includes favorites when keepFavorites is false', () async {

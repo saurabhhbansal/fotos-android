@@ -131,6 +131,25 @@ void main() {
         ['camera', 'chat'],
         const <String, String>{},
       ]);
+      // (the one of a messenger is not backed up: it was read before)
+      verifyInOrder([
+        () => context.service.phoneFiles.readLike([asset]),
+        () => assetService.getPhoneFiles([asset]),
+      ]);
+    });
+
+    testWidgets('says how many files stayed', (tester) async {
+      final asset = owned();
+      when(() => assetService.getPhoneFiles([asset])).thenAnswer((_) async => ['camera', 'chat', 'download']);
+      when(context.service.cleanup.removeStoredInDrime).thenAnswer((_) async => (deleted: 1, kept: 2));
+
+      await pumpLock(tester, {asset});
+      await respondToDialog(tester, confirm: true);
+
+      expect(
+        find.text(StaticTranslations.instance.move_to_lock_folder_partial_prompt(count: 1, files: 2)),
+        findsOneWidget,
+      );
     });
 
     testWidgets('takes the small copy of a photo that left the phone before', (tester) async {
@@ -171,7 +190,7 @@ void main() {
 
       verify(() => assetService.update([merged.id], visibility: const .some(.locked))).called(1);
       expect(
-        find.textContaining(StaticTranslations.instance.move_to_lock_folder_partial_prompt(count: 1)),
+        find.textContaining(StaticTranslations.instance.move_to_lock_folder_partial_prompt(count: 1, files: 1)),
         findsOneWidget,
       );
     });

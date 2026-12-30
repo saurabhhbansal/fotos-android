@@ -282,8 +282,15 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     return found.toList();
   }
 
-  /// Photos whose content was not read yet, with another file of the same size on this phone
-  Future<List<String>> getUnreadTwins() {
+  /// Photos whose content was not read yet, with another file of the same size on this phone; with [of] one of these
+  Future<List<String>> getUnreadTwins({Iterable<String>? of}) async {
+    if (of != null) {
+      return {for (final slice in of.slices(kDriftMaxChunk)) ...await _getUnreadTwins((id) => id.isIn(slice))}.toList();
+    }
+    return _getUnreadTwins((_) => const Constant(true));
+  }
+
+  Future<List<String>> _getUnreadTwins(Expression<bool> Function(Expression<String> id) isOther) {
     final local = _db.localAssetEntity;
     final other = _db.alias(local, 'other');
     final query = local.selectOnly()
@@ -294,7 +301,7 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
             existsQuery(
               other.selectOnly()
                 ..addColumns([other.id])
-                ..where(other.size.equalsExp(local.size) & other.id.equalsExp(local.id).not()),
+                ..where(other.size.equalsExp(local.size) & other.id.equalsExp(local.id).not() & isOther(other.id)),
             ),
       );
     return query.map((row) => row.read(local.id)!).get();

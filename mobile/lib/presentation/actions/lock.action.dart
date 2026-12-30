@@ -71,7 +71,12 @@ class LockAction extends AssetActionBuilder {
     final List<String> localIds;
     try {
       // Only locking has on-device copies to clean up; unlocking leaves the device alone.
-      localIds = shouldLock ? await assetService.getPhoneFiles(assets) : const [];
+      if (shouldLock) {
+        await ref.read(phoneFilesProvider).readLike([...assets, ...toUpload]);
+        localIds = await assetService.getPhoneFiles(assets);
+      } else {
+        localIds = const [];
+      }
     } catch (error, stack) {
       handleError(error, stack: stack, description: "Failed to look up the device copies");
       return;
@@ -140,7 +145,7 @@ class LockAction extends AssetActionBuilder {
       }
       final message = shouldLock
           ? keptCount > 0
-                ? context.t.move_to_lock_folder_partial_prompt(count: targets.length)
+                ? context.t.move_to_lock_folder_partial_prompt(count: targets.length, files: keptCount)
                 : context.t.move_to_lock_folder_action_prompt(count: targets.length)
           : context.t.remove_from_lock_folder_action_prompt(count: targets.length);
       // Unlocking is a sensitive action and requires an elevated session

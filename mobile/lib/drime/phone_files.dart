@@ -1,3 +1,4 @@
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/platform/native_sync_api.g.dart';
 
@@ -17,6 +18,15 @@ class PhoneFiles {
       await _localAssets.updateHashes({for (final result in results) result.assetId: ?result.hash});
     }
   }
+
+  /// Reads the files that may be the same as one of these photos, so that each of their files on this phone is known, in
+  /// all folders.
+  Future<void> readLike(Iterable<BaseAsset> assets) async => read(
+    {
+      ...await _localAssets.getUnreadLike(assets.map((asset) => asset.remoteId).nonNulls),
+      ...await _localAssets.getUnreadTwins(of: assets.map((asset) => asset.localId).nonNulls),
+    }.toList(),
+  );
 
   /// Files on this phone whose photo is in the locked folder → its item in Drime, also those that another device hid
   Future<Map<String, String>> hidden() async {
