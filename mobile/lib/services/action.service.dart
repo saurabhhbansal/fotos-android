@@ -15,18 +15,6 @@ class ActionService {
 
   const ActionService(this._assetApiRepository, this._remoteAssetRepository);
 
-  Future<int> emptyTrash(String userId) async {
-    final count = await _assetApiRepository.emptyTrash();
-    await _remoteAssetRepository.emptyTrash(userId);
-    return count;
-  }
-
-  Future<int> restoreAllTrash(String userId) async {
-    final count = await _assetApiRepository.restoreAllTrash();
-    await _remoteAssetRepository.restoreAllTrash(userId);
-    return count;
-  }
-
   Future<bool> updateDescription(String assetId, String description) async {
     // update remote first, then local to ensure consistency
     await _assetApiRepository.updateDescription(assetId, description);

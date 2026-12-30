@@ -662,7 +662,15 @@ class DrimeLibrary {
     if (files.isEmpty) {
       return;
     }
-    await api.erase([for (final (entry, _) in files) entry]);
+    try {
+      await api.erase([for (final (entry, _) in files) entry]);
+    } on DrimeException catch (error) {
+      if (error.status == 409) {
+        // the trash is not what was shown: the person decides again once the app has read it anew
+        unawaited(refresh(force: true).then((_) => changed?.call(), onError: (_) {}));
+      }
+      rethrow;
+    }
     for (final (entry, folder) in files) {
       _trash.remove(entry.id);
       _moved[entry.id] = (entry, folder, null);

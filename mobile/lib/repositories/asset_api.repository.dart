@@ -33,16 +33,6 @@ class AssetApiRepository extends ApiRepository {
     await _trashApi.restoreAssets(BulkIdsDto(ids: ids));
   }
 
-  Future<int> emptyTrash() async {
-    final response = await _trashApi.emptyTrash();
-    return response?.count ?? 0;
-  }
-
-  Future<int> restoreAllTrash() async {
-    final response = await _trashApi.restoreTrash();
-    return response?.count ?? 0;
-  }
-
   Future<StackResponse> stack(List<String> ids) async {
     final responseDto = await checkNull(_stacksApi.createStack(StackCreateDto(assetIds: ids)));
 

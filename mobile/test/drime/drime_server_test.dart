@@ -849,7 +849,10 @@ void main() {
       await api.assetsApi.deleteAssets(AssetBulkDeleteDto(ids: [id(other)]));
       final document = drime.file('taxes.pdf', null, [9], mime: 'application/pdf')..trashed = true;
       mayErase = true;
-      expect((await api.trashApi.emptyTrash())!.count, 1);
+      // only what was chosen: nothing deletes or restores all of the trash
+      expect((await call('POST', '/trash/empty'), await call('POST', '/trash/restore')), (501, 501));
+      expect(drime.erased, isEmpty);
+      await api.assetsApi.deleteAssets(AssetBulkDeleteDto(ids: [id(other)], force: const Optional.present(true)));
       expect(drime.erased, [other.id]);
       expect(drime.files, contains(document.id), reason: 'only what the app shows');
       await syncNow();
@@ -859,9 +862,20 @@ void main() {
     test('something restored elsewhere in the meantime is not deleted for good', () async {
       final photo = drime.file('a.jpg', iPhone, [1])..trashed = true;
       await syncNow();
+      final gone = drime.file('b.jpg', iPhone, [2])..trashed = true;
+      await server.library.refresh(force: true);
       photo.trashed = false;
-      await expectLater(api.trashApi.emptyTrash(), throwsA(isA<ApiException>().having((e) => e.code, 'code', 409)));
-      expect(drime.files, contains(photo.id));
+      final delete = AssetBulkDeleteDto(ids: [id(photo), id(gone)], force: const Optional.present(true));
+      await expectLater(
+        api.assetsApi.deleteAssets(delete),
+        throwsA(isA<ApiException>().having((e) => e.code, 'code', 409)),
+      );
+      expect(drime.files.keys, containsAll([photo.id, gone.id]));
+      // the app reads the trash again, so that the person is asked about what is really in it
+      await server.library.refresh(force: true);
+      await sync.sync();
+      expect((await appAssets())['a.jpg'].deletedAt, null);
+      expect((await appAssets())['b.jpg'].deletedAt, isNot(null));
     });
 
     test('a file in the trash does not stand in for the same photo on this phone', () async {
@@ -884,7 +898,6 @@ void main() {
       expect(photo.trashed, true);
       await syncNow();
       expect(await appAssets(), isEmpty);
-      expect((await api.trashApi.emptyTrash())!.count, 0);
     });
 
     test('a file of this phone is proven only when Drime holds exactly that', () async {
@@ -1048,7 +1061,7 @@ void main() {
         }),
         403,
       );
-      expect(await call('POST', '/trash/empty'), 403);
+      expect(await call('POST', '/trash/restore/assets'), 403);
       expect(await call('POST', '/albums', {'albumName': 'x'}), 403);
       expect(drime.calls.where((call) => call.startsWith('POST')), isEmpty);
     });
@@ -1402,8 +1415,7 @@ void main() {
             'ids': [asset],
           },
         ),
-        ('POST', 'trash/empty', null),
-        ('POST', 'trash/restore', null),
+        ('POST', 'trash/restore/assets', null),
         ('POST', 'albums', {'albumName': 'x'}),
         ('PATCH', 'albums/$id', {'albumName': 'x'}),
         (

@@ -71,9 +71,7 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
   /// Those of [ids] that can be seen without unlocking anything, oldest first
   Future<List<RemoteAsset>> getVisible(List<String> ids) {
     final query = _db.remoteAssetEntity.select()
-      ..where(
-        (row) => row.id.isIn(ids) & row.deletedAt.isNull() & row.visibility.equalsValue(AssetVisibility.timeline),
-      )
+      ..where((row) => row.id.isIn(ids) & row.deletedAt.isNull() & row.visibility.equalsValue(AssetVisibility.timeline))
       ..orderBy([(row) => OrderingTerm.asc(row.createdAt)]);
     return query.map((row) => row.toDto()).get();
   }
@@ -180,16 +178,6 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
         );
       }
     });
-  }
-
-  Future<void> emptyTrash(String ownerId) async {
-    await _db.remoteAssetEntity.deleteWhere((t) => t.deletedAt.isNotNull() & t.ownerId.equals(ownerId));
-  }
-
-  Future<void> restoreAllTrash(String ownerId) async {
-    await (_db.remoteAssetEntity.update()..where((t) => t.deletedAt.isNotNull() & t.ownerId.equals(ownerId))).write(
-      const RemoteAssetEntityCompanion(deletedAt: Value(null)),
-    );
   }
 
   Future<void> deleteAssets(List<String> ids) {

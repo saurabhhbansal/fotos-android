@@ -350,11 +350,6 @@ extension _Photos on DrimeServer {
         final items = _items((await DrimeServer._body(request))['ids']).where((item) => item.isTrashed).toList();
         await library.restore(items.map((item) => item.entry.id));
         await DrimeServer._reply(request, {'count': items.length});
-      case ('POST', ['trash', final what]) when what == 'restore' || what == 'empty':
-        final items = library.items.where((item) => item.isTrashed && !item.isHidden).toList();
-        final ids = items.map((item) => item.entry.id);
-        await (what == 'empty' ? library.erase(ids) : library.restore(ids));
-        await DrimeServer._reply(request, {'count': items.where((item) => !item.isMotion).length});
 
       case ('GET', ['albums']):
         await DrimeServer._reply(request, [
