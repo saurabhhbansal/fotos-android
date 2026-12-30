@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/services.dart';
 import 'package:immich_mobile/constants/constants.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/services/api.service.dart';
 import 'package:immich_mobile/services/local_auth.service.dart';
@@ -22,6 +23,13 @@ class LockedGuard extends AutoRouteGuard {
 
   @override
   Future<void> onNavigation(NavigationResolver resolver, StackRouter router) async {
+    // the locked folder opens only with a sign-in that Drime still accepts
+    if (DrimeService.isRunning && (await DrimeService.instance.call('state'))['needsReconnect'] == true) {
+      resolver.next(false);
+      unawaited(router.push(const ReconnectRoute()));
+      return;
+    }
+
     final authStatus = await _apiService.authenticationApi.getAuthStatus();
 
     if (authStatus == null) {
