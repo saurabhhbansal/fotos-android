@@ -19,10 +19,9 @@ import com.bumptech.glide.load.resource.bitmap.DefaultImageHeaderParser
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -32,6 +31,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 
 sealed class AssetResult {
@@ -45,7 +45,8 @@ private const val TAG = "NativeSyncApiImplBase"
 open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAware {
   private val ctx: Context = context.applicationContext
 
-  private var hashTask: Job? = null
+  // the backup reads single files while the whole library is read
+  private val hashTasks: MutableSet<Job> = ConcurrentHashMap.newKeySet()
   private var syncJob: Job? = null
   private val mediaTrashDelegate = MediaTrashDelegate(ctx)
   private val mediaFavoriteDelegate = MediaFavoriteDelegate(ctx)
@@ -53,7 +54,6 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
   companion object {
     private const val MAX_CONCURRENT_HASH_OPERATIONS = 16
     private val hashSemaphore = Semaphore(MAX_CONCURRENT_HASH_OPERATIONS)
-    private const val HASHING_CANCELLED_CODE = "HASH_CANCELLED"
     private const val SYNC_CANCELLED_CODE = "SYNC_CANCELLED"
 
     // MediaStore.Files.FileColumns.SPECIAL_FORMAT — S Extensions 21+
@@ -423,33 +423,24 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
       return
     }
 
-    hashTask?.cancel()
-    hashTask = CoroutineScope(Dispatchers.IO).launch {
-      try {
-        val results = assetIds.map { assetId ->
-          async {
-            hashSemaphore.withPermit {
-              ensureActive()
-              hashAsset(assetId)
-            }
+    val results = ConcurrentHashMap<String, HashResult>()
+    val task = CoroutineScope(Dispatchers.IO).launch(start = CoroutineStart.LAZY) {
+      assetIds.forEach { assetId ->
+        launch {
+          hashSemaphore.withPermit {
+            ensureActive()
+            results[assetId] = hashAsset(assetId)
           }
-        }.awaitAll()
-
-        completeWhenActive(callback, Result.success(results))
-      } catch (_: CancellationException) {
-        completeWhenActive(
-          callback, Result.failure(
-            FlutterError(
-              HASHING_CANCELLED_CODE,
-              "Hashing operation was cancelled",
-              null
-            )
-          )
-        )
-      } catch (e: Exception) {
-        completeWhenActive(callback, Result.failure(e))
+        }
       }
     }
+    hashTasks.add(task)
+    // When it is cancelled, what was read so far still counts: a large file must not cost the small ones beside it.
+    task.invokeOnCompletion {
+      hashTasks.remove(task)
+      completeWhenActive(callback, Result.success(assetIds.mapNotNull { results[it] }))
+    }
+    task.start()
   }
 
   private suspend fun hashAsset(assetId: String): HashResult {
@@ -507,8 +498,7 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
     } ?: MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
 
   fun cancelHashing() {
-    hashTask?.cancel()
-    hashTask = null
+    hashTasks.forEach { it.cancel() }
   }
 
   fun cancelSync() {

@@ -63,13 +63,14 @@ Top bar on **Photos**:
 ## 4. What to test
 
 ### A. Backup
-1. On **Photos**, tap **Backup** (cloud icon).
-2. Next to **Backup Albums**, tap **Select**.
-3. On **Select albums**, tap the folders you want to back up (for example **Camera**). Tap once to include, double tap to exclude.
-4. Go back to **Backup**. Check **Total**, **Backup**, and **Remainder**.
-5. Turn on **Enable Backup**.
-6. Wait for uploads to finish and confirm **Remainder** reaches `0 assets`.
-7. **Check:** the uploaded photos appear in your Drime account and stay intact (especially if Android puts the app in the background — follow the note about disabling battery optimizations if needed).
+1. After the first sign-in, **Back up your photos to Drime?** opens. It shows the folder in Drime, how many photos and videos there are, and what is backed up. Close the app and open it again: the question is still there.
+2. Tap **Choose what to back up**. Everything is backed up unless you leave a folder out, or switch to only the folders you choose. Then tap **Back up to Drime**.
+3. Open **Backup** (cloud icon) and check **Total**, **Backup** and **Remainder**. Wait until **Remainder** reaches `0 assets`.
+4. **Check:** the photos appear in your Drime account and stay intact.
+5. Save a picture into a folder that did not exist before (for example from a messenger). **Check:** it is backed up as well, unless only chosen folders are.
+6. With one very large video among small photos, the photos must not wait for it.
+7. In Android's settings, take the photo permission away or allow only some photos. **Check:** the Backup page says so, offers a way to change it, and no longer shows counts as if all was done.
+8. Tap **View details** under **Remainder**. **Check:** a file that could not be backed up is listed with the reason, how often it was tried, and **Retry**.
 
 ### B. Editing (non-destructive)
 1. Open a backed-up photo from **Photos**.

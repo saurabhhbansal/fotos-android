@@ -4,8 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
-import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/backup_rules.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
@@ -33,8 +33,6 @@ enum BackupError { none, syncFailed }
 
 @freezed
 abstract class BackupState with _$BackupState {
-  const BackupState._();
-
   const factory BackupState({
     required int totalCount,
     required int backupCount,
@@ -45,8 +43,6 @@ abstract class BackupState with _$BackupState {
     required Map<String, UploadStatus> uploadItems,
     @Default({}) Map<String, double> iCloudDownloadProgress,
   }) = _BackupState;
-
-  int get errorCount => uploadItems.values.where((item) => item.isFailed == true).length;
 }
 
 final backupProvider = StateNotifierProvider<BackupNotifier, BackupState>((ref) {
@@ -75,6 +71,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
   final BackgroundUploadService _backgroundUploadService;
   final UploadSpeedManager _uploadSpeedManager;
   Completer<void>? _cancelToken;
+  Future<void>? _run;
 
   final _logger = Logger("BackupNotifier");
 
@@ -123,16 +120,29 @@ class BackupNotifier extends StateNotifier<BackupState> {
   }
 
   Future<void> startForegroundBackup(String userId) async {
-    // Cancel any existing backup before starting a new one
-    if (_cancelToken != null) {
-      stopForegroundBackup(reason: "restarting the backup");
+    _foregroundUploadService.refreshIssues();
+    // a run takes up by itself what is added while it goes on
+    if (_run case final run? when _cancelToken?.isCompleted == false) {
+      await getBackupStatus(userId);
+      return run;
     }
 
-    state = state.copyWith(error: BackupError.none);
-
-    // A pause during the recount below nulls _cancelToken, so the run keeps its own reference.
     final cancelToken = Completer<void>();
     _cancelToken = cancelToken;
+    final run = _backUp(userId, cancelToken);
+    _run = run;
+    try {
+      await run;
+    } finally {
+      if (_cancelToken == cancelToken) {
+        _cancelToken = null;
+        _run = null;
+      }
+    }
+  }
+
+  Future<void> _backUp(String userId, Completer<void> cancelToken) async {
+    state = state.copyWith(error: BackupError.none);
 
     // TODO: Once the tmp cleanup is fixed, revert this and handle it differently.
     // Since we clean up tmp files whenever a foreground upload starts, we need to cancel ongoing background uploads.
@@ -144,13 +154,14 @@ class BackupNotifier extends StateNotifier<BackupState> {
     // otherwise a resume counts duplicate successes against the old baseline (#26215).
     await getBackupStatus(userId);
 
-    return _foregroundUploadService.uploadCandidates(
+    await _foregroundUploadService.uploadCandidates(
       userId,
       cancelToken,
       callbacks: UploadCallbacks(
         onProgress: _handleForegroundBackupProgress,
         onSuccess: _handleForegroundBackupSuccess,
         onError: _handleForegroundBackupError,
+        onSkip: _handleForegroundBackupSkip,
         onICloudProgress: _handleICloudProgress,
       ),
     );
@@ -162,6 +173,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
     }
     _cancelToken?.complete();
     _cancelToken = null;
+    _run = null;
     _uploadSpeedManager.clear();
     state = state.copyWith(uploadItems: {}, iCloudDownloadProgress: {});
   }
@@ -225,6 +237,12 @@ class BackupNotifier extends StateNotifier<BackupState> {
     Future.delayed(const Duration(milliseconds: 1000), () {
       _removeUploadItem(localAssetId);
     });
+  }
+
+  void _handleForegroundBackupSkip(String localAssetId) {
+    if (mounted) {
+      state = state.copyWith(totalCount: state.totalCount - 1, remainderCount: state.remainderCount - 1);
+    }
   }
 
   void _handleForegroundBackupError(String localAssetId, String errorMessage) {
@@ -293,17 +311,16 @@ final backupCandidateProvider = FutureProvider.autoDispose<List<LocalAsset>>((re
   return ref.read(foregroundUploadServiceProvider).getBackupCandidates(user.id, onlyHashed: false);
 });
 
+/// What could not be backed up, with the reason
+final backupIssuesProvider = StreamProvider.autoDispose<List<({LocalAsset asset, BackupIssue issue})>>((ref) {
+  final userId = ref.watch(currentUserProvider.select((user) => user?.id));
+  return userId == null ? Stream.value(const []) : ref.watch(driftProvider).backupRepository.watchIssues(userId);
+});
+
 /// Photos that were deleted in Drime and are only on this phone now
 final deletedInDrimeProvider = StreamProvider.autoDispose<List<LocalAsset>>((ref) {
   final userId = ref.watch(currentUserProvider.select((user) => user?.id));
   return userId == null
       ? Stream.value(const [])
       : ref.watch(driftProvider).backupRepository.watchDeletedInDrime(userId);
-});
-
-final candidateBackupAlbumInfoProvider = FutureProvider.autoDispose.family<List<LocalAlbum>, String>((ref, assetId) {
-  return ref
-      .read(driftProvider)
-      .localAssetRepository
-      .getSourceAlbums(assetId, backupSelection: BackupSelection.selected);
 });

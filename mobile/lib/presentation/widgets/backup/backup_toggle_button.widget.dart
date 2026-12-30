@@ -65,9 +65,10 @@ class BackupToggleButtonState extends ConsumerState<BackupToggleButton> with Sin
 
     final iCloudProgress = ref.watch(backupProvider.select((state) => state.iCloudDownloadProgress));
 
-    final errorCount = ref.watch(backupProvider.select((state) => state.errorCount));
+    final errorCount = ref.watch(backupIssuesProvider).valueOrNull?.length ?? 0;
 
-    final isProcessing = uploadTasks.isNotEmpty || isSyncing || iCloudProgress.isNotEmpty;
+    final isProcessing =
+        uploadTasks.values.any((item) => item.isFailed != true) || isSyncing || iCloudProgress.isNotEmpty;
 
     return AnimatedBuilder(
       animation: _animationController,

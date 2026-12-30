@@ -110,6 +110,9 @@ class DrimeException implements Exception {
   final int status;
   final String message;
 
+  /// Status of an upload for which this phone has no space left
+  static const phoneIsFull = 460;
+
   const DrimeException(this.status, this.message);
   const DrimeException.unexpected() : this(0, 'Drime sent an unexpected reply.');
   const DrimeException.offline() : this(0, 'Drime could not be reached.');

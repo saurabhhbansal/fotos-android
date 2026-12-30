@@ -198,7 +198,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     );
     final sw = Stopwatch()..start();
     try {
-      if (!await _syncAssets(hashTimeout: hashTimeout)) {
+      if (!await _syncAssets()) {
         _logger.warning("Remote sync did not complete successfully, skipping backup");
         return true;
       }
@@ -206,6 +206,8 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       if (!_isCleanedUp && DrimeService.isRunning) {
         await _ref?.read(phoneHeartsProvider).look();
       }
+      // The backup reads what it sends by itself. The rest is read beside it, and never holds it up.
+      final hashFuture = _hashService.hashAssets();
       final backupFuture = _handleBackup(remoteSync: Future.value(true));
       Timer? cancelTimer;
       if (backupTimeout != null) {
@@ -219,6 +221,8 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       final bool result;
       try {
         result = await backupFuture;
+        final rest = backupTimeout == null ? hashTimeout : backupTimeout - sw.elapsed;
+        await hashFuture.timeout(rest < hashTimeout ? rest : hashTimeout, onTimeout: () {});
       } finally {
         cancelTimer?.cancel();
       }
@@ -326,7 +330,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       var failed = 0;
       var unlinked = 0;
       Future<void>? albumSync;
-      await uploadService?.uploadCandidates(
+      final isFinished = await uploadService?.uploadCandidates(
         currentUser.id,
         _cancellationToken,
         callbacks: UploadCallbacks(
@@ -345,8 +349,8 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       await albumSync;
       _logger.info("Background backup finished, $failed uploads failed");
       await _syncLinkedAlbums(currentUser.id);
-      // Retry when at least one upload failed
-      return failed > 0;
+      // One photo that fails has its own times to be tried again. The run is repeated only if it was cut short.
+      return !(isFinished ?? true);
     }, (error, stack) => dPrint(() => "Error in backup zone $error, $stack"));
     return needsRetry ?? true;
   }
@@ -364,28 +368,13 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     }
   }
 
-  Future<bool> _syncAssets({Duration? hashTimeout}) async {
+  Future<bool> _syncAssets() async {
     await _localSyncService.sync();
     if (_isCleanedUp) {
       return false;
     }
 
     final isSuccess = await _remoteSyncService.sync();
-    if (_isCleanedUp) {
-      return isSuccess;
-    }
-
-    var hashFuture = _hashService.hashAssets();
-    if (hashTimeout != null) {
-      hashFuture = hashFuture.timeout(
-        hashTimeout,
-        onTimeout: () {
-          // Consume cancellation errors as we want to continue processing
-        },
-      );
-    }
-
-    await hashFuture;
     return isSuccess;
   }
 }

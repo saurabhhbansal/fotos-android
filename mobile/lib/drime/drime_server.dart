@@ -1459,8 +1459,14 @@ class DrimeServer {
       line({'id': assetId(entry.id)});
     } on DrimeException catch (error) {
       line({'error': error.message, 'status': error.status});
+    } on FileSystemException catch (error) {
+      line(
+        error.osError?.errorCode == 28
+            ? const {'error': 'There is no space left on this phone.', 'status': DrimeException.phoneIsFull}
+            : const {'error': 'The file could not be read.', 'status': HttpStatus.unprocessableEntity},
+      );
     } on IOException {
-      line(const {'error': 'The file could not be read.', 'status': 0});
+      line(const {'error': 'Drime could not be reached.', 'status': 0});
     } finally {
       waiting.cancel();
       _cancelled.remove(job);

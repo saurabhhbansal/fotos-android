@@ -46,6 +46,7 @@ void main() {
       invocation,
     ) async {
       onSuccess = (invocation.namedArguments[#callbacks] as UploadCallbacks).onSuccess;
+      return true;
     });
     await notifier.startForegroundBackup('user-1');
     return onSuccess!;
@@ -107,7 +108,7 @@ void main() {
       when(() => backgroundUploadService.cancel()).thenAnswer((_) => cancel.future);
       when(
         () => foregroundUploadService.uploadCandidates(any(), any(), callbacks: any(named: 'callbacks')),
-      ).thenAnswer((_) async {});
+      ).thenAnswer((_) async => true);
 
       final backup = notifier.startForegroundBackup('user-1');
       await pumpEventQueue();
@@ -118,6 +119,27 @@ void main() {
       verify(
         () => foregroundUploadService.uploadCandidates(any(), any(), callbacks: any(named: 'callbacks')),
       ).called(1);
+    });
+
+    test('a start while the backup runs joins it instead of throwing away what is on its way', () async {
+      mockCounts(total: 2, remainder: 2);
+      final end = Completer<bool>();
+      final tokens = <Completer<void>>[];
+      when(() => foregroundUploadService.uploadCandidates(any(), any(), callbacks: any(named: 'callbacks'))).thenAnswer(
+        (invocation) {
+          tokens.add(invocation.positionalArguments[1] as Completer<void>);
+          return end.future;
+        },
+      );
+
+      final runs = [notifier.startForegroundBackup('user-1'), notifier.startForegroundBackup('user-1')];
+      await pumpEventQueue();
+      expect(tokens.single.isCompleted, isFalse);
+      end.complete(true);
+      await Future.wait(runs);
+
+      await notifier.startForegroundBackup('user-1');
+      expect(tokens, hasLength(2));
     });
 
     test('a late success after dispose does not throw', () async {

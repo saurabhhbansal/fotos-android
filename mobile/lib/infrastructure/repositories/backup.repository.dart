@@ -5,8 +5,11 @@ import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/local/album_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
+import 'package:immich_mobile/data/db/main/table/local/backup_issue.dart';
+import 'package:immich_mobile/data/db/main/table/local/backup_issue.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/backup_rules.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.drift.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 
@@ -108,9 +111,57 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
   Stream<List<LocalAsset>> watchDeletedInDrime(String userId) =>
       _notInDrime(userId, wasThere: true).map((localAsset) => localAsset.toDto()).watch();
 
+  /// Whether the backup sends this one, now that its content is known
+  Future<bool> isCandidate(String userId, String assetId) async {
+    final query = _notInDrime(userId, wasThere: false)..where((lae) => lae.id.equals(assetId));
+    return await query.getSingleOrNull() != null;
+  }
+
+  Future<Map<String, BackupIssue>> getIssues() async => {
+    for (final row in await _db.backupIssueEntity.select().get()) row.assetId: row.toDto(),
+  };
+
+  /// What could not be backed up and is still missing in Drime, the last one tried first
+  Stream<List<({LocalAsset asset, BackupIssue issue})>> watchIssues(String userId) {
+    final issue = _db.backupIssueEntity;
+    final query = _notInDrime(userId, wasThere: false, withUnsupported: true).join([
+      innerJoin(issue, issue.assetId.equalsExp(_db.localAssetEntity.id)),
+    ])..orderBy([OrderingTerm.desc(issue.last)]);
+    return query
+        .map((row) => (asset: row.readTable(_db.localAssetEntity).toDto(), issue: row.readTable(issue).toDto()))
+        .watch();
+  }
+
+  /// The backup in the background may have written some: whoever watches them looks again.
+  void refreshIssues() => _db.notifyUpdates({TableUpdate.onTable(_db.backupIssueEntity)});
+
+  Future<void> addIssue(String assetId, BackupIssueKind kind, String reason) => _db.transaction(() async {
+    // gone from the phone in the meantime: nothing to say about it
+    if (await (_db.localAssetEntity.select()..where((row) => row.id.equals(assetId))).getSingleOrNull() == null) {
+      return;
+    }
+    final issue = _db.backupIssueEntity;
+    final before = await (issue.select()..where((row) => row.assetId.equals(assetId))).getSingleOrNull();
+    await issue.insertOnConflictUpdate(
+      BackupIssueEntityCompanion.insert(
+        assetId: assetId,
+        kind: kind,
+        reason: reason,
+        attempts: (before?.attempts ?? 0) + 1,
+        last: DateTime.now(),
+      ),
+    );
+  });
+
+  Future<void> clearIssue(String assetId) =>
+      (_db.backupIssueEntity.delete()..where((row) => row.assetId.equals(assetId))).go();
+
+  Future<void> clearIssues() => _db.backupIssueEntity.deleteAll();
+
   SimpleSelectStatement<$LocalAssetEntityTable, LocalAssetEntityData> _notInDrime(
     String userId, {
     required bool wasThere,
+    bool withUnsupported = false,
   }) {
     final selectedAlbumIds = _db.localAlbumEntity.selectOnly(distinct: true)
       ..addColumns([_db.localAlbumEntity.id])
@@ -142,7 +193,7 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
             (wasThere ? hasBeenThere : hasBeenThere.not()) &
             lae.id.isNotInQuery(_getExcludedSubquery());
       })
-      ..where((lae) => lae.unsupported.equals(false))
+      ..where((lae) => withUnsupported ? const Constant(true) : lae.unsupported.equals(false))
       ..orderBy([(localAsset) => OrderingTerm.desc(localAsset.createdAt)]);
   }
 
