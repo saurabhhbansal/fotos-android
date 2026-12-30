@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/drime/category_rules.dart';
+import 'package:immich_mobile/providers/infrastructure/categories.provider.dart';
 
 void main() {
   Set<PhotoKind> file(
@@ -10,7 +12,11 @@ void main() {
     int? width,
     int? height,
     String? make,
+    String? model,
     String? lens,
+    String? codec,
+    bool isSpatial = false,
+    bool isRead = false,
   }) => CategoryRules.ofFile((
     name: name,
     folder: folder,
@@ -19,7 +25,11 @@ void main() {
     width: width,
     height: height,
     make: make,
+    model: model,
     lens: lens,
+    codec: codec,
+    isSpatial: isSpatial,
+    isRead: isRead,
   ));
 
   test('photos by their name, their camera and their shape', () {
@@ -61,6 +71,70 @@ void main() {
     expect(file('slomo.mp4', isVideo: true), {PhotoKind.videos, PhotoKind.sloMo});
   });
 
+  test('spatial, long exposure and ProRes', () {
+    expect(file('IMG_1.HEIC', make: 'Apple', isSpatial: true), {PhotoKind.spatial, PhotoKind.capturedByMe});
+    expect(file('PXL_20260102_030405678.LONG_EXPOSURE-01.COVER.jpg', make: 'Google'), {
+      PhotoKind.longExposure,
+      PhotoKind.capturedByMe,
+    });
+    expect(file('IMG_1.MOV', isVideo: true, make: 'Apple', codec: 'apch', isSpatial: true), {
+      PhotoKind.videos,
+      PhotoKind.spatial,
+      PhotoKind.proRes,
+      PhotoKind.capturedByMe,
+    });
+    expect(file('IMG_1.MOV', isVideo: true, make: 'Apple', codec: 'hvc1'), {PhotoKind.videos, PhotoKind.capturedByMe});
+  });
+
+  test('imports: not taken with a phone, as far as the file has told', () {
+    for (final (make, model) in [
+      ('Canon', 'EOS R6'),
+      ('NIKON CORPORATION', 'Z 6'),
+      ('SONY', 'ILCE-7M4'),
+      (null, null),
+    ]) {
+      expect(file('a.jpg', make: make, model: model, isRead: true), {PhotoKind.imports}, reason: make);
+    }
+    for (final (make, model) in [('samsung', 'SM-S931B'), ('Sony', 'XQ-DQ54'), ('Apple', 'iPhone 17')]) {
+      expect(file('a.jpg', make: make, model: model, isRead: true), {PhotoKind.capturedByMe}, reason: make);
+    }
+    expect(file('a.jpg'), isEmpty);
+    expect(file('Screenshot_1.png', isRead: true), {PhotoKind.screenshots});
+    expect(file('VID_1.mp4', isVideo: true, folder: 'Pixel/Camera', isRead: true), {
+      PhotoKind.videos,
+      PhotoKind.capturedByMe,
+    });
+    expect(file('VID-1-WA0001.mp4', isVideo: true, folder: 'Pixel/WhatsApp Video', isRead: true), {
+      PhotoKind.videos,
+      PhotoKind.imports,
+    });
+  });
+
+  test('photos that are only on the phone count, too', () {
+    LocalAsset photo(String name, {AssetType type = AssetType.image, DateTime? taken, bool isLive = false}) =>
+        LocalAsset(
+          id: name,
+          name: name,
+          type: type,
+          createdAt: taken ?? DateTime(2020),
+          updatedAt: DateTime(2020),
+          playbackStyle: isLive ? AssetPlaybackStyle.livePhoto : AssetPlaybackStyle.image,
+          isEdited: false,
+        );
+    final found = kindsOnPhone([
+      (asset: photo('VID_1.mp4', type: AssetType.video), folder: 'Camera'),
+      (asset: photo('1.jpg'), folder: 'Screenshots'),
+      (asset: photo('PXL_1.MP.jpg', isLive: true, taken: DateTime.now()), folder: 'Camera'),
+    ]);
+    expect(found.map((kind, photos) => MapEntry(kind, photos.map((photo) => photo.id).toList())), {
+      PhotoKind.videos: ['VID_1.mp4'],
+      PhotoKind.screenshots: ['1.jpg'],
+      PhotoKind.livePhotos: ['PXL_1.MP.jpg'],
+      PhotoKind.capturedByMe: ['VID_1.mp4', 'PXL_1.MP.jpg'],
+      PhotoKind.recentlySaved: ['PXL_1.MP.jpg'],
+    });
+  });
+
   test('the text says what a picture is', () {
     expect(CategoryRules.ofText('corner shop\nmilk 2.50\nbread 1.20\ntotal 3.70\ncash 5.00'), {PhotoKind.receipts});
     expect(CategoryRules.ofText([for (var i = 0; i < 40; i++) 'word'].join(' ')), {PhotoKind.documents});
@@ -68,8 +142,14 @@ void main() {
   });
 
   test('identity documents', () {
-    expect(CategoryRules.isIdentityDocument('p<utoeriksson<<anna<maria<<<<<<<<<<<<<<<<<<<\nl898902c36uto7408122'), isTrue);
-    expect(CategoryRules.isIdentityDocument('driving licence\nname a b\ndate of birth 1.2.2000\nvalid till 2040'), isTrue);
+    expect(
+      CategoryRules.isIdentityDocument('p<utoeriksson<<anna<maria<<<<<<<<<<<<<<<<<<<\nl898902c36uto7408122'),
+      isTrue,
+    );
+    expect(
+      CategoryRules.isIdentityDocument('driving licence\nname a b\ndate of birth 1.2.2000\nvalid till 2040'),
+      isTrue,
+    );
     expect(CategoryRules.isIdentityDocument('father\'s name x\ndob: 1/2/2000\npermanent account number card'), isTrue);
     // a page about them, and a sign
     expect(CategoryRules.isIdentityDocument('passport date of birth nationality ${'word ' * 150}'), isFalse);

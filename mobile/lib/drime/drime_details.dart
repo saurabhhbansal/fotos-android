@@ -50,6 +50,12 @@ class DrimeDetailsStore {
     _ => null,
   };
 
+  /// Read by a version that did not look how a video is stored. Only the kind Apple's cameras write can be ProRes or Spatial.
+  bool _isOld(DrimeEntry entry) => switch (of(entry)) {
+    final known? => known.duration != null && known.codec == null && entry.name.toLowerCase().endsWith('.mov'),
+    null => false,
+  };
+
   Future<void> load() async {
     try {
       final json = jsonDecode(await _file.readAsString()) as Map<String, dynamic>;
@@ -122,6 +128,8 @@ class DrimeDetailsStore {
     try {
       final missing = library.items.where((item) => !item.isTrashed && of(item.entry) == null).toList()
         ..sort((a, b) => a.taken.compareTo(b.taken));
+      // (taken from the end: these come last)
+      missing.insertAll(0, library.items.where((item) => !item.isTrashed && _isOld(item.entry)));
       Future<void> worker() async {
         while (missing.isNotEmpty && !isCutOff && !_isClosed && round == _round) {
           final item = missing.removeLast();
@@ -158,7 +166,7 @@ class DrimeDetailsStore {
   });
 
   Future<void> _read(DrimeEntry entry) async {
-    if (of(entry) != null) {
+    if (of(entry) != null && !_isOld(entry)) {
       return;
     }
     final round = _round;
@@ -169,9 +177,13 @@ class DrimeDetailsStore {
       if (error.status != 403 && error.status != 404) {
         rethrow;
       }
+      if (of(entry) != null) {
+        return;
+      }
       details = const DrimeDetails();
     }
-    if (round == _round) {
+    // (what was known stays when the file says nothing now)
+    if (round == _round && (of(entry) == null || details.codec != null)) {
       _set(entry, details);
     }
   }

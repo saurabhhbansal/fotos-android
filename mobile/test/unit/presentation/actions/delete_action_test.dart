@@ -115,6 +115,18 @@ void main() {
         verify(() => assetService.trash([asset.id])).called(1);
       });
 
+      testWidgets('takes every file of the phone with the same content', (tester) async {
+        final asset = owned();
+        when(() => assetService.getPhoneFiles([asset])).thenAnswer((_) async => ['camera', 'chat']);
+        when(() => cleanupService.deleteLocalAssets(['camera', 'chat'])).thenAnswer((_) async => 2);
+
+        await pumpDelete(tester, {asset});
+        await tester.pumpAndSettle();
+
+        verify(() => cleanupService.deleteLocalAssets(['camera', 'chat'])).called(1);
+        verify(() => assetService.trash([asset.id])).called(1);
+      });
+
       testWidgets('does not trash a merged asset when the MANAGE_MEDIA prompt is cancelled', (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         await StoreService.I.put(StoreKey.deleteWithoutAsking, true);
@@ -218,12 +230,15 @@ void main() {
 
       testWidgets('permanently deletes already trashed assets even with trash enabled', (tester) async {
         final asset = owned(deletedAt: DateTime(2024));
+        // back on the phone since, for example from its own trash
+        when(() => assetService.getPhoneFiles([asset])).thenAnswer((_) async => ['back']);
 
         await pumpDelete(tester, {asset});
         await respondToDialog(tester, confirm: true);
 
         verify(() => assetService.delete([asset.id])).called(1);
         verifyNever(() => assetService.trash(any()));
+        verifyNever(() => cleanupService.deleteLocalAssets(any()));
       });
 
       testWidgets('moves locked folder assets to the trash first', (tester) async {

@@ -16,7 +16,7 @@ import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:logging/logging.dart';
 
 /// `toUpload`: photos that Drime does not have yet. They are backed up first, as the locked folder is in Drime.
-typedef _State = ({bool shouldLock, List<String> assetIds, List<String> localIds, List<LocalAsset> toUpload});
+typedef _State = ({bool shouldLock, List<RemoteAsset> assets, List<LocalAsset> toUpload});
 
 final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, source) {
   final assets = ref.watch(ownedAssetsActionProvider(source));
@@ -28,12 +28,9 @@ final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, 
   }
 
   final shouldLock = toUpload.isNotEmpty || assets.locked(isLocked: false).isNotEmpty;
-  final targets = assets.locked(isLocked: !shouldLock);
   return (
     shouldLock: shouldLock,
-    assetIds: targets.map((asset) => asset.id).toList(growable: false),
-    // Only locking has an on-device copy to clean up; unlocking leaves the device alone.
-    localIds: shouldLock ? targets.map((asset) => asset.localId).nonNulls.toList(growable: false) : const [],
+    assets: assets.locked(isLocked: !shouldLock).toList(growable: false),
     toUpload: toUpload,
   );
 }, dependencies: [ownedAssetsActionProvider, assetsActionProvider]);
@@ -63,7 +60,22 @@ class LockAction extends AssetActionBuilder {
       return;
     }
 
-    final (:shouldLock, :assetIds, :localIds, :toUpload) = state;
+    final (:shouldLock, :assets, :toUpload) = state;
+    final assetService = ref.read(assetServiceProvider);
+    final toastService = ref.read(toastServiceProvider);
+    final clearSelection = ref.read(clearSelectionProvider(source));
+
+    final List<String> localIds;
+    try {
+      // Only locking has on-device copies to clean up; unlocking leaves the device alone.
+      localIds = shouldLock ? await assetService.getPhoneFiles(assets) : const [];
+    } catch (error, stack) {
+      handleError(error, stack: stack, description: "Failed to look up the device copies");
+      return;
+    }
+    if (!context.mounted) {
+      return;
+    }
     if (shouldLock && (localIds.isNotEmpty || toUpload.isNotEmpty)) {
       final confirmed = await showDialog<bool>(
         context: context,
@@ -80,26 +92,29 @@ class LockAction extends AssetActionBuilder {
       }
     }
 
-    final assetService = ref.read(assetServiceProvider);
-    final toastService = ref.read(toastServiceProvider);
-    final clearSelection = ref.read(clearSelectionProvider(source));
-
     try {
       final uploaded = toUpload.isEmpty
           ? const <String, String>{}
           : await uploadAssets(context, ref, toUpload, showProgress: true);
-      final targets = {...assetIds, ...uploaded.values}.toList(growable: false);
+      final targets = {...assets.map((asset) => asset.id), ...uploaded.values}.toList(growable: false);
       if (targets.isEmpty) {
         return;
       }
 
       await assetService.update(targets, visibility: .some(shouldLock ? .locked : .timeline));
       var keptCount = 0;
-      final onPhone = [...localIds, ...uploaded.keys];
+      // what was just sent can lie on the phone more than once, too
+      final sent = {
+        for (final asset in toUpload)
+          if (uploaded[asset.id] case final remoteId?)
+            for (final id in await assetService.getPhoneFiles([asset])) id: remoteId,
+        ...uploaded,
+      };
+      final onPhone = {...localIds, ...sent.keys}.toList(growable: false);
       if (onPhone.isNotEmpty && context.mounted) {
         // A locked asset still sits in the device gallery. Not in the phone's trash either, so only after Drime has
         // confirmed its copy.
-        final (:deleted, kept: _) = await removeFromPhone(context, ref, onPhone, uploaded: uploaded, trash: false);
+        final (:deleted, kept: _) = await removeFromPhone(context, ref, onPhone, uploaded: sent, trash: false);
         keptCount = onPhone.length - deleted;
         if (keptCount != 0) {
           _log.warning('Only deleted $deleted of ${onPhone.length} local copies');

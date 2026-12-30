@@ -46,6 +46,12 @@ class AssetService {
     return _localRepository.getByChecksum(checksum);
   }
 
+  /// The files of this phone behind [assets], by their content: one photo can be several files.
+  Future<List<String>> getPhoneFiles(Iterable<BaseAsset> assets) async => {
+    ...assets.map((asset) => asset.localId).nonNulls,
+    ...await _localRepository.getIdsByChecksums(assets.map((asset) => asset.checksum).nonNulls),
+  }.toList();
+
   Future<List<RemoteAsset>> getAllRemoteAssetDebugByChecksum(String checksum) {
     return _remoteRepository.getAllDebugForChecksum(checksum);
   }

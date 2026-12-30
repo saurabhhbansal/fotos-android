@@ -19,7 +19,7 @@ import 'package:immich_mobile/services/toast.service.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 
-typedef _State = ({List<String> localIds, List<String> remoteIds, bool trash, bool isLocalOnly});
+typedef _State = ({List<String> localIds, List<RemoteAsset> remote, bool trash, bool isLocalOnly});
 
 final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, source) {
   final assets = ref.watch(assetsActionProvider(source));
@@ -48,10 +48,9 @@ final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, 
   final trashEnabled = ref.watch(serverInfoProvider.select((state) => state.serverFeatures.trash));
   // Only what is already in the trash is deleted outright. Drime moves everything else there first, the locked folder too.
   final trash = ownedRemote.isEmpty || (trashEnabled && !ownedRemote.every((asset) => asset.isTrashed));
-  final remoteIds = ownedRemote.map((asset) => asset.id).toList(growable: false);
   final isLocalOnly = assets.any((asset) => asset.isLocalOnly);
 
-  return (localIds: localIds, remoteIds: remoteIds, trash: trash, isLocalOnly: isLocalOnly);
+  return (localIds: localIds, remote: ownedRemote, trash: trash, isLocalOnly: isLocalOnly);
 }, dependencies: [assetsActionProvider]);
 
 class DeleteAction extends AssetActionBuilder {
@@ -77,12 +76,21 @@ class DeleteAction extends AssetActionBuilder {
       return;
     }
 
-    final (:localIds, :remoteIds, :trash, :isLocalOnly) = state;
+    final (localIds: known, :remote, :trash, :isLocalOnly) = state;
+    final remoteIds = remote.map((asset) => asset.id).toList(growable: false);
     final assetService = ref.read(assetServiceProvider);
     final toastService = ref.read(toastServiceProvider);
     final clearSelection = ref.read(clearSelectionProvider(source));
 
     try {
+      // What is already in the trash went from the phone back then: a file that is here now was put here on purpose.
+      final open = remote.where((asset) => !asset.isTrashed).toList(growable: false);
+      final files = open.isEmpty ? const <String>[] : await assetService.getPhoneFiles(open);
+      final localIds = {...known, ...files}.toList(growable: false);
+      if (!context.mounted) {
+        return;
+      }
+
       final String? message;
       // Only trashing is reversible; a permanent delete and a device cleanup are not.
       ToastOption? undo;

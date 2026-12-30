@@ -51,7 +51,7 @@ class DrimeProof {
         final key = '$remoteId#${(localOf[remoteId] ??= []).length}';
         localOf[remoteId]!.add(localId);
         paths[key] = file.path;
-        seen[localId] = await _look(file.path);
+        seen[localId] = await look(file.path);
       }
       await for (final (:id, :isProven) in DrimeService.instance.prove(paths)) {
         final [remoteId, index] = id.split('#');
@@ -76,14 +76,15 @@ class DrimeProof {
     final same = <String>[];
     for (final id in ids) {
       final before = seen[id];
-      if (before != null && before.size >= 0 && await _look(before.path) == before) {
+      if (before != null && before.size >= 0 && await look(before.path) == before) {
         same.add(id);
       }
     }
     return same;
   }
 
-  static Future<SeenFile> _look(String path) async {
+  /// `size` is -1 when there is no such file.
+  static Future<SeenFile> look(String path) async {
     final now = await FileStat.stat(path);
     final isThere = now.type == FileSystemEntityType.file;
     return (path: path, size: isThere ? now.size : -1, modified: now.modified, changed: now.changed);

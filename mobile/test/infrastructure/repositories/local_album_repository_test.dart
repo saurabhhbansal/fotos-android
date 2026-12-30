@@ -42,6 +42,42 @@ void main() {
     });
   });
 
+  group('the folder of the small copies', () {
+    Future<Map<String, BackupSelection>> selections(LocalAlbumRepository repository) async => {
+      for (final album in await repository.getAll()) album.id: album.backupSelection,
+    };
+
+    test('is backed up from the start where others are, and stays as the person sets it', () async {
+      final repository = mediumFactory.getRepository<LocalAlbumRepository>();
+      final camera = mediumFactory.localAlbum(id: 'camera', name: 'Camera', backupSelection: BackupSelection.selected);
+      final previews = mediumFactory.localAlbum(
+        id: 'previews',
+        name: 'Fotos previews',
+        backupSelection: BackupSelection.none,
+      );
+      final chat = mediumFactory.localAlbum(id: 'chat', name: 'Chat', backupSelection: BackupSelection.none);
+      await repository.upsert(camera);
+      await repository.updateAll([camera, previews, chat]);
+      expect(await selections(repository), {
+        'camera': BackupSelection.selected,
+        'previews': BackupSelection.selected,
+        'chat': BackupSelection.none,
+      });
+
+      await repository.upsert(previews);
+      await repository.updateAll([camera, previews, chat]);
+      expect((await selections(repository))['previews'], BackupSelection.none);
+    });
+
+    test('is not where nothing is backed up', () async {
+      final repository = mediumFactory.getRepository<LocalAlbumRepository>();
+      await repository.upsert(
+        mediumFactory.localAlbum(id: 'previews', name: 'Fotos previews', backupSelection: BackupSelection.none),
+      );
+      expect(await selections(repository), {'previews': BackupSelection.none});
+    });
+  });
+
   group('watchAll', () {
     test('re-emits when an album loses its assets', () async {
       final localAlbumRepo = mediumFactory.getRepository<LocalAlbumRepository>();
