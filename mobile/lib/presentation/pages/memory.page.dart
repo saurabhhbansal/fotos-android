@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:auto_route/auto_route.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -13,13 +14,14 @@ import 'package:immich_mobile/presentation/widgets/memory/memory_bottom_info.wid
 import 'package:immich_mobile/presentation/widgets/memory/memory_card.widget.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/haptic_feedback.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/utils/system_ui.utils.dart';
 import 'package:immich_mobile/widgets/memories/memory_epilogue.dart';
 import 'package:immich_mobile/widgets/memories/memory_progress_indicator.dart';
 
 /// Expects the current asset to be set via [assetViewerProvider] before navigating to this page
 @RoutePage()
-class MemoryPage extends HookConsumerWidget {
+class MemoryPage extends ConsumerStatefulWidget {
   final List<Memory> memories;
   final int memoryIndex;
 
@@ -32,9 +34,108 @@ class MemoryPage extends HookConsumerWidget {
   }
 
   @override
+  ConsumerState<MemoryPage> createState() => _MemoryPageState();
+}
+
+/// What is hidden, archived or deleted meanwhile leaves the memories at once.
+class _MemoryPageState extends ConsumerState<MemoryPage> {
+  late List<Memory> _memories = widget.memories;
+  late int _memoryIndex = widget.memoryIndex;
+  int _assetIndex = 0;
+  int _version = 0;
+  late final StreamSubscription<Set<String>> _visible;
+
+  @override
+  void initState() {
+    super.initState();
+    _visible = ref
+        .read(driftProvider)
+        .remoteAssetRepository
+        .watchVisible(widget.memories.expand((memory) => memory.assets).map((asset) => asset.id))
+        .listen(_show);
+  }
+
+  @override
+  void dispose() {
+    unawaited(_visible.cancel());
+    super.dispose();
+  }
+
+  void _show(Set<String> visible) {
+    final memories = [
+      for (final memory in widget.memories)
+        if (memory.assets.where((asset) => visible.contains(asset.id)).toList() case final assets
+            when assets.isNotEmpty)
+          memory.copyWith(assets: assets),
+    ];
+    if (memories.isEmpty) {
+      unawaited(context.maybePop());
+      setState(() => _memories = const []);
+      return;
+    }
+    final isSame = const ListEquality<String>().equals(_idsOf(memories), _idsOf(_memories));
+    if (isSame) {
+      return;
+    }
+
+    // the same photo stays in front, or else the one that took its place
+    final memory = _memories.elementAtOrNull(_memoryIndex);
+    final asset = memory?.assets.elementAtOrNull(_assetIndex);
+    final memoryIndex = memories.indexWhere((other) => other.id == memory?.id);
+    setState(() {
+      if (memoryIndex < 0) {
+        _memoryIndex = _memoryIndex.clamp(0, memories.length - 1);
+        _assetIndex = 0;
+      } else {
+        final assets = memories[memoryIndex].assets;
+        final assetIndex = assets.indexWhere((other) => other.id == asset?.id);
+        _memoryIndex = memoryIndex;
+        _assetIndex = assetIndex < 0 ? _assetIndex.clamp(0, assets.length - 1) : assetIndex;
+      }
+      _memories = memories;
+      _version++;
+    });
+    ref.read(assetViewerProvider.notifier).setAsset(_memories[_memoryIndex].assets[_assetIndex]);
+  }
+
+  static List<String> _idsOf(List<Memory> memories) => [
+    for (final memory in memories)
+      for (final asset in memory.assets) '${memory.id}/${asset.id}',
+  ];
+
+  @override
+  Widget build(BuildContext context) => _memories.isEmpty
+      ? const Scaffold(backgroundColor: Colors.black)
+      : _MemoryPlayer(
+          key: ValueKey(_version),
+          memories: _memories,
+          memoryIndex: _memoryIndex,
+          assetIndex: _assetIndex,
+          onShown: (memoryIndex, assetIndex) {
+            _memoryIndex = memoryIndex;
+            _assetIndex = assetIndex;
+          },
+        );
+}
+
+class _MemoryPlayer extends HookConsumerWidget {
+  final List<Memory> memories;
+  final int memoryIndex;
+  final int assetIndex;
+  final void Function(int memoryIndex, int assetIndex) onShown;
+
+  const _MemoryPlayer({
+    super.key,
+    required this.memories,
+    required this.memoryIndex,
+    required this.assetIndex,
+    required this.onShown,
+  });
+
+  @override
   Widget build(BuildContext context, WidgetRef ref) {
     final currentMemory = useState(memories[memoryIndex]);
-    final currentAssetPage = useState(0);
+    final currentAssetPage = useState(assetIndex);
     final currentMemoryIndex = useState(memoryIndex);
     final assetProgress = useState("${currentAssetPage.value + 1}|${currentMemory.value.assets.length}");
     const bgColor = Colors.black;
@@ -45,7 +146,10 @@ class MemoryPage extends HookConsumerWidget {
     const previousPageDelta = -1;
 
     /// The list of all of the asset page controllers
-    final memoryAssetPageControllers = List.generate(memories.length, (i) => usePageController());
+    final memoryAssetPageControllers = List.generate(
+      memories.length,
+      (i) => usePageController(initialPage: i == memoryIndex ? assetIndex : 0),
+    );
 
     /// The main vertically scrolling page controller with each list of memories
     final memoryPageController = usePageController(initialPage: memoryIndex);
@@ -190,6 +294,7 @@ class MemoryPage extends HookConsumerWidget {
     Future<void> onAssetChanged(int otherIndex) async {
       ref.read(hapticFeedbackProvider.notifier).selectionClick();
       currentAssetPage.value = otherIndex;
+      onShown(currentMemoryIndex.value, otherIndex);
       updateProgressText();
 
       final activeMemory = currentMemory.value;
@@ -247,6 +352,7 @@ class MemoryPage extends HookConsumerWidget {
               controller: memoryPageController,
               onPageChanged: (pageNumber) {
                 ref.read(hapticFeedbackProvider.notifier).mediumImpact();
+                onShown(pageNumber, 0);
                 if (pageNumber < memories.length) {
                   currentMemoryIndex.value = pageNumber;
                   currentMemory.value = memories[pageNumber];

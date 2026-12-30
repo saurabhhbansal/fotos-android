@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/asset/edit.dart';
@@ -12,6 +13,7 @@ import 'package:immich_mobile/domain/models/exif.model.dart';
 import 'package:immich_mobile/domain/models/stack.model.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.drift.dart';
 import 'package:immich_mobile/utils/option.dart';
+import 'package:stream_transform/stream_transform.dart';
 
 @DriftAccessor()
 class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRepositoryMixin {
@@ -76,6 +78,32 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
     return query.map((row) => row.toDto()).get();
   }
 
+  /// Which of these are neither hidden, archived nor deleted: now, and again after every change
+  Stream<Set<String>> watchVisible(Iterable<String> ids) {
+    final all = ids.toSet().toList(growable: false);
+    return Stream<void>.value(
+      null,
+    ).merge(watchLibrary()).asyncMapBuffer((_) => _visible(all)).distinct(const SetEquality<String>().equals);
+  }
+
+  Future<Set<String>> _visible(List<String> ids) async {
+    final asset = _db.remoteAssetEntity;
+    return {
+      // SQLite takes no more than 32,766 of them at once
+      for (final some in ids.slices(10000))
+        ...await (asset.selectOnly()
+              ..addColumns([asset.id])
+              ..where(
+                asset.id.isIn(some) & asset.deletedAt.isNull() & asset.visibility.equalsValue(AssetVisibility.timeline),
+              ))
+            .map((row) => row.read(asset.id)!)
+            .get(),
+    };
+  }
+
+  Stream<void> watchLibrary() =>
+      _db.tableUpdates(TableUpdateQuery.onAllTables([_db.remoteAssetEntity, _db.remoteExifEntity])).map<void>((_) {});
+
   Future<List<RemoteAsset>> getStackChildren(RemoteAsset asset) {
     final stackId = asset.stackId;
     if (stackId == null) {
@@ -137,7 +165,7 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
         ])..where(
           _db.remoteAssetEntity.ownerId.equals(userId) &
               _db.remoteAssetEntity.deletedAt.isNull() &
-              _db.remoteAssetEntity.visibility.isInValues([AssetVisibility.timeline, AssetVisibility.archive]) &
+              _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline) &
               exif.latitude.isNotNull() &
               exif.longitude.isNotNull(),
         );

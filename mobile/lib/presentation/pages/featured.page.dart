@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -17,13 +20,23 @@ class FeaturedPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final photos = ref.watch(featuredProvider);
     return switch (photos) {
-      AsyncData(:final value) when value.isNotEmpty => ProviderScope(
-        // other photos, another timeline
-        key: ObjectKey(value),
+      AsyncValue(valueOrNull: final value?) when value.isNotEmpty => ProviderScope(
         overrides: [
           timelineServiceProvider.overrideWith((ref) {
-            final service = ref.watch(timelineFactoryProvider).fromAssetsWithBuckets(value, TimelineOrigin.featured);
-            ref.onDispose(service.dispose);
+            // other photos go into the same timeline, so that the place in it is kept
+            final updates = StreamController<List<BaseAsset>>.broadcast();
+            ref.listen(featuredProvider, (_, next) {
+              if (next.valueOrNull case final photos?) {
+                updates.add(photos);
+              }
+            });
+            final service = ref
+                .watch(timelineFactoryProvider)
+                .fromAssetsWithBuckets(value, TimelineOrigin.featured, updates: updates.stream);
+            ref.onDispose(() {
+              unawaited(service.dispose());
+              unawaited(updates.close());
+            });
             return service;
           }),
         ],

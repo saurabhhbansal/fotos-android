@@ -161,6 +161,7 @@ void main() {
     await photo('nowhere');
     await photo('removed', latitude: 41.9, deletedAt: DateTime(2026));
     await photo('hidden', latitude: 41.9, visibility: AssetVisibility.locked);
+    await photo('archived', latitude: 41.9, visibility: AssetVisibility.archive);
     final found = await RemoteAssetRepository(ctx.db).getPlacedAssets(user.id);
     expect(found.map((photo) => (photo.asset.id, photo.lat, photo.city)), [('here', 41.9, 'Rome')]);
   });

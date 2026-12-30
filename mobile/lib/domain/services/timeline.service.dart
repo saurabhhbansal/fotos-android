@@ -89,8 +89,11 @@ class TimelineFactory {
   TimelineService fromAssetStream(List<BaseAsset> Function() getAssets, Stream<int> assetCount, TimelineOrigin type) =>
       TimelineService(_timelineRepository.fromAssetStream(getAssets, assetCount, type));
 
-  TimelineService fromAssetsWithBuckets(List<BaseAsset> assets, TimelineOrigin type) =>
-      TimelineService(_timelineRepository.fromAssetsWithBuckets(assets, type));
+  TimelineService fromAssetsWithBuckets(
+    List<BaseAsset> assets,
+    TimelineOrigin type, {
+    Stream<List<BaseAsset>> updates = const Stream.empty(),
+  }) => TimelineService(_timelineRepository.fromAssetsWithBuckets(assets, type, updates: updates));
 
   /// Creates a TimelineService for serving geographical map queries, such assets within bounded locations
   TimelineService geographicMap(

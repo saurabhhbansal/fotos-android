@@ -304,23 +304,73 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
         origin: origin,
       );
 
-  TimelineQuery fromAssetsWithBuckets(List<BaseAsset> assets, TimelineOrigin origin) {
-    // Sort assets by date descending and group by day
-    final sorted = List<BaseAsset>.from(assets)..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    final Map<DateTime, int> bucketCounts = {};
-    for (final asset in sorted) {
-      final localTime = asset.createdAt.toLocal();
-      final date = DateTime(localTime.year, localTime.month, localTime.day);
-      bucketCounts[date] = (bucketCounts[date] ?? 0) + 1;
-    }
-
-    final buckets = bucketCounts.entries.map((e) => TimeBucket(date: e.key, assetCount: e.value)).toList();
+  /// By day, newest first. What is hidden, archived or deleted meanwhile leaves the list at once, and comes back when that is
+  /// undone. [updates] (a broadcast stream) replaces the photos, without a new timeline: that would lose the place in it.
+  TimelineQuery fromAssetsWithBuckets(
+    List<BaseAsset> assets,
+    TimelineOrigin origin, {
+    Stream<List<BaseAsset>> updates = const Stream.empty(),
+  }) {
+    var all = assets;
+    var shown = const <BaseAsset>[];
 
     return (
-      bucketSource: () => Stream.value(buckets),
-      assetSource: (offset, count) => Future.value(sorted.skip(offset).take(count).toList(growable: false)),
+      bucketSource: () => Stream<void>.value(null)
+          .merge(updates.map<void>((photos) => all = photos))
+          .merge(
+            _db
+                .tableUpdates(TableUpdateQuery.onAllTables([_db.remoteAssetEntity, _db.localAssetEntity]))
+                .map<void>((_) {}),
+          )
+          .asyncMapBuffer((_) => _stillThere(all))
+          .distinct(const ListEquality<BaseAsset>().equals)
+          .map((photos) {
+            shown = photos.sorted((a, b) => b.createdAt.compareTo(a.createdAt));
+            final days = <DateTime, int>{};
+            for (final photo in shown) {
+              final time = photo.createdAt.toLocal();
+              days.update(DateTime(time.year, time.month, time.day), (count) => count + 1, ifAbsent: () => 1);
+            }
+            return [for (final MapEntry(:key, :value) in days.entries) TimeBucket(date: key, assetCount: value)];
+          }),
+      assetSource: (offset, count) => Future.value(shown.skip(offset).take(count).toList(growable: false)),
       origin: origin,
     );
+  }
+
+  Future<List<BaseAsset>> _stillThere(List<BaseAsset> assets) async {
+    final remote = _db.remoteAssetEntity;
+    final local = _db.localAssetEntity;
+    final there = <String>{};
+    // SQLite takes no more than 32,766 of them at once
+    for (final some in assets.slices(10000)) {
+      final remoteIds = [for (final asset in some.whereType<RemoteAsset>()) asset.id];
+      final localIds = [for (final asset in some.whereType<LocalAsset>()) asset.id];
+      if (remoteIds.isNotEmpty) {
+        final query = remote.selectOnly()
+          ..addColumns([remote.id])
+          ..where(
+            remote.id.isIn(remoteIds) &
+                remote.deletedAt.isNull() &
+                remote.visibility.equalsValue(AssetVisibility.timeline),
+          );
+        there.addAll(await query.map((row) => 'r${row.read(remote.id)}').get());
+      }
+      if (localIds.isNotEmpty) {
+        final query = local.selectOnly()
+          ..addColumns([local.id])
+          ..where(local.id.isIn(localIds));
+        there.addAll(await query.map((row) => 'l${row.read(local.id)}').get());
+      }
+    }
+    return [
+      for (final asset in assets)
+        if (there.contains(switch (asset) {
+          RemoteAsset(:final id) => 'r$id',
+          LocalAsset(:final id) => 'l$id',
+        }))
+          asset,
+    ];
   }
 
   TimelineQuery remote(String ownerId, GroupAssetsBy groupBy) => _remoteQueryBuilder(

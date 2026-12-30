@@ -71,6 +71,7 @@ class RepositoryMocks {
   }
 
   void _stubRemoteAssetRepository() {
+    when(() => remoteAsset.repo.watchVisible(any())).thenAnswer((_) => const Stream.empty());
     when(remoteAsset.watchExif).thenAnswer((_) => Stream.value(null));
     when(remoteAsset.getAssetEdits).thenAnswer((_) async => const []);
     when(remoteAsset.update).thenAnswer((_) async {});

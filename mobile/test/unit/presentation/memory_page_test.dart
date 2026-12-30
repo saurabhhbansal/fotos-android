@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/memory.model.dart';
 import 'package:immich_mobile/presentation/pages/memory.page.dart';
+import 'package:immich_mobile/presentation/widgets/memory/memory_card.widget.dart';
 import 'package:mocktail/mocktail.dart';
 import '../../service.mocks.dart';
 import '../factories/remote_asset_factory.dart';
@@ -65,6 +66,40 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(controller.page, 2);
+
+      await tester.pump(const Duration(milliseconds: 2000));
+    });
+
+    testWidgets('a photo that is hidden meanwhile leaves the memory, and the next one takes its place', (tester) async {
+      final memory = newMemory(type: MemoryTypeEnum.onThisDay, memoryAt: DateTime(2025, 10, 7));
+      final [first, second, third] = memory.assets.map((asset) => asset.id).toList();
+      final visible = StreamController<Set<String>>();
+      addTearDown(visible.close);
+      when(
+        () => context.repository.remoteAsset.repo.watchVisible(any(that: unorderedEquals([first, second, third]))),
+      ).thenAnswer((_) => visible.stream);
+      for (final asset in memory.assets) {
+        when(() => context.service.asset.service.watchAsset(asset)).thenAnswer((_) => const Stream<BaseAsset?>.empty());
+      }
+      List<String> cards() =>
+          tester.widgetList<MemoryCard>(find.byType(MemoryCard)).map((card) => card.asset.id).toList();
+
+      await pumpPage(tester, [memory]);
+      visible.add({first, second, third});
+      await tester.pump();
+      await tester.tapAt(const Offset(760.0, 500.0));
+      await tester.pumpAndSettle();
+      expect(cards(), [second]);
+
+      visible.add({first, third});
+      await tester.pump();
+      await tester.pump();
+      expect(cards(), [third]);
+
+      visible.add({first, second, third});
+      await tester.pump();
+      await tester.pump();
+      expect(cards(), [third], reason: 'after Undo the photo in front stays');
 
       await tester.pump(const Duration(milliseconds: 2000));
     });
