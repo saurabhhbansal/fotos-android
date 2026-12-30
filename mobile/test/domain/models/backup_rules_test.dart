@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/backup_rules.dart';
+import 'package:immich_mobile/platform/background_worker_api.g.dart';
 
 import '../../fixtures/asset.stub.dart';
 
@@ -40,6 +41,13 @@ void main() {
     );
     final mixed = [asset('long', 900), asset('p1'), asset('short', 12), asset('p2'), asset('mid', 45), asset('s2', 12)];
     expect(BackupRules.forShortTime(mixed).map((a) => a.id), ['p1', 'p2', 'short', 's2', 'mid', 'long']);
+  });
+
+  test('what follows a run in the background', () {
+    expect(BackupRules.afterRun(isFinished: true, isTimeUp: true, sent: 0), BackgroundRun.done);
+    expect(BackupRules.afterRun(isFinished: false, isTimeUp: true, sent: 3), BackgroundRun.more);
+    expect(BackupRules.afterRun(isFinished: false, isTimeUp: true, sent: 0), BackgroundRun.retry);
+    expect(BackupRules.afterRun(isFinished: false, isTimeUp: false, sent: 3), BackgroundRun.retry);
   });
 
   test('what stands in the way', () {

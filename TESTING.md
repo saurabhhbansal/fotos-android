@@ -71,6 +71,10 @@ Top bar on **Photos**:
 6. With one very large video among small photos, the photos must not wait for it.
 7. In Android's settings, take the photo permission away or allow only some photos. **Check:** the Backup page says so, offers a way to change it, and no longer shows counts as if all was done.
 8. Tap **View details** under **Remainder**. **Check:** a file that could not be backed up is listed with the reason, how often it was tried, and **Retry**.
+9. With 10 or more photos waiting, tap **Back up now** (or switch the backup on) and leave the app. **Check:** a notification shows the progress, **Stop** in it ends the run, and the backup goes on while the screen is off.
+10. Leave the app while a backup runs that began by itself. **Check:** it goes on for some minutes at a time. Open the app again: it still runs, and no photo is sent twice.
+11. Swipe the app away from the list of recent apps while a backup runs. **Check:** it goes on by itself after a short while.
+12. In the settings of the backup, switch **Continue in background** off. **Check:** the backup stops when you leave the app.
 
 ### B. Editing (non-destructive)
 1. Open a backed-up photo from **Photos**.

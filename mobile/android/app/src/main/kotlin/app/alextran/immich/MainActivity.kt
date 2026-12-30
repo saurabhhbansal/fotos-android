@@ -47,7 +47,7 @@ class MainActivity : FlutterFragmentActivity() {
       flutterEngine.plugins.add(NetworkApiPlugin())
 
       val messenger = flutterEngine.dartExecutor.binaryMessenger
-      val backgroundEngineLockImpl = BackgroundEngineLock(ctx)
+      val backgroundEngineLockImpl = BackgroundEngineLock(ctx, messenger)
       BackgroundWorkerLockApi.setUp(messenger, backgroundEngineLockImpl)
       val nativeSyncApiImpl =
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) < 1) {
@@ -62,7 +62,7 @@ class MainActivity : FlutterFragmentActivity() {
       RemoteImageApi.setUp(messenger, RemoteImagesImpl(ctx))
       SmartApi.setUp(messenger, SmartApiImpl(ctx))
 
-      BackgroundWorkerFgHostApi.setUp(messenger, BackgroundWorkerApiImpl(ctx))
+      BackgroundWorkerFgHostApi.setUp(messenger, BackgroundWorkerApiImpl(ctx, messenger))
       ConnectivityApi.setUp(messenger, ConnectivityApiImpl(ctx))
 
       flutterEngine.plugins.add(ViewIntentPlugin())

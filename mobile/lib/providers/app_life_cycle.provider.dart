@@ -241,7 +241,19 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
 
   Future<void> _performPause() {
     if (_ref.read(authProvider).isAuthenticated) {
-      _ref.read(backupProvider.notifier).stopForegroundBackup(reason: "the app being sent to the background");
+      final (backup, config) = (_ref.read(backupProvider.notifier), _ref.read(appConfigProvider).backup);
+      if (config.enabled && config.continues && CurrentPlatform.isAndroid) {
+        // it goes on, kept alive by the phone for as long as that allows
+        if (backup.mayHaveMore) {
+          unawaited(
+            _ref.read(backgroundWorkerFgServiceProvider).backUpAfterLeaving().catchError((Object error) {
+              _log.warning("Could not go on with the backup in the background", error);
+            }),
+          );
+        }
+      } else {
+        backup.stopForegroundBackup(reason: "the app being sent to the background");
+      }
 
       _ref.read(websocketProvider.notifier).disconnect();
       unawaited(_ref.read(widgetServiceProvider).update());

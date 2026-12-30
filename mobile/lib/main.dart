@@ -258,6 +258,7 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
               .saveNotificationMessage(
                 StaticTranslations.instance.uploading_media,
                 StaticTranslations.instance.backup_background_service_default_notification,
+                StaticTranslations.instance.backup_stop,
               ),
         );
       }

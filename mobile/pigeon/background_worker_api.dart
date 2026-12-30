@@ -22,7 +22,7 @@ class BackgroundWorkerSettings {
 abstract class BackgroundWorkerFgHostApi {
   void enable();
 
-  void saveNotificationMessage(String title, String body);
+  void saveNotificationMessage(String title, String body, String stopLabel);
 
   void configure(BackgroundWorkerSettings settings);
 
@@ -30,6 +30,18 @@ abstract class BackgroundWorkerFgHostApi {
 
   // iOS Only: true when the OS started the process in the background for one of its background tasks
   bool wasLaunchedInBackground();
+
+  // Android only, all below: the backup in the app begins. [isAsked]: somebody started it with a tap.
+  void backupBegan(bool isAsked, int left);
+
+  void backupProgress(String text, int done, int total);
+
+  void backupEnded();
+
+  // The app was left while there is something to back up
+  void backUpAfterLeaving();
+
+  bool isCharging();
 }
 
 @HostApi()
@@ -42,6 +54,23 @@ abstract class BackgroundWorkerBgHostApi {
   void close();
 }
 
+/// How a run in the background ended
+enum BackgroundRun {
+  done,
+
+  /// Something failed that is worth another try soon
+  retry,
+
+  /// Only the time was up: go on right away
+  more,
+}
+
+@FlutterApi()
+abstract class BackupHoldFlutterApi {
+  // "Stop" in the notification of the backup that goes on after the app was left
+  void onStop();
+}
+
 @FlutterApi()
 abstract class BackgroundWorkerFlutterApi {
   // iOS Only: Called when the iOS background upload is triggered
@@ -49,9 +78,8 @@ abstract class BackgroundWorkerFlutterApi {
   void onIosUpload(bool isRefresh, int? maxSeconds);
 
   // Android Only: Called when the Android background upload is triggered
-  // Returns whether the native side needs to retry the run
   @async
-  bool onAndroidUpload(int? maxMinutes);
+  BackgroundRun onAndroidUpload(int? maxMinutes);
 
   @async
   void cancel();

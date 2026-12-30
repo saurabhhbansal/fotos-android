@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
@@ -6,11 +7,16 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/backup_rules.dart';
+import 'package:immich_mobile/domain/services/background_worker.service.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
+import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/platform/background_worker_api.g.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
+import 'package:immich_mobile/services/keep_awake.dart';
 import 'package:immich_mobile/utils/upload_speed_calculator.dart';
 import 'package:logging/logging.dart';
 
@@ -46,15 +52,31 @@ abstract class BackupState with _$BackupState {
 }
 
 final backupProvider = StateNotifierProvider<BackupNotifier, BackupState>((ref) {
-  return BackupNotifier(
+  final notifier = BackupNotifier(
     ref.watch(foregroundUploadServiceProvider),
     ref.watch(backgroundUploadServiceProvider),
     UploadSpeedManager(),
+    phone: ref.watch(backgroundWorkerFgServiceProvider),
   );
+  if (CurrentPlatform.isAndroid) {
+    BackupHoldFlutterApi.setUp(_BackupStop(notifier));
+    ref.onDispose(() => BackupHoldFlutterApi.setUp(null));
+  }
+  return notifier;
 });
 
+/// "Stop" in the notification of the backup
+class _BackupStop extends BackupHoldFlutterApi {
+  final BackupNotifier _backup;
+
+  _BackupStop(this._backup);
+
+  @override
+  void onStop() => _backup.stopForegroundBackup(reason: 'stopped in the notification');
+}
+
 class BackupNotifier extends StateNotifier<BackupState> {
-  BackupNotifier(this._foregroundUploadService, this._backgroundUploadService, this._uploadSpeedManager)
+  BackupNotifier(this._foregroundUploadService, this._backgroundUploadService, this._uploadSpeedManager, {this._phone})
     : super(
         const BackupState(
           totalCount: 0,
@@ -70,7 +92,16 @@ class BackupNotifier extends StateNotifier<BackupState> {
   final ForegroundUploadService _foregroundUploadService;
   final BackgroundUploadService _backgroundUploadService;
   final UploadSpeedManager _uploadSpeedManager;
+
+  /// Keeps the app going after it was left
+  final BackgroundWorkerFgService? _phone;
   Completer<void>? _cancelToken;
+  bool _isAsked = false;
+  bool _hasRun = false;
+  int _left = 0;
+  int _done = 0;
+  DateTime? _lastTold;
+  Timer? _awakeTimer;
   Future<void>? _run;
 
   final _logger = Logger("BackupNotifier");
@@ -119,16 +150,36 @@ class BackupNotifier extends StateNotifier<BackupState> {
     state = state.copyWith(isSyncing: isSyncing);
   }
 
-  Future<void> startForegroundBackup(String userId) async {
+  /// Whether there may be something left to do when the app is left: a backup that runs, or one that never got its turn
+  bool get mayHaveMore => _cancelToken != null || !_hasRun;
+
+  Future<void> _tell(Future<void> Function(BackgroundWorkerFgService phone) say) async {
+    if (_phone case final phone?) {
+      try {
+        await say(phone);
+      } catch (error, stack) {
+        _logger.warning('Could not tell the phone about the backup', error, stack);
+      }
+    }
+  }
+
+  /// [isAsked]: somebody started it with a tap
+  Future<void> startForegroundBackup(String userId, {bool isAsked = false}) async {
     _foregroundUploadService.refreshIssues();
     // a run takes up by itself what is added while it goes on
     if (_run case final run? when _cancelToken?.isCompleted == false) {
+      _isAsked |= isAsked;
       await getBackupStatus(userId);
+      if (isAsked && _cancelToken?.isCompleted == false) {
+        await _begin();
+      }
       return run;
     }
 
     final cancelToken = Completer<void>();
     _cancelToken = cancelToken;
+    _isAsked = isAsked;
+    _hasRun = true;
     final run = _backUp(userId, cancelToken);
     _run = run;
     try {
@@ -137,6 +188,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
       if (_cancelToken == cancelToken) {
         _cancelToken = null;
         _run = null;
+        _end();
       }
     }
   }
@@ -153,10 +205,15 @@ class BackupNotifier extends StateNotifier<BackupState> {
     // Re-baseline the counters against the same DB read that feeds this run's candidate list,
     // otherwise a resume counts duplicate successes against the old baseline (#26215).
     await getBackupStatus(userId);
+    if (cancelToken.isCompleted) {
+      return;
+    }
+    await _begin();
 
     await _foregroundUploadService.uploadCandidates(
       userId,
       cancelToken,
+      isAsked: () => _isAsked,
       callbacks: UploadCallbacks(
         onProgress: _handleForegroundBackupProgress,
         onSuccess: _handleForegroundBackupSuccess,
@@ -167,9 +224,50 @@ class BackupNotifier extends StateNotifier<BackupState> {
     );
   }
 
+  Future<void> _begin() async {
+    _left = state.remainderCount;
+    _done = 0;
+    _lastTold = null;
+    await _tell((phone) => phone.backupBegan(isAsked: _isAsked, left: _left));
+    _awakeTimer ??= Timer.periodic(const Duration(seconds: 15), (_) => unawaited(_lookAtCharger()));
+    await _lookAtCharger();
+  }
+
+  void _end() {
+    _awakeTimer?.cancel();
+    _awakeTimer = null;
+    KeepAwake.set(this, isOn: false);
+    unawaited(_tell((phone) => phone.backupEnded()));
+  }
+
+  /// The screen stays on while the backup runs on the charger.
+  Future<void> _lookAtCharger() => _tell((phone) async {
+    final isCharging = await phone.isCharging();
+    KeepAwake.set(this, isOn: isCharging && _awakeTimer != null);
+  });
+
+  void _countDone() {
+    _done += 1;
+    final now = DateTime.now();
+    if (_lastTold case final last? when now.difference(last) < const Duration(seconds: 1)) {
+      return;
+    }
+    _lastTold = now;
+    final total = max(_left, _done);
+    final text = StaticTranslations.instance.backup_progress(done: _done, total: total);
+    unawaited(_tell((phone) => phone.backupProgress(text, done: _done, total: total)));
+  }
+
+  @override
+  void dispose() {
+    _awakeTimer?.cancel();
+    super.dispose();
+  }
+
   void stopForegroundBackup({required String reason}) {
     if (_cancelToken != null) {
       _logger.info("Foreground backup cancelled: $reason");
+      _end();
     }
     _cancelToken?.complete();
     _cancelToken = null;
@@ -232,6 +330,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
       return;
     }
     state = state.copyWith(backupCount: state.backupCount + 1, remainderCount: state.remainderCount - 1);
+    _countDone();
     _uploadSpeedManager.removeTask(localAssetId);
 
     Future.delayed(const Duration(milliseconds: 1000), () {

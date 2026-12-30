@@ -71,7 +71,7 @@ class _BackupConsentPageState extends ConsumerState<BackupConsentPage> {
     unawaited(
       sync.syncRemote().then((isSynced) async {
         if (isYes && isSynced && user != null) {
-          await backup.startForegroundBackup(user.id);
+          await backup.startForegroundBackup(user.id, isAsked: true);
         }
         await sync.hashAssets();
       }),

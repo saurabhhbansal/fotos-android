@@ -18,5 +18,8 @@ abstract class BackupConfig with _$BackupConfig {
 
     /// The person was asked whether to back up, and answered
     @Default(false) bool decided,
+
+    /// Whether the backup goes on after the app is left
+    @Default(true) bool continues,
   }) = _BackupConfig;
 }

@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
+import 'package:immich_mobile/platform/background_worker_api.g.dart';
 
 /// What stands in the way of a photo. Stored by its place in this list: only add to the end.
 enum BackupIssueKind { network, server, file, phoneStorage, other }
@@ -42,6 +43,14 @@ abstract final class BackupRules {
     ]..sort((a, b) => a.length == b.length ? a.index.compareTo(b.index) : a.length.compareTo(b.length));
     return [...assets.where((asset) => !asset.isVideo), ...videos.map((video) => video.asset)];
   }
+
+  /// What follows a run in the background. When only its time was up, the next one goes on right away, but not after a
+  /// run in which nothing got through: a file too large for one run would keep the phone busy for nothing.
+  static BackgroundRun afterRun({required bool isFinished, required bool isTimeUp, required int sent}) => isFinished
+      ? .done
+      : isTimeUp && sent > 0
+      ? .more
+      : .retry;
 
   static BackupIssueKind kindOf({int? status, Object? error}) => switch (error) {
     FileSystemException(:final osError) => osError?.errorCode == 28 ? .phoneStorage : .file,

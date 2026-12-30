@@ -122,13 +122,20 @@ void main() {
 
   tearDown(() => ctx.dispose());
 
-  Future<bool> run({bool inBackground = true, Completer<void>? cancel, UploadCallbacks? callbacks}) =>
-      sut.uploadCandidates(
-        userId,
-        cancel ?? Completer(),
-        useSequentialUpload: inBackground,
-        callbacks: callbacks ?? const UploadCallbacks(),
-      );
+  Future<bool> run({
+    bool inBackground = true,
+    Completer<void>? cancel,
+    UploadCallbacks? callbacks,
+    bool isAsked = false,
+    bool Function()? isTimeUp,
+  }) => sut.uploadCandidates(
+    userId,
+    cancel ?? Completer(),
+    isAsked: () => isAsked,
+    isTimeUp: isTimeUp,
+    useSequentialUpload: inBackground,
+    callbacks: callbacks ?? const UploadCallbacks(),
+  );
 
   test('a very large file that is still being read holds up nothing else', () async {
     final large = Completer<HashResult?>();
@@ -183,6 +190,11 @@ void main() {
     answers.clear();
     await run();
     expect(sent, ['fine'], reason: 'not before 15 minutes');
+
+    answers['broken'] = () => UploadResult.error(statusCode: 422, errorMessage: 'still');
+    await run(isAsked: true);
+    expect((await ctx.db.backupRepository.getIssues())['broken']?.attempts, 2, reason: 'tried at once when asked');
+    answers.clear();
 
     await sut.uploadManual([asset.copyWith(checksum: 'sha-broken')]);
     expect(sent, ['fine', 'broken']);
@@ -252,6 +264,15 @@ void main() {
     };
     expect(await run(cancel: cancel), isFalse);
     expect(await ctx.db.backupRepository.getIssues(), isEmpty);
+  });
+
+  test('when the time is up the file on its way is finished and no other is begun', () async {
+    await add('1');
+    await add('2', day: 2);
+    expect(await run(isTimeUp: () => sent.isNotEmpty), isFalse);
+    expect(sent, ['2']);
+    expect(await run(), isTrue);
+    expect(sent, ['2', '1']);
   });
 
   test('nothing is sent while a folder to leave out cannot be seen', () async {

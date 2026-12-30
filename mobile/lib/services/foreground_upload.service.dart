@@ -115,12 +115,15 @@ class ForegroundUploadService {
     return _backupRepository.getCandidates(userId, onlyHashed: onlyHashed);
   }
 
-  /// Backs up everything that is due. False: something is left that is worth another run soon.
+  /// Backs up everything that is due. False: something is left that is worth another run soon. [isAsked]: somebody asked
+  /// for it, so what failed is tried without waiting for its time. [isTimeUp]: no further file is begun.
   Future<bool> uploadCandidates(
     String userId,
     Completer<void> cancelToken, {
     UploadCallbacks callbacks = const UploadCallbacks(),
     bool useSequentialUpload = false,
+    bool Function()? isAsked,
+    bool Function()? isTimeUp,
   }) async {
     if (await _isUnsure()) {
       _logger.warning('Nothing is sent: a folder to leave out cannot be seen');
@@ -136,7 +139,8 @@ class ForegroundUploadService {
     var hasEnded = false;
     var isUnfinished = false;
     final generation = _generation;
-    bool shouldStop() => hasEnded || generation != _generation || cancelToken.isCompleted;
+    bool isOver() => isTimeUp?.call() ?? false;
+    bool shouldStop() => hasEnded || generation != _generation || cancelToken.isCompleted || isOver();
 
     Future<void> process(LocalAsset candidate) async {
       tried.add(candidate.id);
@@ -196,7 +200,8 @@ class ForegroundUploadService {
       final now = DateTime.now();
       final candidates = [
         for (final asset in await _backupRepository.getCandidates(userId, onlyHashed: false))
-          if (!tried.contains(asset.id) && (issues[asset.id]?.isDue(now) ?? true)) asset,
+          if (!tried.contains(asset.id) && ((isAsked?.call() ?? false) || (issues[asset.id]?.isDue(now) ?? true)))
+            asset,
       ];
       if (candidates.isEmpty) {
         break;
@@ -209,7 +214,7 @@ class ForegroundUploadService {
         concurrentWorkers: useSequentialUpload ? 1 : 3,
       );
     }
-    return !isUnfinished && !cancelToken.isCompleted;
+    return !isUnfinished && !cancelToken.isCompleted && !isOver();
   }
 
   /// The photo with the SHA-256 of its content. A file that was not read yet is read now, by itself, so that a large one

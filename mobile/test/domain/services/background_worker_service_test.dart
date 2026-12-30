@@ -112,6 +112,7 @@ void main() {
           any(),
           callbacks: any(named: 'callbacks'),
           useSequentialUpload: true,
+          isTimeUp: any(named: 'isTimeUp'),
         ),
       ).thenAnswer((invocation) async {
         await uploads(invocation.namedArguments[#callbacks] as UploadCallbacks);

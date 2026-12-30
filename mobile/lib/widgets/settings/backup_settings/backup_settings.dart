@@ -29,6 +29,7 @@ class BackupSettings extends StatelessWidget {
         if (CurrentPlatform.isAndroid) ...[
           const Divider(),
           SettingGroupTitle(title: context.t.background_options, icon: Icons.charging_station_rounded),
+          const _BackupContinueButton(),
           const _BackupOnlyWhenChargingButton(),
           const _BackupDelaySlider(),
         ],
@@ -207,6 +208,18 @@ class _UseCellularForPhotosButton extends StatelessWidget {
       subtitle: context.t.network_requirement_photos_upload,
     );
   }
+}
+
+class _BackupContinueButton extends StatelessWidget {
+  const _BackupContinueButton();
+
+  @override
+  Widget build(BuildContext context) => _BackupSwitchTile(
+    metadataKey: SettingsKey.backupContinue,
+    selector: (c) => c.backup.continues,
+    title: context.t.backup_continue,
+    subtitle: context.t.backup_continue_description,
+  );
 }
 
 class _BackupOnlyWhenChargingButton extends ConsumerWidget {
