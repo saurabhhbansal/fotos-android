@@ -10,6 +10,7 @@ import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/gallery_permission.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/phone_upkeep.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/permission.provider.dart';
@@ -167,6 +168,7 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
       } else {
         await _safeRun(backgroundManager.hashAssets, "hashAssets");
       }
+      await _safeRun(_ref.read(phoneUpkeepProvider).run, "phoneUpkeep");
 
       if (isAlbumLinkedSyncEnable) {
         await _safeRun(backgroundManager.syncLinkedAlbum, "syncLinkedAlbum");

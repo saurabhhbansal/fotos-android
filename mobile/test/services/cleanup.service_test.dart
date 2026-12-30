@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/freed_asset.model.dart';
 import 'package:immich_mobile/drime/drime_proof.dart';
 import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
@@ -24,15 +25,20 @@ void main() {
 
   late _MockProof proof;
   late _MockSmallCopies smallCopies;
+  late MockFreedAssetRepository freed;
 
-  setUpAll(() => registerFallbackValue(LocalAssetFactory.create()));
+  setUpAll(() {
+    registerFallbackValue(LocalAssetFactory.create());
+    registerFallbackValue((id: '', size: 0));
+  });
 
   setUp(() {
     proof = _MockProof();
     localAssetRepository = MockLocalAssetRepository();
     assetMediaRepository = MockAssetMediaRepository();
     smallCopies = _MockSmallCopies();
-    sut = CleanupService(localAssetRepository, assetMediaRepository, proof, smallCopies);
+    freed = MockFreedAssetRepository();
+    sut = CleanupService(localAssetRepository, assetMediaRepository, proof, smallCopies, freed);
   });
 
   group('CleanupService.removeStoredInDrime', () {
@@ -44,7 +50,7 @@ void main() {
         progress: any(named: 'progress'),
         isCancelled: any(named: 'isCancelled'),
       ),
-    ).thenAnswer((_) async => {for (final id in proven) id: file});
+    ).thenAnswer((_) async => {for (final id in proven) id: (remoteId: 'r$id', file: file)});
 
     setUp(() {
       when(
@@ -54,6 +60,14 @@ void main() {
         () => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash')),
       ).thenAnswer((invocation) async => (invocation.positionalArguments.first as List<String>).toList());
       when(() => localAssetRepository.deleteAssets(any())).thenAnswer((_) async {});
+      when(() => freed.describe(any())).thenAnswer(
+        (call) async => [
+          for (final MapEntry(:key, :value) in (call.positionalArguments.first as Map<String, String>).entries)
+            FreedAsset(id: key, remoteId: value, checksum: 'c$key', name: '$key.jpg', takenAt: DateTime(2026)),
+        ],
+      );
+      when(() => freed.add(any())).thenAnswer((_) async {});
+      when(() => freed.setCopy(any(), any())).thenAnswer((_) async {});
     });
 
     test('removes only what Drime confirmed', () async {
@@ -77,7 +91,7 @@ void main() {
       for (final id in ['a', 'b']) {
         when(() => localAssetRepository.getById(id)).thenAnswer((_) async => assets[id]);
         when(() => smallCopies.make(assets[id]!)).thenAnswer((_) async => files[id]);
-        when(() => smallCopies.keep(files[id]!)).thenAnswer((_) async {});
+        when(() => smallCopies.keep(files[id]!)).thenAnswer((_) async => (id: 'copy of $id', size: 7));
         when(() => smallCopies.discard(files[id]!)).thenAnswer((_) async {});
       }
       when(() => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash'))).thenAnswer((_) async => ['a']);
@@ -85,8 +99,12 @@ void main() {
       expect(await sut.removeStoredInDrime(['a', 'b'], smallCopies: true), (deleted: 1, kept: 0));
       verifyInOrder([
         () => smallCopies.make(assets['b']!),
+        () => freed.describe({'a': 'ra', 'b': 'rb'}),
         () => assetMediaRepository.deleteAll(['a', 'b'], trash: true),
+        () => freed.add(any(that: predicate<Iterable<FreedAsset>>((added) => added.single.remoteId == 'ra'))),
+        () => localAssetRepository.deleteAssets(['a']),
         () => smallCopies.keep(files['a']!),
+        () => freed.setCopy('a', (id: 'copy of a', size: 7)),
         () => smallCopies.discard(files['b']!),
       ]);
       expect(files['a']!.name, 'a (Drime preview).jpg');
@@ -106,7 +124,7 @@ void main() {
       when(() => smallCopies.make(assets['unreadable']!)).thenAnswer((_) async => null);
       when(() => smallCopies.make(assets['broken']!)).thenThrow(Exception('no room'));
       when(() => smallCopies.make(assets['video']!)).thenAnswer((_) async => null);
-      when(() => smallCopies.keep(copy)).thenAnswer((_) async {});
+      when(() => smallCopies.keep(copy)).thenAnswer((_) async => null);
 
       expect(
         await sut.removeStoredInDrime(['made', 'unreadable', 'broken', 'gone', 'video', 'unproven'], smallCopies: true),
@@ -124,7 +142,7 @@ void main() {
         final copy = copies[id] = (file: File('/nowhere/$id'), name: '$id.jpg', taken: DateTime(2026));
         when(() => localAssetRepository.getById(id)).thenAnswer((_) async => asset);
         when(() => smallCopies.make(asset)).thenAnswer((_) async => copy);
-        when(() => smallCopies.keep(copy)).thenAnswer((_) async {});
+        when(() => smallCopies.keep(copy)).thenAnswer((_) async => null);
         when(() => smallCopies.discard(copy)).thenAnswer((_) async {});
       }
       when(() => proof.unchanged(any(), any())).thenAnswer((_) async => ['a']);

@@ -1,23 +1,27 @@
 import 'package:collection/collection.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
+import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/drime/drime_proof.dart';
 import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
+import 'package:immich_mobile/infrastructure/repositories/freed_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/small_copies.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/storage.provider.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
 import 'package:logging/logging.dart';
 
 final cleanupServiceProvider = Provider<CleanupService>((ref) {
-  final localAssets = ref.watch(driftProvider).localAssetRepository;
+  final Drift(localAssetRepository: localAssets, freedAssetRepository: freed) = ref.watch(driftProvider);
   return CleanupService(
     localAssets,
     ref.watch(assetMediaRepositoryProvider),
     DrimeProof(localAssets, ref.watch(storageRepositoryProvider)),
-    SmallCopies(),
+    ref.watch(smallCopiesProvider),
+    freed,
   );
 });
 
@@ -30,8 +34,15 @@ class CleanupService {
 
   final DrimeProof _proof;
   final SmallCopies _smallCopies;
+  final FreedAssetRepository _freed;
 
-  const CleanupService(this._localAssetRepository, this._assetMediaRepository, this._proof, this._smallCopies);
+  const CleanupService(
+    this._localAssetRepository,
+    this._assetMediaRepository,
+    this._proof,
+    this._smallCopies,
+    this._freed,
+  );
 
   /// Removes from this phone what stays in Drime: only files that Drime has just confirmed byte for byte. The rest is
   /// left alone. `kept`: how many that were. With [smallCopies] a small copy of each photo takes its place, and a photo
@@ -58,16 +69,30 @@ class CleanupService {
     for (final part in proven.keys.toList().slices(_deleteBatchSize)) {
       final same = await _proof.unchanged(part, proven);
       changed += part.length - same.length;
-      deleted += await deleteLocalAssets(same, trash: trash);
+      deleted += (await _remove(same, proven, trash: trash)).length;
     }
     return (deleted: deleted, kept: unproven + changed);
+  }
+
+  /// Takes files off this phone, and keeps a record of those that went.
+  Future<Set<String>> _remove(List<String> ids, Map<String, ProvenFile> proven, {required bool trash}) async {
+    if (ids.isEmpty) {
+      return const {};
+    }
+    final records = await _freed.describe({for (final id in ids) id: proven[id]!.remoteId});
+    final gone = (await _assetMediaRepository.deleteAll(ids, trash: trash)).toSet();
+    if (gone.isNotEmpty) {
+      await _freed.add(records.where((asset) => gone.contains(asset.id)));
+      await _localAssetRepository.deleteAssets(gone.toList());
+    }
+    return gone;
   }
 
   /// The small copies are made first, but only get their place when the original went: Android asks the person, who can
   /// say no. Videos go without one, as the setting says. Oldest first: the phone's "recent" views and other apps sort by
   /// when a photo was added, and showed the copies shuffled.
   Future<({int deleted, int kept})> _replace(
-    Map<String, SeenFile> proven, {
+    Map<String, ProvenFile> proven, {
     required bool trash,
     bool Function()? isCancelled,
   }) async {
@@ -105,15 +130,16 @@ class CleanupService {
         if (same.isEmpty) {
           continue;
         }
-        gone = (await _assetMediaRepository.deleteAll(same, trash: trash)).toSet();
-        if (gone.isNotEmpty) {
-          await _localAssetRepository.deleteAssets(gone.toList());
-        }
+        gone = await _remove(same, proven, trash: trash);
         deleted += gone.length;
       } finally {
         // also when something failed: what was made is not left in the app's cache
         for (final MapEntry(key: id, value: copy) in copies.entries) {
-          await (gone.contains(id) ? _smallCopies.keep(copy) : _smallCopies.discard(copy));
+          if (!gone.contains(id)) {
+            await _smallCopies.discard(copy);
+          } else if (await _smallCopies.keep(copy) case final kept?) {
+            await _freed.setCopy(id, kept);
+          }
         }
       }
       if (gone.isEmpty) {

@@ -18,6 +18,7 @@ import 'package:immich_mobile/providers/app_life_cycle.provider.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/phone_upkeep.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/providers/view_intent/view_intent_handler.provider.dart';
 import 'package:immich_mobile/providers/websocket.provider.dart';
@@ -309,6 +310,7 @@ class SplashScreenPageState extends ConsumerState<SplashScreenPage> {
       final backgroundManager = ref.read(backgroundSyncProvider);
       final backupNotifier = ref.read(backupProvider.notifier);
       final lifeCycle = ref.read(appStateProvider.notifier);
+      final upkeep = ref.read(phoneUpkeepProvider);
       final viewIntentHandler = ref.read(viewIntentHandlerProvider);
       final authNotifier = ref.read(authProvider.notifier);
 
@@ -355,6 +357,7 @@ class SplashScreenPageState extends ConsumerState<SplashScreenPage> {
                   } else {
                     await backgroundManager.hashAssets();
                   }
+                  await upkeep.run();
 
                   if (SettingsRepository.instance.appConfig.backup.syncAlbums) {
                     await backgroundManager.syncLinkedAlbum();

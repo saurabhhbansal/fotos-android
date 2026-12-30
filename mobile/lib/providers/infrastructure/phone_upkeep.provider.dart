@@ -1,0 +1,27 @@
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/providers/infrastructure/small_copies.provider.dart';
+import 'package:logging/logging.dart';
+
+final phoneUpkeepProvider = Provider(PhoneUpkeep.new);
+
+/// What is put in order on this phone each time the app has looked at the photos here and in Drime, at the start and when
+/// it comes back to the front.
+class PhoneUpkeep {
+  static final _log = Logger('PhoneUpkeep');
+
+  final Ref _ref;
+
+  const PhoneUpkeep(this._ref);
+
+  Future<void> run() async {
+    await _try('small copies', () => _ref.read(smallCopiesProvider).tidy());
+  }
+
+  Future<void> _try(String what, Future<void> Function() work) async {
+    try {
+      await work();
+    } catch (error, stack) {
+      _log.warning('Upkeep failed: $what', error, stack);
+    }
+  }
+}

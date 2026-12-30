@@ -16,6 +16,7 @@ import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/feature_message.provider.dart';
 import 'package:immich_mobile/providers/gallery_permission.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/phone_upkeep.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/providers/view_intent/view_intent_handler.provider.dart';
 import 'package:immich_mobile/providers/websocket.provider.dart';
@@ -151,10 +152,12 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
   Future<void> _firstSync() async {
     final manager = ref.read(backgroundSyncProvider);
     final viewIntent = ref.read(viewIntentHandlerProvider);
+    final upkeep = ref.read(phoneUpkeepProvider);
     await manager.syncLocal(full: true);
     await manager.syncRemote();
     await viewIntent.flushDeferredViewIntent();
     await manager.hashAssets();
+    await upkeep.run();
     if (SettingsRepository.instance.appConfig.backup.syncAlbums) {
       await manager.syncLinkedAlbum();
     }

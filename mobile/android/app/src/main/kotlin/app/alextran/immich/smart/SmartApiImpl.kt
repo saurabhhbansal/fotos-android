@@ -13,6 +13,7 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -255,32 +256,130 @@ class SmartApiImpl(context: Context) : SmartApi {
     return if (uri == null || uri == Uri.EMPTY) null else ContentUris.parseId(uri).toString()
   }
 
-  override fun removeOwn(name: String, folder: String, callback: (Result<Unit>) -> Unit) {
+  /** Work with the phone's photos, one after the other; [failed] when Android refuses all of it */
+  private fun <T> change(callback: (Result<T>) -> Unit, failed: T, work: () -> T) {
     editor.execute {
+      val result = try {
+        work()
+      } catch (e: Exception) {
+        Log.w("Smart", "Small copies: ${e.javaClass.simpleName}")
+        failed
+      }
+      handler.post { callback(Result.success(result)) }
+    }
+  }
+
+  override fun smallCopies(folder: String, callback: (Result<List<SmallCopyFile>>) -> Unit) =
+    change(callback, emptyList()) {
+      val found = mutableListOf<SmallCopyFile>()
+      ctx.contentResolver.query(
+        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+        arrayOf(
+          MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.DISPLAY_NAME,
+          MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.DATE_MODIFIED,
+        ),
+        "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
+        arrayOf("%$SMALL_COPY%"),
+        null,
+      )?.use {
+        while (it.moveToNext()) {
+          val name = it.getString(2) ?: continue
+          if (it.getString(1)?.endsWith("/$folder/$name") != true) continue
+          // (as the app reads the date of every photo: MessagesImplBase)
+          val taken = it.getLong(4).takeIf { time -> time > 0 } ?: (it.getLong(5) * 1000)
+          found.add(SmallCopyFile(it.getLong(0).toString(), name, it.getLong(3), taken))
+        }
+      }
+      found
+    }
+
+  override fun copyStates(
+    copies: List<SmallCopyFile>,
+    folder: String,
+    callback: (Result<List<SmallCopyState>>) -> Unit,
+  ) = change(callback, copies.map { SmallCopyState.FAILED }) { copies.map { look(it, folder).first } }
+
+  override fun removeCopies(
+    copies: List<SmallCopyFile>,
+    folder: String,
+    trash: Boolean,
+    callback: (Result<List<SmallCopyState>>) -> Unit,
+  ) = change(callback, copies.map { SmallCopyState.FAILED }) {
+    copies.map { copy ->
       try {
-        // Android lets an app remove what it made itself; anything else fails here and stays
-        val all = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.DATE_ADDED)
-        val found = mutableListOf<Long>()
-        val edited = mutableListOf<Pair<Long, File>>()
-        ctx.contentResolver.query(all, columns, "${MediaStore.MediaColumns.DISPLAY_NAME} = ?", arrayOf(name), null)?.use {
-          while (it.moveToNext()) {
-            val path = it.getString(1) ?: continue
-            if (!path.endsWith("/$folder/$name")) continue
-            val id = it.getLong(0)
-            if (isEdited(id, File(path), it.getLong(2))) edited.add(id to File(path)) else found.add(id)
+        val (state, file) = look(copy, folder)
+        val uri = uriOf(copy.id)
+        when (state) {
+          SmallCopyState.EDITED -> makePhoto(uri, file!!, file.name)
+          SmallCopyState.OWN -> return@map remove(uri, trash).also {
+            if (it == SmallCopyState.REMOVED && !trash) seals.edit().remove(copy.id).apply()
           }
+          else -> {}
         }
-        for (id in found) {
-          ctx.contentResolver.delete(ContentUris.withAppendedId(all, id), null, null)
-          seals.edit().remove(id.toString()).apply()
-        }
-        for ((id, file) in edited) makePhoto(ContentUris.withAppendedId(all, id), file, name)
+        state
       } catch (e: Exception) {
         Log.w("Smart", "Not removed: ${e.javaClass.simpleName}")
+        SmallCopyState.FAILED
       }
-      handler.post { callback(Result.success(Unit)) }
     }
+  }
+
+  override fun restoreCopies(ids: List<String>, callback: (Result<List<String>>) -> Unit) =
+    change(callback, emptyList()) {
+      ids.filter { id ->
+        try {
+          if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@filter false
+          val from = Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY) }
+          val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, 0) }
+          ctx.contentResolver.update(uriOf(id), values, from) > 0
+        } catch (e: Exception) {
+          Log.w("Smart", "Not restored: ${e.javaClass.simpleName}")
+          false
+        }
+      }
+    }
+
+  private fun uriOf(id: String): Uri =
+    ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id.toLong())
+
+  /** Android numbers its photos anew after a repair, so the ID alone is not enough: folder and name have to fit, too. */
+  private fun look(copy: SmallCopyFile, folder: String): Pair<SmallCopyState, File?> {
+    val columns = mutableListOf(
+      MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED,
+    )
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) columns.add(MediaStore.MediaColumns.OWNER_PACKAGE_NAME)
+    ctx.contentResolver.query(uriOf(copy.id), columns.toTypedArray(), null, null, null)?.use {
+      if (!it.moveToFirst()) return SmallCopyState.GONE to null
+      val name = it.getString(1)
+      val path = it.getString(0)
+      if (name == null || path == null || !path.endsWith("/$folder/$name") || !isNamed(name, copy.name)) {
+        return SmallCopyState.GONE to null
+      }
+      val file = File(path)
+      return when {
+        !file.exists() -> SmallCopyState.GONE
+        isEdited(copy.id.toLong(), file, it.getLong(2)) -> SmallCopyState.EDITED
+        columns.size > 3 && it.getString(3) != ctx.packageName -> SmallCopyState.FOREIGN
+        else -> SmallCopyState.OWN
+      } to file
+    }
+    return SmallCopyState.FAILED to null
+  }
+
+  /** Android adds " (1)" to a name that is taken already. */
+  private fun isNamed(name: String, given: String): Boolean {
+    val stem = name.substringBeforeLast('.')
+    return stem == given.substringBeforeLast('.') ||
+      stem.replaceFirst(COUNTER, "") == given.substringBeforeLast('.').replaceFirst(COUNTER, "")
+  }
+
+  private fun remove(uri: Uri, trash: Boolean): SmallCopyState {
+    val count = if (trash && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      ctx.contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, 1) }, null, null)
+    } else {
+      ctx.contentResolver.delete(uri, null, null)
+    }
+    return if (count > 0) SmallCopyState.REMOVED else SmallCopyState.FAILED
   }
 
   /**
@@ -355,6 +454,7 @@ class SmartApiImpl(context: Context) : SmartApi {
   private companion object {
     /** In the name of every small copy (SmallCopies.marker in Dart) */
     const val SMALL_COPY = " (Drime preview)"
+    val COUNTER = Regex(" \\(\\d+\\)$")
 
     val executor = Executors.newFixedThreadPool(2)!!
 

@@ -66,6 +66,36 @@ class PackedFile {
   final int length;
 }
 
+/// A small copy in the phone's photos (`SmallCopies`), and the name the app gave it
+class SmallCopyFile {
+  const SmallCopyFile({required this.id, required this.name, this.size = 0, this.taken = 0});
+
+  final String id;
+  final String name;
+  final int size;
+  final int taken;
+}
+
+enum SmallCopyState {
+  /// As the app saved it, and the app may remove it
+  own,
+
+  /// The same, but the app was installed again since: Android asks the person first
+  foreign,
+
+  /// Another app wrote over it. That is somebody's work, and only there.
+  edited,
+
+  /// Not there any more, or no small copy of that name
+  gone,
+
+  /// Removed just now
+  removed,
+
+  /// Android did not let it go
+  failed,
+}
+
 @HostApi()
 abstract class SmartApi {
   /// The picture, its longer side about [edge] at most. null if this phone can't read it.
@@ -86,9 +116,22 @@ abstract class SmartApi {
   @async
   String? save(String path, String name, int taken, String folder);
 
-  /// Removes files that this app itself put into [folder] of DCIM under this name.
+  /// The small copies in [folder] of DCIM, whoever saved them; `name` is what they are called there.
   @async
-  void removeOwn(String name, String folder);
+  List<SmallCopyFile> smallCopies(String folder);
+
+  /// How it is with each of these [copies], in the same order
+  @async
+  List<SmallCopyState> copyStates(List<SmallCopyFile> copies, String folder);
+
+  /// Removes those of [copies] that are `own`, into the phone's trash if [trash]. One that is `edited` is made a photo of
+  /// its own. What became of each, in the same order.
+  @async
+  List<SmallCopyState> removeCopies(List<SmallCopyFile> copies, String folder, bool trash);
+
+  /// Out of the phone's trash again, as far as the app put them there. Returns the IDs of those that are back.
+  @async
+  List<String> restoreCopies(List<String> ids);
 
   /// Space left for photos, in bytes
   int freeSpace();

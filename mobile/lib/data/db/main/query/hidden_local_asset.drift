@@ -1,0 +1,16 @@
+import '../table/local/asset.dart';
+import '../table/remote/asset.dart';
+
+-- Files on this phone whose photo is in the locked folder (visibility 3), and the motion part of one. They are there until
+-- Hide got them off the phone, also when another device hid the photo.
+CREATE VIEW hidden_local_asset AS
+SELECT lae.id AS asset_id
+FROM remote_asset_entity rae
+INNER JOIN local_asset_entity lae ON lae.checksum = rae.checksum
+WHERE rae.visibility = 3
+UNION
+SELECT lae.id AS asset_id
+FROM remote_asset_entity still
+INNER JOIN remote_asset_entity motion ON motion.id = still.live_photo_video_id
+INNER JOIN local_asset_entity lae ON lae.checksum = motion.checksum
+WHERE still.visibility = 3;

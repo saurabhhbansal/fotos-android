@@ -9,6 +9,9 @@ import 'package:immich_mobile/infrastructure/repositories/storage.repository.dar
 /// after an edit can't set it.
 typedef SeenFile = ({String path, int size, DateTime modified, DateTime changed});
 
+/// A file of this phone that Drime confirmed, and the item there that holds it
+typedef ProvenFile = ({String remoteId, SeenFile file});
+
 /// Before a photo leaves this phone because Drime has it: Drime reads its copy and compares it byte for byte with the file
 /// here. What it can't confirm now stays on the phone.
 class DrimeProof {
@@ -19,7 +22,7 @@ class DrimeProof {
 
   /// Those of [localIds] that may go, in the same order, with their file as it was before it was read. [uploaded]: photos sent just now, which the app's own listing may
   /// not have yet. None if [isCancelled] says so on the way.
-  Future<Map<String, SeenFile>> proven(
+  Future<Map<String, ProvenFile>> proven(
     List<String> localIds, {
     Map<String, String> uploaded = const {},
     void Function(int done, int total)? progress,
@@ -68,16 +71,16 @@ class DrimeProof {
     }
     return {
       for (final id in localIds)
-        if (proven.contains(id)) id: seen[id]!,
+        if (proven.contains(id)) id: (remoteId: inDrime[id]!, file: seen[id]!),
     };
   }
 
   /// Those of [ids] whose file is still the one that was compared: asked right before they go, because comparing many takes a
   /// while. One that is gone meanwhile is not among them.
-  Future<List<String>> unchanged(Iterable<String> ids, Map<String, SeenFile> seen) async {
+  Future<List<String>> unchanged(Iterable<String> ids, Map<String, ProvenFile> proven) async {
     final same = <String>[];
     for (final id in ids) {
-      final before = seen[id];
+      final before = proven[id]?.file;
       if (before != null && before.size >= 0 && await look(before.path) == before) {
         same.add(id);
       }
