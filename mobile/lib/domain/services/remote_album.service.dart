@@ -107,9 +107,9 @@ class RemoteAlbumService {
     if (userId != null) {
       switch (filterMode) {
         case QuickFilterMode.myAlbums:
-          filtered = filtered.where((album) => album.ownerId == userId).toList();
-        case QuickFilterMode.sharedWithMe:
-          filtered = filtered.where((album) => album.ownerId != userId).toList();
+          filtered = filtered.where((album) => album.ownerId == userId && !SharedAlbums.isId(album.id)).toList();
+        case QuickFilterMode.shared:
+          filtered = filtered.where((album) => album.ownerId != userId || SharedAlbums.isId(album.id)).toList();
         case QuickFilterMode.all:
           break;
       }
