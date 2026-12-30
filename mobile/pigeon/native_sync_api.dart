@@ -157,6 +157,11 @@ abstract class NativeSyncApi {
   @async
   bool restoreFromTrashById(String mediaId, int type);
 
+  /// These [images] and [videos] out of the phone's trash at once. Android asks first unless the app may manage media.
+  /// Android 11 and later; false: it was not done.
+  @async
+  bool restoreFromTrash(List<String> images, List<String> videos);
+
   /// The IDs of [images] and [videos] in the gallery. Android 11 and later; false: it was not done.
   @async
   bool setFavorites(List<String> images, List<String> videos, bool isFavorite);

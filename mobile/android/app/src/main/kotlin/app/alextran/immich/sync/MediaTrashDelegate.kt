@@ -46,12 +46,24 @@ class MediaTrashDelegate(
       return
     }
 
-    restoreUri(ContentUris.withAppendedId(contentUriForType(type.toInt()), id), callback)
+    restoreUris(listOf(ContentUris.withAppendedId(contentUriForType(type.toInt()), id)), callback)
   }
 
+  fun restoreFromTrash(images: List<String>, videos: List<String>, callback: (Result<Boolean>) -> Unit) {
+    val uris = urisOf(images, 1) + urisOf(videos, 2)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || uris.isEmpty() || pendingResult != null) {
+      callback(Result.success(false))
+      return
+    }
+    restoreUris(uris, callback)
+  }
+
+  private fun urisOf(ids: List<String>, type: Int): List<Uri> =
+    ids.mapNotNull { it.toLongOrNull() }.map { ContentUris.withAppendedId(contentUriForType(type), it) }
+
   @RequiresApi(Build.VERSION_CODES.R)
-  private fun restoreUri(
-    contentUri: Uri,
+  private fun restoreUris(
+    contentUris: List<Uri>,
     callback: (Result<Boolean>) -> Unit,
   ) {
     val activity = activityBinding?.activity
@@ -61,7 +73,7 @@ class MediaTrashDelegate(
     }
 
     try {
-      val pendingIntent = MediaStore.createTrashRequest(ctx.contentResolver, listOf(contentUri), false)
+      val pendingIntent = MediaStore.createTrashRequest(ctx.contentResolver, contentUris, false)
       pendingResult = callback
       activity.startIntentSenderForResult(
         pendingIntent.intentSender,

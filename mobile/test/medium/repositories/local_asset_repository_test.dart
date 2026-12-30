@@ -195,6 +195,16 @@ void main() {
       expect(await sut.getUnreadTwins(of: ['2', 'unread 400']), ['unread 200']);
     });
 
+    test('tells the folder of a file', () async {
+      final album = await ctx.newLocalAlbum(name: 'Camera');
+      await ctx.newLocalAsset(id: '1');
+      await ctx.newLocalAsset(id: '2');
+      await ctx.newLocalAlbumAsset(albumId: album.id, assetId: '1');
+
+      final files = await sut.getFiles(['1', '2', 'unknown']);
+      expect({for (final (:asset, :folder) in files) asset.id: folder}, {'1': 'Camera', '2': null});
+    });
+
     test('includes favorites when keepFavorites is false', () async {
       final remoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       final favoriteAsset = await ctx.newLocalAsset(

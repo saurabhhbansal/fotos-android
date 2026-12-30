@@ -272,6 +272,11 @@ class CleanupService {
     );
   }
 
+  /// Undo of [deleteLocalAssets]: out of the phone's trash again, with [smallCopies] of [foreignSmallCopies]. false:
+  /// Android did not allow it.
+  Future<bool> restoreLocalAssets(List<LocalAsset> assets, {List<String> smallCopies = const []}) =>
+      _assetMediaRepository.restoreAllFromTrash(assets, pictures: smallCopies);
+
   Future<int> deleteLocalAssets(List<String> localIds, {bool trash = true}) async {
     if (localIds.isEmpty) {
       return 0;

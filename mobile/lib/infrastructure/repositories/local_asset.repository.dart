@@ -19,6 +19,9 @@ class RemovalCandidatesResult {
   const RemovalCandidatesResult({required this.assets, required this.totalBytes});
 }
 
+/// A photo on this phone, and the folder it is in
+typedef PhoneFile = ({LocalAsset asset, String? folder});
+
 @DriftAccessor()
 class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepositoryMixin {
   LocalAssetRepository(super.attachedDatabase);
@@ -68,6 +71,26 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
       found.addAll(await query.map((row) => row.read(local.id)!).get());
     }
     return found;
+  }
+
+  /// These files, each with its folder
+  Future<List<PhoneFile>> getFiles(Iterable<String> ids) async {
+    final (local, albums, inAlbum) = (_db.localAssetEntity, _db.localAlbumEntity, _db.localAlbumAssetEntity);
+    final found = <String, PhoneFile>{};
+    for (final slice in ids.toSet().slices(kDriftMaxChunk)) {
+      final query =
+          local.select().join([
+              leftOuterJoin(inAlbum, inAlbum.assetId.equalsExp(local.id), useColumns: false),
+              leftOuterJoin(albums, albums.id.equalsExp(inAlbum.albumId)),
+            ])
+            ..where(local.id.isIn(slice))
+            ..orderBy([OrderingTerm.asc(albums.name), OrderingTerm.asc(local.id)]);
+      for (final row in await query.get()) {
+        final asset = row.readTable(local).toDto();
+        found[asset.id] ??= (asset: asset, folder: row.readTableOrNull(albums)?.name);
+      }
+    }
+    return found.values.toList();
   }
 
   Stream<LocalAsset?> watch(String id) => _assetSelectable(id).watchSingleOrNull();
