@@ -37,6 +37,7 @@ enum TimelineOrigin {
   folder,
   recentlyAdded,
   featured,
+  category,
 }
 
 class TimelineFactory {
