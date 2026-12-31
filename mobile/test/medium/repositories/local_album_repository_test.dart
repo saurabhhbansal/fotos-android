@@ -78,6 +78,78 @@ void main() {
     });
   });
 
+  group('a folder that was renamed', () {
+    late List<LocalAsset> photos;
+    LocalAlbum folder(String id, String name) => LocalAlbum(id: id, name: name, updatedAt: DateTime(2026));
+
+    Future<BackupScope> scope() async => BackupScope.read(
+      (await (ctx.db.select(
+        ctx.db.settingsEntity,
+      )..where((row) => row.key.equals(SettingsKey.backupScope.name))).getSingle()).value,
+    )!;
+
+    Future<void> choose(BackupScope scope) => ctx.db
+        .into(ctx.db.settingsEntity)
+        .insertOnConflictUpdate(
+          SettingsEntityCompanion.insert(key: SettingsKey.backupScope.name, value: .new(scope.write())),
+        );
+
+    List<LocalAsset> again(int count) => [
+      for (final photo in photos.take(count)) photo.copyWith(id: 'new ${photo.id}'),
+    ];
+
+    setUp(() async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      photos = [for (var i = 0; i < 4; i++) _localAsset('$i', updatedAt: DateTime(2025)).copyWith(name: 'IMG_$i.jpg')];
+      await sut.upsert(folder('1', 'Private'), toUpsert: photos);
+      await sut.upsert(folder('2', 'Camera'));
+    });
+
+    test('stays left out, and its photos are never among those to send', () async {
+      await choose(const BackupScope(leftOut: [(id: '1', name: 'Private')]));
+      final now = [folder('2', 'Camera'), folder('9', 'Secret')];
+      await sut.lookForGone(now);
+      await sut.upsert(now.last, toUpsert: again(4));
+      expect(await scope(), const BackupScope(leftOut: [(id: '9', name: 'Secret')]));
+      final album = (await sut.getAll()).firstWhere((album) => album.id == '9');
+      expect(album.backupSelection, BackupSelection.excluded);
+    });
+
+    test('stays chosen, also when only the changes were read', () async {
+      await choose(const BackupScope(only: true, chosen: [(id: '1', name: 'Private')]));
+      final now = [folder('2', 'Camera'), folder('9', 'Secret')];
+      await sut.lookForGone(now);
+      await sut.updateAll(now);
+      await sut.processDelta(
+        updates: again(3),
+        deletes: const [],
+        assetAlbums: {
+          for (final photo in again(3)) photo.id: ['9'],
+        },
+      );
+      expect((await scope()).chosen, [(id: '9', name: 'Secret')]);
+      final album = (await sut.getAll()).firstWhere((album) => album.id == '9');
+      expect(album.backupSelection, BackupSelection.selected);
+    });
+
+    test('is not taken for a copy of it, nor for one with a few of its photos', () async {
+      const chosen = BackupScope(only: true, chosen: [(id: '1', name: 'Private')]);
+      await choose(chosen);
+      await sut.lookForGone([folder('1', 'Private'), folder('9', 'Copy')]);
+      await sut.upsert(folder('9', 'Copy'), toUpsert: again(4));
+      expect(await scope(), chosen);
+      await sut.lookForGone([folder('9', 'Copy'), folder('8', 'Few')]);
+      await sut.upsert(folder('8', 'Few'), toUpsert: [again(1).single.copyWith(id: 'x')]);
+      expect(await scope(), chosen);
+    });
+
+    test('another one with the name takes the place of one that is gone', () async {
+      await choose(const BackupScope(only: true, chosen: [(id: '1', name: 'Private')]));
+      await sut.updateAll([folder('2', 'Camera'), folder('7', 'Private')]);
+      expect({for (final album in await sut.getAll()) album.id: album.backupSelection}['7'], BackupSelection.selected);
+    });
+  });
+
   group('upsert', () {
     final album = LocalAlbum(id: 'album', name: 'Camera', updatedAt: DateTime(2024));
 

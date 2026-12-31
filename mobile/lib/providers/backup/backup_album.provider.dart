@@ -31,7 +31,9 @@ typedef KindCounts = List<({String folder, Set<BackupKind> kinds, int count})>;
 extension BackupScopeCount on BackupScope {
   /// How many of the photos on this phone belong to the backup
   ({int count, int total}) count(KindCounts photos, Iterable<LocalAlbum> folders) {
-    final selections = this.selections([for (final folder in folders) (id: folder.id, name: folder.name)]);
+    final selections = this.selections([
+      for (final folder in folders) (id: folder.id, name: folder.name),
+    ], empty: folders.gone);
     var (count, total) = (0, 0);
     for (final group in photos) {
       total += group.count;
@@ -41,6 +43,14 @@ extension BackupScopeCount on BackupScope {
     }
     return (count: count, total: total);
   }
+}
+
+extension GoneFolders on Iterable<LocalAlbum> {
+  /// Android has no empty folders of photos: these are only listed because they were chosen.
+  Set<String> get gone => {
+    for (final folder in this)
+      if (folder.assetCount == 0) folder.id,
+  };
 }
 
 class BackupAlbumNotifier extends StateNotifier<List<LocalAlbum>> {

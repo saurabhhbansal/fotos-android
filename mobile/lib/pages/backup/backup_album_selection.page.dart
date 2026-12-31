@@ -130,8 +130,12 @@ class _BackupAlbumSelectionPageState extends ConsumerState<BackupAlbumSelectionP
   Widget build(BuildContext context) {
     final t = context.t;
     final albums = ref.watch(backupAlbumProvider);
-    final folders = [for (final album in albums) (id: album.id, name: album.name)];
+    final folders = [
+      for (final album in albums)
+        if (album.assetCount > 0) (id: album.id, name: album.name),
+    ];
     final selections = _scope.selections(folders);
+    final missing = _scope.missing(folders);
     final photos = ref.watch(backupKindsProvider).valueOrNull ?? const [];
     final (:count, :total) = _scope.count(photos, albums);
     final kinds = {
@@ -146,7 +150,7 @@ class _BackupAlbumSelectionPageState extends ConsumerState<BackupAlbumSelectionP
     ];
     final shown = [
       for (final album in albums)
-        if (album.name.toLowerCase().contains(_search.toLowerCase())) album,
+        if (album.assetCount > 0 && album.name.toLowerCase().contains(_search.toLowerCase())) album,
     ];
 
     Widget heading(String text) => Padding(
@@ -232,7 +236,16 @@ class _BackupAlbumSelectionPageState extends ConsumerState<BackupAlbumSelectionP
                           subtitle: Text(t.items_count(count: kinds[kind]!)),
                           onChanged: (value) => setState(() => _scope = _scope.pick(kind.pick, value == true, folders)),
                         ),
-                      if (shown.isNotEmpty) heading(t.backup_scope_folders_title),
+                      if (shown.isNotEmpty || missing.isNotEmpty) heading(t.backup_scope_folders_title),
+                      for (final folder in missing)
+                        CheckboxListTile(
+                          key: ValueKey('missing ${folder.id}'),
+                          value: true,
+                          controlAffinity: .leading,
+                          title: Text(folder.name),
+                          subtitle: Text(t.backup_scope_not_found, style: TextStyle(color: context.colorScheme.error)),
+                          onChanged: (_) => setState(() => _scope = _scope.pick(folder, false, folders)),
+                        ),
                     ],
                   );
                 }

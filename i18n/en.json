@@ -905,6 +905,7 @@
   "backup_scope_folders_title": "Folders",
   "backup_scope_leave_out": "Leave out",
   "backup_scope_leave_out_hint": "New folders are backed up, too, unless you tick them here. A photo of a ticked kind stays out, whatever folder it is in. Everything already in Drime stays there.",
+  "backup_scope_not_found": "Not found on this phone",
   "backup_scope_nothing": "Nothing chosen yet",
   "backup_scope_only": "Only {folders}",
   "backup_scope_title": "What to back up",

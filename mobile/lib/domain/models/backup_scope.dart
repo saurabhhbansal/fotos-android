@@ -72,14 +72,29 @@ class BackupScope {
   /// Ticked in the list that counts now
   bool isPicked(BackupFolder folder, Iterable<BackupFolder> all) => _has(picks, folder, {for (final f in all) f.id});
 
+  /// Folders of the list that counts now which are not among [all], the ones on the phone
+  List<BackupFolder> missing(Iterable<BackupFolder> all) => [
+    for (final pick in picks)
+      if (!_isKind(pick) && !all.any((folder) => _has([pick], folder, {for (final f in all) f.id}))) pick,
+  ];
+
+  /// The folder with the id [old] is called [now], in both lists
+  BackupScope renamed(String old, BackupFolder now) {
+    List<BackupFolder> list(List<BackupFolder> folders) => [
+      for (final folder in folders) folder.id == old ? now : folder,
+    ];
+    return copyWith(chosen: list(chosen), leftOut: list(leftOut));
+  }
+
   /// Whether one of the folders to leave out is not among the [visible] ones
   bool misses(Iterable<BackupFolder> visible) => leftOut.any(
     (pick) => !_isKind(pick) && !visible.any((folder) => folder.id == pick.id || folder.name == pick.name),
   );
 
-  /// The folders as they count now, by id. New ones are backed up unless only some are.
-  Map<String, BackupSelection> selections(Iterable<BackupFolder> all) {
-    final ids = {for (final folder in all) folder.id};
+  /// The folders as they count now, by id. New ones are backed up unless only some are. [empty]: folders the phone may no
+  /// longer have. Another one with the name of such a folder takes its place.
+  Map<String, BackupSelection> selections(Iterable<BackupFolder> all, {Set<String> empty = const {}}) {
+    final ids = {for (final folder in all) folder.id}..removeAll(empty);
     return {
       for (final folder in all)
         folder.id: only

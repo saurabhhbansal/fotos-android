@@ -69,6 +69,7 @@ class LocalSyncService {
       _log.fine("Delta deleted: ${delta.deletes.length}");
 
       final deviceAlbums = await _nativeSyncApi.getAlbums();
+      await _localAlbumRepository.lookForGone(deviceAlbums.toLocalAlbums());
       await _localAlbumRepository.updateAll(deviceAlbums.toLocalAlbums());
       final newAssets = delta.updates.toLocalAssets();
       await _localAlbumRepository.processDelta(
@@ -136,6 +137,7 @@ class LocalSyncService {
       final Stopwatch stopwatch = Stopwatch()..start();
 
       final deviceAlbums = await _nativeSyncApi.getAlbums();
+      await _localAlbumRepository.lookForGone(deviceAlbums.toLocalAlbums());
       final dbAlbums = await _localAlbumRepository.getAll(sortBy: {SortLocalAlbumsBy.id});
 
       await diffSortedLists(
