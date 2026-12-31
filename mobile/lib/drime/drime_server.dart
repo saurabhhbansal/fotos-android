@@ -33,6 +33,7 @@ import 'package:immich_mobile/drime/smart/face_groups.dart';
 import 'package:immich_mobile/drime/smart/people.dart';
 import 'package:immich_mobile/drime/smart/people_edits.dart';
 import 'package:immich_mobile/drime/smart/people_fit.dart';
+import 'package:immich_mobile/drime/smart/pixels.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_reader.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
@@ -453,6 +454,8 @@ class DrimeServer {
           final id => library.entry(id),
         };
         return _reply(request, {'fps': entry == null ? null : await details.frameRate(entry)});
+      case 'POST /api/drime/text':
+        return _readText(request);
       case 'POST /api/drime/edits':
         return _edits(request);
       case 'POST /api/drime/look':

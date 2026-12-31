@@ -8,6 +8,7 @@ concurrent = "1.2.0"
 guava = "33.3.1-android"
 glide = "4.16.0"
 onnxruntime = "1.32.0"
+zxing = "3.6.0"
 exifinterface = "1.4.1"
 serialization-json = "1.8.1"
 glance = "1.1.1"
@@ -46,6 +47,8 @@ compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling", version.ref = 
 compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "material3" }
 lifecycle-runtime-ktx = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycle" }
 material = { module = "com.google.android.material:material", version.ref = "material" }
+
+zxing = { module = "com.google.zxing:core", version.ref = "zxing" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

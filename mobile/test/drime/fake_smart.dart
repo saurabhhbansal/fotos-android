@@ -49,6 +49,9 @@ class FakeLooker implements SmartLooker {
   Future<Float32List?> sentence(String text) async => sentences[text] ?? direction(999);
 
   @override
+  Future<List<SeenLine>?> read(Pixels picture) async => pictures[picture.bytes.first]?.lines;
+
+  @override
   Future<void> close() async {}
 }
 

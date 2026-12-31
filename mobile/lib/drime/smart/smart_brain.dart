@@ -14,6 +14,9 @@ import 'package:immich_mobile/drime/smart/smart_reader.dart';
 abstract interface class SmartLooker {
   Future<SeenPicture?> look(Pixels picture);
   Future<Float32List?> sentence(String text);
+
+  /// Only the text on it
+  Future<List<SeenLine>?> read(Pixels picture);
   Future<void> close();
 }
 
@@ -44,6 +47,9 @@ class SmartBrain implements SmartLooker {
 
   @override
   Future<Float32List?> sentence(String text) async => await _ask(text) as Float32List?;
+
+  @override
+  Future<List<SeenLine>?> read(Pixels picture) async => await _ask((text: picture)) as List<SeenLine>?;
 
   Future<Object?> _ask(Object what) async {
     _resting?.cancel();
@@ -113,6 +119,8 @@ class SmartBrain implements SmartLooker {
         switch (what) {
           case final Pixels picture:
             result = (reader ??= open()).look(picture);
+          case (text: final Pixels picture):
+            result = (reader ??= open()).read(picture);
           case final String text:
             result = (reader ??= open()).vectorOfText(text);
           case null:

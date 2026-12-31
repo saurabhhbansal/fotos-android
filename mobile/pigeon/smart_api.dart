@@ -66,6 +66,14 @@ class PackedFile {
   final int length;
 }
 
+/// A QR code: what it says, and x and y in pixels of the middles of its marks bottom left, top left and top right
+class PictureCode {
+  const PictureCode({required this.text, required this.points});
+
+  final String text;
+  final List<double> points;
+}
+
 /// A small copy in the phone's photos (`SmallCopies`), and the name the app gave it
 class SmallCopyFile {
   const SmallCopyFile({required this.id, required this.name, this.size = 0, this.taken = 0});
@@ -105,6 +113,10 @@ abstract class SmartApi {
   /// A JPEG of it, its longer side [size] at most; of the part [left], [top], [right], [bottom] (from 0 to 1) if given.
   @async
   Uint8List? jpeg(PictureSource source, int size, List<double>? part);
+
+  /// The QR codes on a picture, given as red, green, blue and alpha of every pixel
+  @async
+  List<PictureCode> codes(Uint8List pixels, int width, int height);
 
   /// Writes the edited photo as a JPEG to [path], with date, place and camera of the original; its longer side [edge] at
   /// most, if given. false: can't be read.

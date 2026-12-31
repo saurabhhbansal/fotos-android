@@ -2760,6 +2760,22 @@ void main() {
       expect(await ctx.db.peopleDatabaseRepository.watchAll().first, isEmpty);
     });
 
+    test('the text of a picture on the screen is read, and nothing of it is kept', () async {
+      Future<http.Response> read(int first, {int width = 2, int height = 1}) =>
+          client.post(uri('/api/drime/text?width=$width&height=$height'), body: [first, ...List.filled(7, 0)]);
+      await syncNow();
+      final response = await read(5);
+      expect(response.statusCode, 200);
+      final lines = jsonDecode(response.body)['lines'] as List;
+      expect([for (final line in lines) line['text']], ['HOTEL SUNRISE', 'Total 184.50']);
+      expect(lines.first['corners'], hasLength(8));
+      expect(server.index!.store.done(), isEmpty);
+      expect((await read(5, width: 3)).statusCode, 400);
+      expect((await read(5, width: 0)).statusCode, 400);
+      // nothing can be read
+      expect((await read(99)).statusCode, 500);
+    });
+
     test('featured photos: nothing unwanted, hidden or not looked at yet', () async {
       Future<List<String>> featured([Map<String, Object?> body = const {}]) async {
         final response = await client.post(uri('/api/drime/featured'), body: jsonEncode(body));

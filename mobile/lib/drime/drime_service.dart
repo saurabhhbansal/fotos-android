@@ -4,10 +4,12 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui';
 
+import 'package:collection/collection.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:immich_mobile/domain/models/picture_text.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/drime/agents/agent_center.dart';
 import 'package:immich_mobile/drime/agents/cloudflare.dart';
@@ -448,6 +450,38 @@ class DrimeService {
 
   /// Pictures a second of a video in Drime. null: not known
   Future<double?> frameRate(String asset) async => ((await call('frames', {'id': asset}))['fps'] as num?)?.toDouble();
+
+  /// The lines of text on a picture, from its red, green, blue and alpha
+  Future<List<PictureMark>> readText(({int width, int height, Uint8List bytes}) picture) async {
+    final client = HttpClient();
+    try {
+      final request = await client.postUrl(
+        site.resolve('/api/drime/text?width=${picture.width}&height=${picture.height}'),
+      );
+      request.headers
+        ..set(HttpHeaders.authorizationHeader, 'Bearer $secret')
+        ..contentType = ContentType.binary;
+      request
+        ..contentLength = picture.bytes.length
+        ..add(picture.bytes);
+      final response = await request.close();
+      final json = jsonDecode(await utf8.decodeStream(response)) as Map<String, dynamic>;
+      if (response.statusCode != HttpStatus.ok) {
+        throw DrimeException(response.statusCode, '${json['message']}');
+      }
+      return [
+        for (final line in json['lines'] as List)
+          (
+            text: line['text'] as String,
+            corners: [
+              for (final [x, y] in (line['corners'] as List).cast<num>().slices(2)) Offset(x.toDouble(), y.toDouble()),
+            ],
+          ),
+      ];
+    } finally {
+      client.close(force: true);
+    }
+  }
 
   /// What the editor did to a photo; no recipe: nothing. `isUnknown`: a later version of the app edited it, and this one
   /// can't tell how.

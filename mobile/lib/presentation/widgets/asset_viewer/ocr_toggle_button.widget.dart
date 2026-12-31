@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
+import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
+import 'package:immich_mobile/providers/asset_viewer/picture_text.provider.dart';
 
 class OcrToggleButton extends ConsumerWidget {
   final BaseAsset asset;
@@ -11,13 +12,12 @@ class OcrToggleButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final asset = this.asset;
-    final hasOcr = asset is RemoteAsset && ref.watch(Store.ocr.forAsset(asset.id)).valueOrNull?.isNotEmpty == true;
+    final text = ref.watch(pictureTextProvider((asset: asset, size: context.sizeData))).valueOrNull;
     final showingOcr = ref.watch(assetViewerProvider.select((s) => s.showingOcr));
 
     return AnimatedSwitcher(
       duration: Durations.short4,
-      child: !hasOcr
+      child: text == null || text.isEmpty
           ? const SizedBox.shrink()
           : Align(
               alignment: Alignment.centerRight,
@@ -29,9 +29,14 @@ class OcrToggleButton extends ConsumerWidget {
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: ref.watch(assetViewerProvider.notifier).toggleOcr,
-                    child: const Padding(
-                      padding: EdgeInsets.all(10.0),
-                      child: Icon(Icons.text_fields_rounded, size: 22, color: Colors.white),
+                    child: Padding(
+                      padding: const EdgeInsets.all(10.0),
+                      child: Icon(
+                        text.lines.isEmpty ? Icons.qr_code_2 : Icons.text_fields_rounded,
+                        size: 22,
+                        color: Colors.white,
+                        semanticLabel: context.t.photo_text_show,
+                      ),
                     ),
                   ),
                 ),

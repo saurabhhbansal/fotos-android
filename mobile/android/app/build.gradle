@@ -101,6 +101,7 @@ dependencies {
   implementation libs.guava
   implementation libs.glide
   implementation libs.onnxruntime
+  implementation libs.zxing
   implementation libs.exifinterface
   implementation libs.kotlinx.serialization.json
 

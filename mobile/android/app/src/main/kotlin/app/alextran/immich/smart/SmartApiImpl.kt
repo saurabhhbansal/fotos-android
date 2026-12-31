@@ -135,6 +135,18 @@ class SmartApiImpl(context: Context) : SmartApi {
     }
   }
 
+  override fun codes(pixels: ByteArray, width: Long, height: Long, callback: (Result<List<PictureCode>>) -> Unit) {
+    executor.execute {
+      val found = try {
+        PictureCodes.find(pixels, width.toInt(), height.toInt())
+      } catch (e: Exception) {
+        Log.w("Smart", "No codes: ${e.javaClass.simpleName}")
+        emptyList()
+      }
+      handler.post { callback(Result.success(found)) }
+    }
+  }
+
   override fun edit(source: PictureSource, edit: PictureEdit, path: String, edge: Long?, callback: (Result<Boolean>) -> Unit) {
     editor.execute {
       val isDone = try {
