@@ -108,11 +108,31 @@ void main() {
       });
     });
 
-    test('does not ask for videos when photos was refused', () async {
-      stubPermissions({.photos: .permanentlyDenied});
+    test('asks for photos and videos with one question', () async {
+      when(
+        () => mocks.permission.repo.requestAll(any()),
+      ).thenAnswer((_) async => {.photos: .limited, .videos: .limited, .mediaLocation: .granted});
+
+      expect(await sut.requestGallery(), DevicePermissionStatus.limited);
+      verify(() => mocks.permission.repo.requestAll(const [.photos, .videos, .mediaLocation])).called(1);
+      verifyNever(() => mocks.permission.repo.request(any()));
+    });
+
+    test('says so when photos was refused for good', () async {
+      when(
+        () => mocks.permission.repo.requestAll(any()),
+      ).thenAnswer((_) async => {.photos: .permanentlyDenied, .videos: .denied, .mediaLocation: .denied});
 
       expect(await sut.requestGallery(), DevicePermissionStatus.permanentlyDenied);
-      verifyNever(() => mocks.permission.repo.request(.videos));
+      verifyNever(() => mocks.permission.repo.request(any()));
+    });
+
+    test('asks for the storage before Android 13', () async {
+      when(mocks.permission.getAndroidSdkVersion).thenAnswer((_) async => 32);
+      stubPermissions({.storage: .granted, .mediaLocation: .granted});
+
+      expect(await sut.requestGallery(), DevicePermissionStatus.granted);
+      verifyNever(() => mocks.permission.repo.requestAll(any()));
     });
   });
 }
