@@ -75,6 +75,7 @@ void main() {
   Future<bool> Function(({String? localId, String? path}) original, EditRecipe recipe, String path)? edit;
   FakeLooker? looker;
   late FakePhone phone;
+  var phoneDates = <String, DateTime>{};
 
   /// The ID of this device; null: nothing is kept of the analysis
   String? deviceId;
@@ -92,6 +93,7 @@ void main() {
         device: 'Galaxy S25',
         model: 'samsung SM-S931B',
         deviceId: () async => deviceId ?? 'this-phone',
+        phoneDates: () => phoneDates,
         directory: directory,
         now: () => now,
       ),
@@ -1281,6 +1283,30 @@ void main() {
       drime.failures.clear();
       await syncNow();
       expect((await appAssets())['a.jpg'].deletedAt, isNull);
+    });
+
+    test('the date of the phone counts, also for a freed photo, until the person corrects it', () async {
+      final undated = drime.file('chat.jpg', iPhone, [1]);
+      final zone = drime.file('IMG_1.HEIC', iPhone, [2], taken: DateTime.utc(2024, 7, 1, 18, 30));
+      final same = drime.file('IMG_2.HEIC', iPhone, [3], taken: DateTime.utc(2024, 7, 1, 18, 30, 5, 250));
+      phoneDates = {
+        DrimeItem.toBase64(undated.sha): DateTime.utc(2023, 5, 6, 7),
+        DrimeItem.toBase64(zone.sha): DateTime.utc(2024, 7, 1, 13),
+        DrimeItem.toBase64(same.sha): DateTime.utc(2024, 7, 1, 18, 30, 5),
+      };
+      addTearDown(() => phoneDates = {});
+      await syncNow();
+      Future<DateTime> taken(String name) async => ((await appAssets())[name].createdAt as DateTime).toUtc();
+      expect(await taken('chat.jpg'), DateTime.utc(2023, 5, 6, 7));
+      expect(await taken('IMG_1.HEIC'), DateTime.utc(2024, 7, 1, 13));
+      expect(await taken('IMG_2.HEIC'), DateTime.utc(2024, 7, 1, 18, 30, 5, 250));
+
+      await call('PATCH', '/assets', {
+        'ids': [id(undated)],
+        'dateTimeOriginal': '2020-01-02T03:04:05.000Z',
+      });
+      await syncNow();
+      expect(await taken('chat.jpg'), DateTime.utc(2020, 1, 2, 3, 4, 5));
     });
 
     test('several photos keep their distance and their time zone when their dates move', () async {

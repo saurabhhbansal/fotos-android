@@ -18,10 +18,10 @@ extension _Photos on DrimeServer {
       ? _locked
       : _timeline;
 
-  /// When it was taken: as the person corrected it, else as Drime says
+  /// When it was taken: as the person corrected it, else as this phone or Drime says
   DateTime _taken(DrimeItem item) => switch (_notes.photo(item.entry, 'taken')) {
-    final String said => DateTime.tryParse(said)?.toUtc() ?? item.taken.toUtc(),
-    _ => item.taken.toUtc(),
+    final String said => DateTime.tryParse(said)?.toUtc() ?? library.takenOf(item).toUtc(),
+    _ => library.takenOf(item).toUtc(),
   };
 
   /// The time zone the person gave with the date

@@ -110,6 +110,24 @@ class AndroidSmartPhone implements SmartPhone {
       ) ??
       const {};
 
+  /// When the photos were taken as the gallery says, or said before they were freed, by the hash of their content
+  Map<String, DateTime> dates() =>
+      _read((db) {
+        final dates = <String, DateTime>{};
+        for (final query in const [
+          'SELECT checksum, taken_at AS taken FROM freed_asset_entity',
+          'SELECT checksum, MIN(created_at) AS taken FROM local_asset_entity WHERE checksum IS NOT NULL GROUP BY checksum',
+        ]) {
+          for (final row in db.select(query)) {
+            if (DateTime.tryParse('${row['taken']}') case final taken?) {
+              dates[row['checksum'] as String] = taken.toUtc();
+            }
+          }
+        }
+        return dates;
+      }) ??
+      const {};
+
   @override
   List<PhonePhoto>? onlyHere() => _read(
     (db) => [

@@ -59,7 +59,7 @@ extension _Duplicates on DrimeServer {
         'name': item.entry.name,
         'device': DrimeDevices.choiceOf(item.folder ?? '', devices)?.folder ?? (item.folder ?? '').split('/').first,
         'size': item.entry.size,
-        'taken': item.taken.millisecondsSinceEpoch,
+        'taken': _taken(item).millisecondsSinceEpoch,
         'sha256': item.entry.fileHash,
       });
     }

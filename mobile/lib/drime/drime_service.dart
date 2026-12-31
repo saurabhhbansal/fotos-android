@@ -370,6 +370,7 @@ class DrimeService {
           model: start.model,
           deviceId: phone.deviceId,
           hashes: () => phone.localIds().keys,
+          phoneDates: phone.dates,
           isBackupOn: phone.isBackupOn,
           directory: directory,
         ),

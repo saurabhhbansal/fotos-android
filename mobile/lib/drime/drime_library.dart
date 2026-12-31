@@ -310,13 +310,14 @@ class DrimeLibrary {
 
   /// [device]: what this phone is called; earlier versions named its folder like that. [deviceId]: who it is, also after
   /// the app was installed again. [hashes]: what is on it, by the SHA-256 in base64. [isBackupOn]: before devices were
-  /// told apart
+  /// told apart. [phoneDates]: when what is or was on it was taken, by the same key
   DrimeLibrary(
     this.api, {
     required String device,
     String model = '',
     Future<String?> Function()? deviceId,
     Iterable<String> Function()? hashes,
+    Map<String, DateTime> Function()? phoneDates,
     bool Function()? isBackupOn,
     required Directory directory,
     this.root = 'Camera uploads',
@@ -333,6 +334,7 @@ class DrimeLibrary {
        _cache = File('${directory.path}/library.json'),
        _kept = File('${directory.path}/kept.json'),
        _directory = directory,
+       _readPhoneDates = phoneDates,
        _now = now ?? DateTime.now {
     devices
       ..oneByOne = _oneByOne
@@ -355,6 +357,21 @@ class DrimeLibrary {
     final hash? when hash.length == 64 => DrimeItem.toBase64(hash),
     _ => null,
   };
+
+  final Map<String, DateTime> Function()? _readPhoneDates;
+  Map<String, DateTime>? _phoneDates;
+
+  /// Something may be new or gone on the phone.
+  void forgetPhoneDates() => _phoneDates = null;
+
+  /// The phone's own date counts, also after the photo left it: another app may have sent the file without the time it was
+  /// taken, or with the local time as if it were UTC, and the photo would jump to another day.
+  DateTime takenOf(DrimeItem item) {
+    final said = item.taken;
+    final here = (_phoneDates ??= _readPhoneDates?.call() ?? const {})[_hashOf(item.entry)];
+    // (the gallery knows whole seconds only)
+    return here == null || here.difference(said).inMilliseconds.abs() < 2000 ? said : here;
+  }
 
   /// The photos of the library, each once
   List<DrimeItem> get items => _items ??= files.where((item) => item.copyOf == null).toList();
