@@ -9,6 +9,7 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/platform/playback_api.g.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/video_viewer.widget.dart';
+import 'package:immich_mobile/providers/asset_viewer/video_player_provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/viewer_sound.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/storage.provider.dart';
@@ -59,6 +60,8 @@ class _Player {
   final loaded = <String>[];
   var height = 1080;
   double? volume;
+  double speed = 1;
+  int? jumpedTo;
   var plays = 0;
   var isPlaying = false;
 
@@ -70,6 +73,10 @@ class _Player {
         case 'play':
           plays++;
           isPlaying = true;
+        case 'setPlaybackSpeed':
+          speed = (call.arguments as num).toDouble();
+        case 'seekTo':
+          jumpedTo = call.arguments as int;
         case 'setVolume':
           volume = (call.arguments as num).toDouble();
         case 'pause' || 'stop':
@@ -240,6 +247,28 @@ void main() {
       muted.volume(0);
       await tester.pump();
       expect(player.volume, 0);
+      await close(tester);
+    });
+
+    testWidgets('in slow motion shows the longer time, and jumps to the right place', (tester) async {
+      await open(tester, online);
+      final container = ProviderScope.containerOf(tester.element(find.byType(NativeVideoViewer)));
+      final provider = videoPlayerProvider(online.id);
+      await player.say(tester, 'onPlaybackReady');
+      expect(container.read(provider).duration, const Duration(seconds: 9));
+      container.read(provider.notifier).setFrameRate(240);
+      // 0.6 seconds at each end, and eight times the middle
+      expect(container.read(provider).duration, const Duration(milliseconds: 63600));
+      expect(player.speed, 1);
+
+      await player.say(tester, 'onPlaybackPositionChanged', 1600);
+      expect(player.speed, 0.125);
+      expect(container.read(provider).position, const Duration(milliseconds: 8600));
+      container.read(provider.notifier).seekTo(const Duration(milliseconds: 16600));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(player.jumpedTo, 2600);
+      await player.say(tester, 'onPlaybackPositionChanged', 8500);
+      expect(player.speed, 1);
       await close(tester);
     });
 

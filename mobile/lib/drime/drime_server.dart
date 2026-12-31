@@ -447,6 +447,12 @@ class DrimeServer {
       case 'POST /api/drime/agents' when _agents != null:
         final body = await _body(request);
         return _reply(request, await _agents!.act('${body['action']}', body));
+      case 'POST /api/drime/frames':
+        final entry = switch (_entryId('${(await _body(request))['id']}')) {
+          null => null,
+          final id => library.entry(id),
+        };
+        return _reply(request, {'fps': entry == null ? null : await details.frameRate(entry)});
       case 'POST /api/drime/edits':
         return _edits(request);
       case 'POST /api/drime/look':

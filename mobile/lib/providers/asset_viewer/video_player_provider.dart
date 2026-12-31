@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/utils/slow_motion.dart';
 import 'package:logging/logging.dart';
 import 'package:native_video_player/native_video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -55,6 +56,45 @@ class VideoPlayerNotifier extends StateNotifier<VideoPlayerState> {
   Timer? _seekTimer;
   VideoPlaybackStatus? _holdStatus;
   bool _isLoading = false;
+  double? _frameRate;
+  SlowMotion? _slowMotion;
+  double _speed = 1;
+
+  /// The position and length told outside are those of the video as it is seen, with its slow part.
+  Duration _seen(int milliseconds) =>
+      Duration(milliseconds: ((_slowMotion?.play(milliseconds / 1000) ?? milliseconds / 1000) * 1000).round());
+
+  int get _inFile {
+    final seconds = state.position.inMilliseconds / 1000;
+    return ((_slowMotion?.source(seconds) ?? seconds) * 1000).round();
+  }
+
+  /// Pictures a second, once that is known; many of them are slow motion.
+  void setFrameRate(double? frameRate) {
+    if (!mounted) {
+      return;
+    }
+    _frameRate = frameRate;
+    if (state.duration > Duration.zero) {
+      onNativePlaybackReady();
+    }
+  }
+
+  void _keepSpeed(int milliseconds) {
+    final speed = _slowMotion?.speedAt(milliseconds / 1000) ?? 1;
+    if (speed == _speed) {
+      return;
+    }
+    _speed = speed;
+    unawaited(
+      _controller?.setPlaybackSpeed(speed).catchError((Object error) {
+        _log.warning('No slow motion: $error');
+        // It plays normally then.
+        _frameRate = null;
+        _slowMotion = null;
+      }),
+    );
+  }
 
   @override
   void dispose() {
@@ -140,7 +180,7 @@ class VideoPlayerNotifier extends StateNotifier<VideoPlayerState> {
     }
 
     timer.cancel();
-    await _controller?.seekTo(state.position.inMilliseconds);
+    await _controller?.seekTo(_inFile);
   }
 
   void seekTo(Duration position) {
@@ -155,7 +195,7 @@ class VideoPlayerNotifier extends StateNotifier<VideoPlayerState> {
     }
 
     _seekTimer = Timer(const Duration(milliseconds: 150), () {
-      unawaited(_controller?.seekTo(state.position.inMilliseconds));
+      unawaited(_controller?.seekTo(_inFile));
     });
   }
 
@@ -238,11 +278,9 @@ class VideoPlayerNotifier extends StateNotifier<VideoPlayerState> {
       _bufferingTimer?.cancel();
     }
 
-    state = state.copyWith(
-      position: Duration(milliseconds: playbackInfo.position),
-      duration: Duration(milliseconds: videoInfo.duration),
-      status: status,
-    );
+    _slowMotion = SlowMotion.of(framesPerSecond: _frameRate, duration: videoInfo.duration / 1000);
+    _keepSpeed(playbackInfo.position);
+    state = state.copyWith(position: _seen(playbackInfo.position), duration: _seen(videoInfo.duration), status: status);
   }
 
   void onNativePositionChanged() {
@@ -255,7 +293,8 @@ class VideoPlayerNotifier extends StateNotifier<VideoPlayerState> {
       return;
     }
 
-    final position = Duration(milliseconds: playbackInfo.position);
+    _keepSpeed(playbackInfo.position);
+    final position = _seen(playbackInfo.position);
     if (state.position == position) {
       return;
     }

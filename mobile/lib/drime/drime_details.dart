@@ -161,12 +161,21 @@ class DrimeDetailsStore {
     }
   }
 
-  Future<void> read(DrimeEntry entry) => _reading[entry.id] ??= _read(entry).whenComplete(() {
-    unawaited(_reading.remove(entry.id));
-  });
+  /// Pictures a second of a video, read now if an earlier version did not look for that
+  Future<double?> frameRate(DrimeEntry entry) async {
+    if (of(entry)?.frameRate == null) {
+      await read(entry, again: true);
+    }
+    return of(entry)?.frameRate;
+  }
 
-  Future<void> _read(DrimeEntry entry) async {
-    if (of(entry) != null && !_isOld(entry)) {
+  Future<void> read(DrimeEntry entry, {bool again = false}) =>
+      _reading[entry.id] ??= _read(entry, again).whenComplete(() {
+        unawaited(_reading.remove(entry.id));
+      });
+
+  Future<void> _read(DrimeEntry entry, bool again) async {
+    if (of(entry) != null && !_isOld(entry) && !again) {
       return;
     }
     final round = _round;

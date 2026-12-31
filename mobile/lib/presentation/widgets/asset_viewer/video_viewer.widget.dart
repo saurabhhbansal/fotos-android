@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/phone_details.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
@@ -316,6 +318,21 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
     }
   }
 
+  Future<void> _findFrameRate(VideoSource source, VideoPlayerNotifier notifier) async {
+    try {
+      final id = widget.asset.remoteId;
+      notifier.setFrameRate(
+        source.type == VideoSourceType.file
+            ? await PhoneDetails.frameRate(File.fromUri(Uri.parse(source.path)))
+            : id == null || !DrimeService.isRunning
+            ? null
+            : await DrimeService.instance.frameRate(id),
+      );
+    } catch (error) {
+      _log.info('Pictures a second are not known: $error');
+    }
+  }
+
   void _onPlaybackEnded() {
     if (!mounted) {
       return;
@@ -514,6 +531,9 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
     final loopVideo = widget.loopOverride ?? ref.read(appConfigProvider).viewer.loopVideo;
     final localNotifier = _notifier;
 
+    if (!widget.asset.isMotionPhoto) {
+      unawaited(_findFrameRate(source, localNotifier));
+    }
     await localNotifier.load(source);
     await localNotifier.setLoop(!widget.asset.isMotionPhoto && loopVideo);
     await localNotifier.setVolume(_isMuted ? 0 : 1);

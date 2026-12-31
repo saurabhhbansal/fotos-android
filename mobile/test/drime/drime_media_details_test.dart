@@ -46,6 +46,7 @@ void main() {
     expect((android.width, android.height, android.duration), (64, 48, const Duration(milliseconds: 2500)));
     expect(android.latitude, closeTo(30.7046, 0.0001));
     expect(android.longitude, closeTo(76.7179, 0.0001));
+    expect(android.frameRate, 10);
     final other = await fixture('xyz.mov');
     expect((other.latitude, other.longitude), (48.8584, 2.2945));
     final apple = await fixture('iphone.mov');

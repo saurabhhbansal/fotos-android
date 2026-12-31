@@ -32,14 +32,27 @@ class PhoneDetails {
     }
   }
 
+  /// Pictures a second of a video
+  static Future<double?> frameRate(File file) async {
+    final open = await file.open();
+    try {
+      return (await _read(open)).frameRate;
+    } finally {
+      await open.close();
+    }
+  }
+
+  static Future<DrimeDetails> _read(RandomAccessFile open) async =>
+      DrimeMediaReader(await open.length(), (from, length) async {
+        await open.setPosition(from);
+        return open.read(length);
+      }).read();
+
   Future<ExifInfo> readFile(File file) async {
     final open = await file.open();
     try {
       final size = await open.length();
-      final read = await DrimeMediaReader(size, (from, length) async {
-        await open.setPosition(from);
-        return open.read(length);
-      }).read();
+      final read = await _read(open);
       final (latitude, longitude) = (read.latitude, read.longitude);
       final place = latitude == null || longitude == null ? null : (await placeNames())?.find(latitude, longitude);
       return ExifInfo(

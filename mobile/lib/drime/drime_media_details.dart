@@ -26,6 +26,9 @@ class DrimeDetails {
   /// Made for two eyes. null: it does not say so.
   final bool? isSpatial;
 
+  /// Pictures a second of a video; 0 when the file does not say
+  final double? frameRate;
+
   const DrimeDetails({
     this.width,
     this.height,
@@ -41,6 +44,7 @@ class DrimeDetails {
     this.longitude,
     this.codec,
     this.isSpatial,
+    this.frameRate,
   });
 
   factory DrimeDetails.fromJson(Map<String, dynamic> json) {
@@ -62,6 +66,7 @@ class DrimeDetails {
       longitude: number('lo'),
       codec: json['codec'] as String?,
       isSpatial: json['3d'] as bool?,
+      frameRate: number('fps'),
     );
   }
 
@@ -80,6 +85,7 @@ class DrimeDetails {
     'lo': ?longitude,
     'codec': ?codec,
     '3d': ?isSpatial,
+    'fps': ?frameRate,
   };
 
   /// As photo apps write it: 1/125
@@ -411,6 +417,7 @@ class _Movie {
     Duration? duration;
     (double, double)? place;
     (String, bool)? picture;
+    var frameRate = 0.0;
     final said = <String, String>{};
     for (final (type, content) in DrimeMediaReader._inside(bytes)) {
       final data = ByteData.sublistView(content);
@@ -433,6 +440,7 @@ class _Movie {
             final h = data.getUint32(matrix + 40) >> 16;
             if (w * h > (width ?? 0) * (height ?? 0)) {
               picture = _picture(content);
+              frameRate = _frameRate(content);
               final turned = data.getInt32(matrix) == 0 && data.getInt32(matrix + 4) != 0;
               width = turned ? h : w;
               height = turned ? w : h;
@@ -466,7 +474,30 @@ class _Movie {
       longitude: place?.$2,
       codec: picture?.$1 ?? '',
       isSpatial: (picture?.$2 ?? false) ? true : null,
+      frameRate: frameRate,
     );
+  }
+
+  /// How many pictures the track has, by how long it is
+  static double _frameRate(Uint8List track) {
+    Uint8List? box(Uint8List? bytes, String name) =>
+        bytes == null ? null : DrimeMediaReader._inside(bytes).where((box) => box.$1 == name).firstOrNull?.$2;
+    final media = box(track, 'mdia');
+    final head = box(media, 'mdhd');
+    final times = box(box(box(media, 'minf'), 'stbl'), 'stts');
+    if (head == null || times == null) {
+      return 0;
+    }
+    final data = ByteData.sublistView(head);
+    final long = head[0] == 1;
+    final scale = data.getUint32(long ? 20 : 12);
+    final length = long ? data.getUint64(24) : data.getUint32(16);
+    final list = ByteData.sublistView(times);
+    var pictures = 0;
+    for (var i = 0, at = 8; i < list.getUint32(4) && at + 8 <= times.length; i++, at += 8) {
+      pictures += list.getUint32(at);
+    }
+    return length == 0 ? 0 : (pictures * scale / length * 10).round() / 10;
   }
 
   /// How the pictures of a track are stored, and whether they are for two eyes (Apple's `vexu` with `eyes`)

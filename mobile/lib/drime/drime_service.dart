@@ -446,6 +446,9 @@ class DrimeService {
     }
   }
 
+  /// Pictures a second of a video in Drime. null: not known
+  Future<double?> frameRate(String asset) async => ((await call('frames', {'id': asset}))['fps'] as num?)?.toDouble();
+
   /// What the editor did to a photo; no recipe: nothing. `isUnknown`: a later version of the app edited it, and this one
   /// can't tell how.
   Future<({EditRecipe? recipe, bool isUnknown})> recipe(String asset) async {
