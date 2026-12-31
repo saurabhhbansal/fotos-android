@@ -8,7 +8,7 @@ import 'package:stream_transform/stream_transform.dart';
 const _quiet = Duration(seconds: 3);
 
 /// Works the provider out again shortly after the library changed, and on a new day. Hand the returned function the photos
-/// that the provider shows: once one of them is hidden, archived or deleted, it doesn't wait.
+/// that the provider shows: once one of them is hidden or deleted, it doesn't wait.
 ///
 /// Call it before anything is awaited, so that no change is missed.
 void Function(Iterable<String> assetIds) followLibrary(Ref ref) {

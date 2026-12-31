@@ -15,7 +15,6 @@ abstract class TimelineMapOptions with _$TimelineMapOptions {
     required LatLngBounds bounds,
 
     @Default(false) bool onlyFavorites,
-    @Default(false) bool includeArchived,
     @Default(false) bool withPartners,
     @Default(0) int relativeDays,
 

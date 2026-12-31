@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
+import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/partner.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_album.repository.dart';
@@ -373,6 +374,32 @@ void main() {
       final albums = LocalAlbumRepository(ctx.db);
       expect({for (final album in await albums.getAll()) album.id: album.assetCount}, {album.id: 3, empty.id: 0});
       expect((await albums.getThumbnail(album.id))?.id, files[1].id);
+    });
+
+    test('what is hidden before Drime has it is only in the locked folder, once', () async {
+      final album = await ctx.newLocalAlbum();
+      for (final (checksum, day) in [('hidden', 3), ('hidden', 2), ('open', 1)]) {
+        final file = await ctx.newLocalAsset(checksum: checksum, createdAt: DateTime(2026, 5, day));
+        await ctx.newLocalAlbumAsset(albumId: album.id, assetId: file.id);
+      }
+      final inDrime = await ctx.newRemoteAsset(ownerId: userId, visibility: .locked);
+      await ctx.db.localAssetRepository.hideHere(['hidden']);
+
+      Future<int> count(TimelineQuery query) async =>
+          (await query.bucketSource().first).fold<int>(0, (sum, bucket) => sum + bucket.assetCount);
+      for (final query in [
+        sut.main([userId], .day),
+        sut.localAlbum(album.id, .day),
+      ]) {
+        expect((await query.assetSource(0, 10)).map((asset) => asset.checksum), ['open']);
+        expect(await count(query), 1);
+      }
+      final locked = await sut.locked(userId, .day).assetSource(0, 10);
+      expect(locked.map((asset) => asset.checksum), unorderedEquals(['hidden', inDrime.checksum]));
+      expect(locked.whereType<RemoteAsset>().single.isLocked, true);
+      for (final groupBy in [GroupAssetsBy.day, GroupAssetsBy.none]) {
+        expect(await count(sut.locked(userId, groupBy)), 2);
+      }
     });
 
     test('bucket count ignores a partner sharing the checksum', () async {

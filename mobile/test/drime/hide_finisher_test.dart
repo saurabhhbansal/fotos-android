@@ -6,7 +6,10 @@ import 'package:immich_mobile/drime/hide_finisher.dart';
 
 class _Phone implements HidePlace {
   /// On this phone: file → its item in Drime
-  final here = <String, String>{};
+  final here = <String, String?>{};
+  final unpictured = <String>{};
+  var showsWhileSending = false;
+  var isBack = 0;
   final small = <String>{};
 
   /// Files that Drime has as they are here
@@ -22,28 +25,40 @@ class _Phone implements HidePlace {
   @override
   Future<bool> isReachable() async => isOnline;
   @override
-  Future<Map<String, String>> files() async => {...here};
+  Future<Map<String, String?>> files() async => {...here};
   @override
   Future<Set<String>> copies() async => {...small};
 
   @override
-  Future<Set<String>> remove(List<String> localIds, {Map<String, String> uploaded = const {}}) async {
+  Future<int> putBack() async {
+    isBack++;
+    return 2;
+  }
+
+  @override
+  Future<({Set<String> confirmed, Set<String> unpictured})> remove(
+    List<String> localIds, {
+    Map<String, String> uploaded = const {},
+  }) async {
     asked.add(localIds);
     if (!isOnline) {
       throw const DrimeException(0, 'gone');
     }
     final confirmed = localIds.where(inDrime.contains).toSet();
     if (!saysNo) {
-      here.removeWhere((id, _) => confirmed.contains(id));
+      here.removeWhere((id, _) => confirmed.contains(id) && !unpictured.contains(id));
     }
-    return confirmed;
+    return (confirmed: confirmed, unpictured: unpictured.intersection(confirmed));
   }
 
   @override
-  Future<Map<String, String>> send(Map<String, String> files, {Set<String>? wait}) async {
+  Future<Map<String, String>> send(Map<String, String?> files, {Set<String>? wait}) async {
     final now = files.keys.where((id) => wait == null || !needsWifi.contains(id)).toList();
     wait?.addAll(files.keys.where(needsWifi.contains));
     sent.addAll(now);
+    if (showsWhileSending) {
+      here.removeWhere((id, _) => now.contains(id));
+    }
     if (!isUploading) {
       return const {};
     }
@@ -153,12 +168,45 @@ void main() {
     expect(phone.asked, hasLength(4), reason: 'Try Again waits for nothing');
   });
 
-  test('right after Hide it is not tried again', () async {
-    hide('1');
-    final sut = open()..postpone();
+  test('Hide takes them right away, also on mobile data, and then leaves them for a while', () async {
+    phone.here['new'] = null;
+    phone.needsWifi.addAll(['new', 'other']);
+    phone.here['other'] = null;
+    final sut = open();
+    expect(await sut.hide({'new'}, const {}), (files: 0, copies: 0));
+    expect(phone.sent, ['new']);
+    expect(phone.asked, [
+      ['new'],
+    ], reason: 'what Drime does not have is not asked about before');
+    expect(sut.reasons, [(trouble: HideTrouble.wifi, count: 1)]);
+
+    phone.needsWifi.clear();
     await sut.resume();
+    expect(phone.sent, ['new']);
+  });
+
+  test('Hide says what stays: a photo no picture could be kept of, and a small copy', () async {
+    hide('1');
+    phone.unpictured.add('1');
+    phone.small.add('edited');
+    final sut = open();
+    expect(await sut.hide({'1'}, {'edited'}), (files: 1, copies: 1));
+    expect(sut.reasons.map((reason) => reason.trouble), [HideTrouble.copy, HideTrouble.picture]);
+  });
+
+  test('a photo that is shown again while it is sent stays on the phone', () async {
+    phone
+      ..here['1'] = null
+      ..showsWhileSending = true;
+    await open().hide({'1'}, const {});
+    expect(phone.sent, ['1']);
     expect(phone.asked, isEmpty);
-    expect(sut.count, 1);
+  });
+
+  test('Unhide brings photos back one round after the other', () async {
+    final sut = open();
+    expect(await Future.wait([sut.putBack(), sut.putBack()]), [2, 2]);
+    expect(phone.isBack, 2);
   });
 
   test('without Drime nothing is given up: it is tried again at the next chance', () async {

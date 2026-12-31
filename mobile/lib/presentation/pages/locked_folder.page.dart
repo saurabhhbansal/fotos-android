@@ -1,19 +1,18 @@
 import 'dart:async';
 
 import 'package:auto_route/auto_route.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:immich_mobile/drime/privacy_shield.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/bottom_sheet/locked_folder_bottom_sheet.widget.dart';
 import 'package:immich_mobile/presentation/widgets/hidden_on_phone_banner.widget.dart';
+import 'package:immich_mobile/presentation/widgets/locked_view.widget.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline.widget.dart';
-import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
-import 'package:immich_mobile/providers/privacy_shield.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
-import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/common/mesmerizing_sliver_app_bar.dart';
 import 'package:logging/logging.dart';
 
@@ -25,18 +24,12 @@ class LockedFolderPage extends ConsumerStatefulWidget {
   ConsumerState<LockedFolderPage> createState() => _LockedFolderPageState();
 }
 
-class _LockedFolderPageState extends ConsumerState<LockedFolderPage> with WidgetsBindingObserver {
+class _LockedFolderPageState extends ConsumerState<LockedFolderPage> {
   static final _log = Logger('LockedFolderPage');
-
-  late final PrivacyShield _shield = ref.read(privacyShieldProvider);
-  bool _isShielded = false;
-  bool _showOverlay = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    unawaited(_shield.raise().whenComplete(() => mounted ? setState(() => _isShielded = true) : null));
     unawaited(_finishHiding());
   }
 
@@ -47,28 +40,6 @@ class _LockedFolderPageState extends ConsumerState<LockedFolderPage> with Widget
     } catch (error, stack) {
       _log.warning('Hidden photos on this phone could not be looked at', error, stack);
     }
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _shield.lower();
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!mounted) {
-      return;
-    }
-    if (state == AppLifecycleState.paused) {
-      unawaited(ref.read(authProvider.notifier).lockPinCode());
-      unawaited(context.navigateTo(const TabShellRoute()));
-      return;
-    }
-    setState(() {
-      _showOverlay = state != AppLifecycleState.resumed;
-    });
   }
 
   @override
@@ -86,16 +57,39 @@ class _LockedFolderPageState extends ConsumerState<LockedFolderPage> with Widget
           return timelineService;
         }),
       ],
-      child: _showOverlay || !_isShielded
-          ? const SizedBox()
-          : PopScope(
-              onPopInvokedWithResult: (didPop, _) => didPop ? ref.read(authProvider.notifier).lockPinCode() : null,
-              child: Timeline(
-                topSliverWidget: const HiddenOnPhoneBanner(),
-                appBar: MesmerizingSliverAppBar(title: context.t.locked_folder),
-                bottomSheet: const LockedFolderBottomSheet(),
+      child: LockedView(
+        child: Timeline(
+          topSliverWidget: const SliverMainAxisGroup(slivers: [_UnreadableList(), HiddenOnPhoneBanner()]),
+          appBar: MesmerizingSliverAppBar(title: context.t.locked_folder),
+          bottomSheet: const LockedFolderBottomSheet(),
+        ),
+      ),
+    );
+  }
+}
+
+final _isListBrokenProvider = FutureProvider.autoDispose<bool>(
+  (ref) async => DrimeService.isRunning && (await DrimeService.instance.call('state'))['hiddenBroken'] == true,
+);
+
+/// Says that the list of hidden photos in Drime can't be read.
+class _UnreadableList extends ConsumerWidget {
+  const _UnreadableList();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isBroken = ref.watch(_isListBrokenProvider).value ?? false;
+    return SliverToBoxAdapter(
+      child: isBroken
+          ? Card.filled(
+              color: context.colorScheme.errorContainer,
+              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(context.t.hidden_list_unreadable, style: context.textTheme.bodyMedium),
               ),
-            ),
+            )
+          : const SizedBox.shrink(),
     );
   }
 }

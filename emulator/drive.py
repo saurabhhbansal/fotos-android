@@ -558,23 +558,8 @@ def hide():
 
 def locked_folder():
     tap('^Library')
+    # this phone has no lock of its own, so nothing is asked
     press(seek('^Locked folder$'))
-    time.sleep(3)
-    shot('locked-folder-code')
-    # the cursor waits in the first row
-    shell('input text 246802')
-    time.sleep(1)
-    fields = [node for node in nodes() if node[2].get('class') == 'android.widget.EditText']
-    press(fields[-1])
-    shell('input text 246802')
-    time.sleep(1)
-    shot('locked-folder-code-twice')
-    tap('^Create$', 10)
-    # creating the code opens the unlock screen, which auto-submits once all 6 digits are entered
-    if wait('Enter your PIN code', 15):
-        time.sleep(1)
-        shot('locked-folder-unlock')
-        shell('input text 246802')
     check('the hidden photo is in the locked folder', wait('Dec 1\\d', 30) is not None)
     shot('locked-folder')
     fresh()

@@ -43,7 +43,6 @@ import 'package:immich_mobile/pages/share_intent/share_intent.page.dart';
 import 'package:immich_mobile/presentation/pages/activities.page.dart';
 import 'package:immich_mobile/presentation/pages/album.page.dart';
 import 'package:immich_mobile/presentation/pages/album_options.page.dart';
-import 'package:immich_mobile/presentation/pages/archive.page.dart';
 import 'package:immich_mobile/presentation/pages/asset_selection_timeline.page.dart';
 import 'package:immich_mobile/presentation/pages/asset_troubleshoot.page.dart';
 import 'package:immich_mobile/presentation/pages/category.page.dart';
@@ -81,13 +80,14 @@ import 'package:immich_mobile/presentation/pages/trips.page.dart';
 import 'package:immich_mobile/presentation/pages/video.page.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/asset_viewer.page.dart';
 import 'package:immich_mobile/providers/api.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
 import 'package:immich_mobile/routing/auth_guard.dart';
 import 'package:immich_mobile/routing/duplicate_guard.dart';
 import 'package:immich_mobile/routing/locked_guard.dart';
 import 'package:immich_mobile/services/api.service.dart';
 import 'package:immich_mobile/services/auth.service.dart';
 import 'package:immich_mobile/services/local_auth.service.dart';
-import 'package:immich_mobile/services/secure_storage.service.dart';
+import 'package:immich_mobile/services/toast.service.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 part 'router.gr.dart';
@@ -97,8 +97,8 @@ final appRouterProvider = Provider(
   (ref) => AppRouter(
     ref.watch(apiServiceProvider),
     ref.watch(authServiceProvider),
-    ref.watch(secureStorageServiceProvider),
     ref.watch(localAuthServiceProvider),
+    ref.watch(toastServiceProvider),
   ),
 );
 
@@ -111,12 +111,12 @@ class AppRouter extends RootStackRouter {
   AppRouter(
     ApiService apiService,
     AuthService authService,
-    SecureStorageService secureStorageService,
     LocalAuthService localAuthService,
+    ToastService toastService,
   ) {
     _authGuard = AuthGuard(apiService, authService);
     _duplicateGuard = const DuplicateGuard();
-    _lockedGuard = LockedGuard(apiService, secureStorageService, localAuthService);
+    _lockedGuard = LockedGuard(apiService, localAuthService, toastService);
   }
 
   @override
@@ -175,8 +175,7 @@ class AppRouter extends RootStackRouter {
     ),
     AutoRoute(page: MemoryRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: FavoriteRoute.page, guards: [_authGuard, _duplicateGuard]),
-    AutoRoute(page: TrashRoute.page, guards: [_authGuard, _duplicateGuard]),
-    AutoRoute(page: ArchiveRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: TrashRoute.page, guards: [_authGuard, _lockedGuard, _duplicateGuard]),
     AutoRoute(page: LockedFolderRoute.page, guards: [_authGuard, _lockedGuard, _duplicateGuard]),
     AutoRoute(page: VideoRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: LibraryRoute.page, guards: [_authGuard, _duplicateGuard]),

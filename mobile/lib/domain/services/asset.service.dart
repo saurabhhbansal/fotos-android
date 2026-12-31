@@ -4,6 +4,7 @@ import 'package:immich_mobile/domain/models/asset_edit.model.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/models/tag.model.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
@@ -169,6 +170,22 @@ class AssetService {
     final distance = Duration(minutes: minutes);
     await _remoteRepository.moveDates(remoteIds, distance);
     await _exifRepository.moveDates(remoteIds, distance);
+  }
+
+  /// Hides photos that Drime does not have yet, or shows them again: on this phone at once, and in Drime as soon as they
+  /// are there. Only those whose content was read; the rest stays as it is. Returns their IDs on this phone.
+  Future<Set<String>> markHidden(Iterable<LocalAsset> assets, {required bool isHidden}) async {
+    final checksums = {for (final asset in assets) asset.id: ?asset.checksum};
+    if (checksums.isEmpty) {
+      return const {};
+    }
+    await DrimeService.instance.hideContents(checksums.values.toSet(), isHidden: isHidden);
+    if (isHidden) {
+      await _localRepository.hideHere(checksums.values);
+    } else {
+      await _localRepository.showHere(checksums.values);
+    }
+    return checksums.keys.toSet();
   }
 
   Future<void> trash(List<String> remoteIds) async {

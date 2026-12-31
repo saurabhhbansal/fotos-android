@@ -64,20 +64,30 @@ class _Phone implements HidePlace {
   Future<bool> isReachable() => DrimeService.instance.isReachable();
 
   @override
-  Future<Map<String, String>> files() => _files.hidden();
+  Future<Map<String, String?>> files() => _files.hidden();
 
   @override
   Future<Set<String>> copies() async => (await _freed.getHidden()).toSet();
 
   @override
-  Future<Set<String>> remove(List<String> localIds, {Map<String, String> uploaded = const {}}) async {
+  Future<({Set<String> confirmed, Set<String> unpictured})> remove(
+    List<String> localIds, {
+    Map<String, String> uploaded = const {},
+  }) async {
     var confirmed = const <String>{};
-    await _cleanup.removeStoredInDrime(localIds, uploaded: uploaded, trash: false, onProven: (ids) => confirmed = ids);
-    return confirmed;
+    var unpictured = const <String>{};
+    await _cleanup.removeStoredInDrime(
+      localIds,
+      uploaded: uploaded,
+      trash: false,
+      onProven: (ids) => confirmed = ids,
+      onUnpictured: (ids) => unpictured = ids,
+    );
+    return (confirmed: confirmed, unpictured: unpictured);
   }
 
   @override
-  Future<Map<String, String>> send(Map<String, String> files, {Set<String>? wait}) async {
+  Future<Map<String, String>> send(Map<String, String?> files, {Set<String>? wait}) async {
     final isUnmetered = wait == null || (await _connectivity.getCapabilities()).contains(NetworkCapability.unmetered);
     final assets = <LocalAsset>[];
     for (final id in files.keys) {
@@ -91,10 +101,12 @@ class _Phone implements HidePlace {
         assets.add(asset);
       }
     }
+    // (hidden there before it arrives, also after signing in again)
+    await _assets.markHidden(assets.where((asset) => files[asset.id] == null), isHidden: true);
     final sent = <String, String>{};
     await _upload.uploadManual(
       assets,
-      instead: files,
+      instead: {for (final MapEntry(:key, :value) in files.entries) key: ?value},
       callbacks: UploadCallbacks(onSuccess: (id, remoteId) => sent[id] = remoteId, onError: (id, _) => sent.remove(id)),
     );
     return sent;
@@ -102,4 +114,7 @@ class _Phone implements HidePlace {
 
   @override
   Future<Set<String>> removeCopies(Set<String> remoteIds) => _cleanup.hideSmallCopies(remoteIds);
+
+  @override
+  Future<int> putBack() => _cleanup.returnUnhidden();
 }

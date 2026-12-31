@@ -22,7 +22,6 @@ abstract class MapState with _$MapState {
     @Default(ThemeMode.system) ThemeMode themeMode,
     required LatLngBounds bounds,
     @Default(false) bool onlyFavorites,
-    @Default(false) bool includeArchived,
     @Default(false) bool withPartners,
     @Default(0) int relativeDays,
     @Default(TimeRange()) TimeRange timeRange,
@@ -40,7 +39,6 @@ abstract class MapState with _$MapState {
   TimelineMapOptions toOptions() => TimelineMapOptions(
     bounds: bounds,
     onlyFavorites: onlyFavorites,
-    includeArchived: includeArchived,
     withPartners: withPartners,
     relativeDays: relativeDays,
     timeRange: timeRange,
@@ -72,12 +70,6 @@ class MapStateNotifier extends Notifier<MapState> {
     EventStream.shared.emit(const MapMarkerReloadEvent());
   }
 
-  void switchIncludeArchived(bool isIncludeArchived) {
-    unawaited(ref.read(settingsProvider).write(.mapIncludeArchived, isIncludeArchived));
-    state = state.copyWith(includeArchived: isIncludeArchived);
-    EventStream.shared.emit(const MapMarkerReloadEvent());
-  }
-
   void switchWithPartners(bool isWithPartners) {
     unawaited(ref.read(settingsProvider).write(.mapWithPartners, isWithPartners));
     state = state.copyWith(withPartners: isWithPartners);
@@ -103,7 +95,6 @@ class MapStateNotifier extends Notifier<MapState> {
     return MapState(
       themeMode: mapConfig.themeMode,
       onlyFavorites: mapConfig.favoritesOnly,
-      includeArchived: mapConfig.includeArchived,
       withPartners: mapConfig.withPartners,
       relativeDays: mapConfig.relativeDays,
       bounds: LatLngBounds(northeast: const LatLng(0, 0), southwest: const LatLng(0, 0)),

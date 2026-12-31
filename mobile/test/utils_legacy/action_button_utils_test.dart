@@ -86,7 +86,6 @@ void main() {
       final context = ActionButtonContext(
         asset: asset,
         isOwner: true,
-        isArchived: false,
         isInLockedView: false,
         currentAlbum: null,
         advancedTroubleshooting: false,
@@ -96,7 +95,6 @@ void main() {
 
       expect(context.asset, isA<BaseAsset>());
       expect(context.isOwner, isTrue);
-      expect(context.isArchived, isFalse);
       expect(context.isInLockedView, isFalse);
       expect(context.currentAlbum, isNull);
       expect(context.source, ActionSource.timeline);
@@ -115,7 +113,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -130,7 +127,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: true,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -146,7 +142,6 @@ void main() {
       final context = ActionButtonContext(
         asset: createRemoteAsset(),
         isOwner: true,
-        isArchived: false,
         isInLockedView: false,
         currentAlbum: null,
         advancedTroubleshooting: false,
@@ -157,145 +152,12 @@ void main() {
       expect(ActionButtonType.shareLink.shouldShow(context), isFalse);
     });
 
-    group('archive button', () {
-      test('should show when owner, not locked, has remote, and not archived', () {
-        final remoteAsset = createRemoteAsset();
-        final context = ActionButtonContext(
-          asset: remoteAsset,
-          isOwner: true,
-          isArchived: false,
-          isInLockedView: false,
-          currentAlbum: null,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.archive.shouldShow(context), isTrue);
-      });
-
-      test('should not show when not owner', () {
-        final remoteAsset = createRemoteAsset();
-        final context = ActionButtonContext(
-          asset: remoteAsset,
-          isOwner: false,
-          isArchived: false,
-          isInLockedView: false,
-          currentAlbum: null,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.archive.shouldShow(context), isFalse);
-      });
-
-      test('should not show when in locked view', () {
-        final remoteAsset = createRemoteAsset();
-        final context = ActionButtonContext(
-          asset: remoteAsset,
-          isOwner: true,
-          isArchived: false,
-          isInLockedView: true,
-          currentAlbum: null,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.archive.shouldShow(context), isFalse);
-      });
-
-      test('should not show when asset has no remote', () {
-        final localAsset = createLocalAsset();
-        final context = ActionButtonContext(
-          asset: localAsset,
-          isOwner: true,
-          isArchived: false,
-          isInLockedView: false,
-          currentAlbum: null,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.archive.shouldShow(context), isFalse);
-      });
-
-      test('should not show when already archived', () {
-        final remoteAsset = createRemoteAsset();
-        final context = ActionButtonContext(
-          asset: remoteAsset,
-          isOwner: true,
-          isArchived: true,
-          isInLockedView: false,
-          currentAlbum: null,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.archive.shouldShow(context), isFalse);
-      });
-    });
-
-    group('unarchive button', () {
-      test('should show when owner, not locked, has remote, and is archived', () {
-        final remoteAsset = createRemoteAsset();
-        final context = ActionButtonContext(
-          asset: remoteAsset,
-          isOwner: true,
-          isArchived: true,
-          isInLockedView: false,
-          currentAlbum: null,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.unarchive.shouldShow(context), isTrue);
-      });
-
-      test('should not show when not archived', () {
-        final remoteAsset = createRemoteAsset();
-        final context = ActionButtonContext(
-          asset: remoteAsset,
-          isOwner: true,
-          isArchived: false,
-          isInLockedView: false,
-          currentAlbum: null,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.unarchive.shouldShow(context), isFalse);
-      });
-
-      test('should not show when not owner', () {
-        final remoteAsset = createRemoteAsset();
-        final context = ActionButtonContext(
-          asset: remoteAsset,
-          isOwner: false,
-          isArchived: true,
-          isInLockedView: false,
-          currentAlbum: null,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.unarchive.shouldShow(context), isFalse);
-      });
-    });
-
     group('download button', () {
       test('should show when not locked, has remote, and no local copy', () {
         final remoteAsset = createRemoteAsset();
         final context = ActionButtonContext(
           asset: remoteAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -311,7 +173,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -327,7 +188,6 @@ void main() {
         final context = ActionButtonContext(
           asset: remoteAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: true,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -345,7 +205,6 @@ void main() {
         final context = ActionButtonContext(
           asset: remoteAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           isStacked: false,
           currentAlbum: null,
@@ -361,7 +220,6 @@ void main() {
         final context = ActionButtonContext(
           asset: remoteAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: true,
           currentAlbum: null,
           isStacked: false,
@@ -379,7 +237,6 @@ void main() {
         final context = ActionButtonContext(
           asset: remoteAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -396,7 +253,6 @@ void main() {
         final context = ActionButtonContext(
           asset: remoteAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -415,7 +271,6 @@ void main() {
         final context = ActionButtonContext(
           asset: remoteAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -433,7 +288,6 @@ void main() {
         final context = ActionButtonContext(
           asset: remoteAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -451,7 +305,6 @@ void main() {
         final context = ActionButtonContext(
           asset: localAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -467,7 +320,6 @@ void main() {
         final context = ActionButtonContext(
           asset: remoteAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -482,7 +334,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -500,7 +351,6 @@ void main() {
         final context = ActionButtonContext(
           asset: localAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -517,7 +367,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: false,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: createRemoteAlbum(),
           canEditAlbum: true,
@@ -533,7 +382,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: createRemoteAlbum(),
           canEditAlbum: false,
@@ -549,7 +397,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -567,7 +414,6 @@ void main() {
         final context = ActionButtonContext(
           asset: remoteAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -583,7 +429,6 @@ void main() {
         final context = ActionButtonContext(
           asset: remoteAsset,
           isOwner: false,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -599,7 +444,6 @@ void main() {
         final context = ActionButtonContext(
           asset: remoteAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: true,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -615,7 +459,6 @@ void main() {
         final context = ActionButtonContext(
           asset: localAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -633,7 +476,6 @@ void main() {
         final context = ActionButtonContext(
           asset: remoteAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -649,7 +491,6 @@ void main() {
         final context = ActionButtonContext(
           asset: createRemoteAsset(),
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -669,7 +510,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: album,
           advancedTroubleshooting: false,
@@ -686,7 +526,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: false,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: album,
           advancedTroubleshooting: false,
@@ -703,7 +542,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: true,
           currentAlbum: album,
           advancedTroubleshooting: false,
@@ -719,7 +557,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -736,7 +573,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: album,
           advancedTroubleshooting: false,
@@ -753,7 +589,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: album,
           advancedTroubleshooting: false,
@@ -772,7 +607,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: album,
           advancedTroubleshooting: false,
@@ -788,7 +622,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: album,
           advancedTroubleshooting: false,
@@ -804,7 +637,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: album,
           advancedTroubleshooting: false,
@@ -819,7 +651,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -836,7 +667,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: true,
@@ -851,7 +681,6 @@ void main() {
         final context = ActionButtonContext(
           asset: mergedAsset,
           isOwner: true,
-          isArchived: false,
           isInLockedView: false,
           currentAlbum: null,
           advancedTroubleshooting: false,
@@ -870,7 +699,6 @@ void main() {
       final context = ActionButtonContext(
         asset: remoteAsset,
         isOwner: true,
-        isArchived: false,
         isInLockedView: false,
         currentAlbum: null,
         advancedTroubleshooting: false,
@@ -886,7 +714,6 @@ void main() {
       final context = ActionButtonContext(
         asset: remoteAsset,
         isOwner: true,
-        isArchived: false,
         isInLockedView: false,
         currentAlbum: null,
         advancedTroubleshooting: false,
@@ -902,7 +729,6 @@ void main() {
       final context = ActionButtonContext(
         asset: remoteAsset,
         isOwner: false,
-        isArchived: true,
         isInLockedView: false,
         currentAlbum: null,
         advancedTroubleshooting: false,
@@ -923,7 +749,6 @@ void main() {
       context = ActionButtonContext(
         asset: asset,
         isOwner: true,
-        isArchived: false,
         isInLockedView: false,
         currentAlbum: null,
         advancedTroubleshooting: false,
@@ -941,7 +766,6 @@ void main() {
           final contextWithAlbum = ActionButtonContext(
             asset: asset,
             isOwner: true,
-            isArchived: false,
             isInLockedView: false,
             currentAlbum: album,
             advancedTroubleshooting: false,
@@ -954,7 +778,6 @@ void main() {
           final contextWithAlbum = ActionButtonContext(
             asset: createRemoteAsset(),
             isOwner: true,
-            isArchived: false,
             isInLockedView: false,
             currentAlbum: null,
             advancedTroubleshooting: false,
@@ -968,7 +791,6 @@ void main() {
           final contextWithAlbum = ActionButtonContext(
             asset: asset,
             isOwner: true,
-            isArchived: false,
             isInLockedView: false,
             currentAlbum: album,
             advancedTroubleshooting: false,
@@ -982,7 +804,6 @@ void main() {
           final contextWithAlbum = ActionButtonContext(
             asset: createRemoteAsset(),
             isOwner: true,
-            isArchived: false,
             isInLockedView: false,
             currentAlbum: album,
             advancedTroubleshooting: false,
@@ -996,7 +817,6 @@ void main() {
           final contextWithAlbum = ActionButtonContext(
             asset: asset,
             isOwner: true,
-            isArchived: false,
             isInLockedView: false,
             currentAlbum: album,
             advancedTroubleshooting: false,

@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/small_copies.provider.dart';
 import 'package:logging/logging.dart';
 
@@ -32,7 +34,12 @@ class PhoneUpkeep {
   Future<void> _finishHiding() async {
     // Android asks only while the app is in front
     if (WidgetsBinding.instance.lifecycleState case null || AppLifecycleState.resumed) {
-      await (await _ref.read(hideFinisherProvider.future))?.resume();
+      final finisher = await _ref.read(hideFinisherProvider.future);
+      await finisher?.resume();
+      final network = await _ref.read(connectivityApiProvider).getCapabilities();
+      if (network.contains(NetworkCapability.unmetered)) {
+        await finisher?.putBack();
+      }
     }
   }
 

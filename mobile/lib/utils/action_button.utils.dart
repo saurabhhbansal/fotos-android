@@ -9,7 +9,6 @@ import 'package:immich_mobile/domain/utils/event_stream.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
-import 'package:immich_mobile/presentation/actions/archive.action.dart';
 import 'package:immich_mobile/presentation/actions/asset_debug.action.dart';
 import 'package:immich_mobile/presentation/actions/delete.action.dart';
 import 'package:immich_mobile/presentation/actions/download.action.dart';
@@ -34,7 +33,6 @@ import 'package:immich_mobile/routing/router.dart';
 class ActionButtonContext {
   final BaseAsset asset;
   final bool isOwner;
-  final bool isArchived;
   final bool isInLockedView;
   final bool isStacked;
   final RemoteAlbum? currentAlbum;
@@ -48,7 +46,6 @@ class ActionButtonContext {
   const ActionButtonContext({
     required this.asset,
     required this.isOwner,
-    required this.isArchived,
     required this.isStacked,
     required this.isInLockedView,
     required this.currentAlbum,
@@ -76,8 +73,6 @@ enum ActionButtonType {
   upload,
   openInBrowser,
   unstack,
-  archive,
-  unarchive,
   moveToLockFolder,
   removeFromLockFolder,
   removeFromAlbum,
@@ -93,16 +88,6 @@ enum ActionButtonType {
       ActionButtonType.share => true,
       // Drime makes links to an album, see AlbumOptionsPage
       ActionButtonType.shareLink => false,
-      ActionButtonType.archive =>
-        context.isOwner && //
-            !context.isInLockedView && //
-            context.asset.hasRemote && //
-            !context.isArchived,
-      ActionButtonType.unarchive =>
-        context.isOwner && //
-            !context.isInLockedView && //
-            context.asset.hasRemote && //
-            context.isArchived,
       ActionButtonType.download =>
         !context.isInLockedView && //
             context.asset.hasRemote && //
@@ -117,9 +102,7 @@ enum ActionButtonType {
         !context.isInLockedView && //
             (context.isOwner || context.asset.storage == AssetState.local),
       ActionButtonType.removeFromLockFolder =>
-        context.isOwner && //
-            context.isInLockedView && //
-            context.asset.hasRemote,
+        (context.isOwner || context.asset.storage == AssetState.local) && context.isInLockedView,
       ActionButtonType.deleteLocal =>
         !context.isInLockedView && //
             context.asset.isMerged,
@@ -155,7 +138,6 @@ enum ActionButtonType {
         context.timelineOrigin != TimelineOrigin.main &&
             context.timelineOrigin != TimelineOrigin.trash &&
             context.timelineOrigin != TimelineOrigin.lockedFolder &&
-            context.timelineOrigin != TimelineOrigin.archive &&
             context.timelineOrigin != TimelineOrigin.localAlbum &&
             !context.isExcludedFromTimeline &&
             context.isOwner,
@@ -178,8 +160,6 @@ enum ActionButtonType {
       ActionButtonType.shareLink => ActionMenuItem(action: ShareLinkAction(source: context.source)),
       ActionButtonType.slideshow => const ActionMenuItem(action: SlideshowAction()),
       ActionButtonType.removeFromFeatured => ActionMenuItem(action: RemoveFromFeaturedAction(source: context.source)),
-      ActionButtonType.archive ||
-      ActionButtonType.unarchive => ActionMenuItem(action: ArchiveAction(source: context.source)),
       ActionButtonType.download => ActionMenuItem(action: DownloadAction(source: context.source)),
       ActionButtonType.restoreTrash => ActionMenuItem(action: RestoreAction(source: context.source)),
       ActionButtonType.delete => ActionMenuItem(action: DeleteAction(source: context.source)),
@@ -238,8 +218,6 @@ enum ActionButtonType {
     ActionButtonType.removeFromLockFolder => 10,
     ActionButtonType.removeFromAlbum => 10,
     ActionButtonType.unstack => 10,
-    ActionButtonType.archive => 10,
-    ActionButtonType.unarchive => 10,
     ActionButtonType.moveToLockFolder => 10,
     ActionButtonType.deleteLocal => 10,
     ActionButtonType.delete => 10,
@@ -260,8 +238,6 @@ class ActionButtonBuilder {
     ActionButtonType.moveToLockFolder,
     ActionButtonType.upload,
     ActionButtonType.delete,
-    ActionButtonType.archive,
-    ActionButtonType.unarchive,
     ActionButtonType.restoreTrash,
   };
 

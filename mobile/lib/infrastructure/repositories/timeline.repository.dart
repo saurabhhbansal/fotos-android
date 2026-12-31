@@ -284,7 +284,7 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
         origin: origin,
       );
 
-  /// By day, newest first. What is hidden, archived or deleted meanwhile leaves the list at once, and comes back when that is
+  /// By day, newest first. What is hidden or deleted meanwhile leaves the list at once, and comes back when that is
   /// undone. [updates] (a broadcast stream) replaces the photos, without a new timeline: that would lose the place in it.
   TimelineQuery fromAssetsWithBuckets(
     List<BaseAsset> assets,
@@ -365,7 +365,7 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
         row.uploadedAt.isNotNull() &
         row.deletedAt.isNull() &
         row.ownerId.equals(userId) &
-        (row.visibility.equalsValue(AssetVisibility.timeline) | row.visibility.equalsValue(AssetVisibility.archive)),
+        row.visibility.equalsValue(AssetVisibility.timeline),
     origin: TimelineOrigin.recentlyAdded,
     groupBy: groupBy,
     sortBy: SortAssetsBy.uploaded,
@@ -376,7 +376,7 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
         row.deletedAt.isNull() &
         row.isFavorite.equals(true) &
         row.ownerId.equals(userId) &
-        (row.visibility.equalsValue(AssetVisibility.timeline) | row.visibility.equalsValue(AssetVisibility.archive)),
+        row.visibility.equalsValue(AssetVisibility.timeline),
     groupBy: groupBy,
     origin: TimelineOrigin.favorite,
   );
@@ -388,20 +388,34 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
     joinLocal: true,
   );
 
-  TimelineQuery archived(String userId, GroupAssetsBy groupBy) => _remoteQueryBuilder(
-    filter: (row) =>
-        row.deletedAt.isNull() & row.ownerId.equals(userId) & row.visibility.equalsValue(AssetVisibility.archive),
-    groupBy: groupBy,
-    origin: TimelineOrigin.archive,
-    joinLocal: true,
+  TimelineQuery locked(String userId, GroupAssetsBy groupBy) => (
+    bucketSource: () => _watchLockedBucket(userId, groupBy),
+    assetSource: (offset, count) => _db.mergedAssetDrift
+        .lockedAsset(userId: userId, limit: (_) => Limit(count, offset))
+        .map(
+          (row) => switch (row.toDto()) {
+            final RemoteAsset asset => asset.copyWith(visibility: AssetVisibility.locked),
+            final asset => asset,
+          },
+        )
+        .get(),
+    origin: TimelineOrigin.lockedFolder,
   );
 
-  TimelineQuery locked(String userId, GroupAssetsBy groupBy) => _remoteQueryBuilder(
-    filter: (row) =>
-        row.deletedAt.isNull() & row.visibility.equalsValue(AssetVisibility.locked) & row.ownerId.equals(userId),
-    origin: TimelineOrigin.lockedFolder,
-    groupBy: groupBy,
-  );
+  Stream<List<Bucket>> _watchLockedBucket(String userId, GroupAssetsBy groupBy) {
+    final isGrouped = groupBy != GroupAssetsBy.none;
+    return _db.mergedAssetDrift
+        .lockedBucket(groupBy: (isGrouped ? groupBy : GroupAssetsBy.day).index, userId: userId)
+        .watch()
+        .map(
+          (rows) => isGrouped
+              ? [
+                  for (final row in rows)
+                    TimeBucket(date: row.bucketDate!.truncateDate(groupBy), assetCount: row.assetCount),
+                ]
+              : _generateBuckets(rows.fold(0, (sum, row) => sum + row.assetCount)),
+        );
+  }
 
   TimelineQuery video(String userId, GroupAssetsBy groupBy) => _remoteQueryBuilder(
     filter: (row) =>
@@ -572,10 +586,7 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
       ..where(
         _db.remoteAssetEntity.ownerId.isIn(userId) &
             _db.remoteExifEntity.inBounds(options.bounds) &
-            _db.remoteAssetEntity.visibility.isIn([
-              AssetVisibility.timeline.index,
-              if (options.includeArchived) AssetVisibility.archive.index,
-            ]) &
+            _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline) &
             _db.remoteAssetEntity.deletedAt.isNull(),
       )
       ..groupBy([dateExp])
@@ -627,10 +638,7 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
           ..where(
             _db.remoteAssetEntity.ownerId.isIn(userId) &
                 _db.remoteExifEntity.inBounds(options.bounds) &
-                _db.remoteAssetEntity.visibility.isIn([
-                  AssetVisibility.timeline.index,
-                  if (options.includeArchived) AssetVisibility.archive.index,
-                ]) &
+                _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline) &
                 _db.remoteAssetEntity.deletedAt.isNull(),
           )
           ..orderBy([OrderingTerm.desc(_db.remoteAssetEntity.createdAt)])

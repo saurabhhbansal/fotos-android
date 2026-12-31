@@ -37,7 +37,7 @@ no names of other companies' products beyond Drime, which people need.
 > • Albums, favorites, captions, trips and a map
 > • Find duplicates and merge them
 > • A trash, so that nothing is gone by accident
-> • A locked folder with a code or fingerprint
+> • A locked folder that opens with your phone's lock
 >
 > EDIT
 > • Crop, light, color and looks. Every edit can be undone

@@ -19,7 +19,6 @@ class MapStateNotifier extends Notifier<MapState> {
     return MapState(
       themeMode: mapConfig.themeMode,
       showFavoriteOnly: mapConfig.favoritesOnly,
-      includeArchived: mapConfig.includeArchived,
       withPartners: mapConfig.withPartners,
       relativeTime: mapConfig.relativeDays,
       lightStyleFetched: AsyncData(lightStyleUrl),

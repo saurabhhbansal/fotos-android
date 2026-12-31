@@ -11,7 +11,6 @@ abstract class MapConfig with _$MapConfig {
   const factory MapConfig({
     @Default(0) int relativeDays,
     @Default(false) bool favoritesOnly,
-    @Default(false) bool includeArchived,
     @Default(ThemeMode.system) ThemeMode themeMode,
     @Default(false) bool withPartners,
     DateTime? customFrom,
@@ -22,7 +21,6 @@ abstract class MapConfig with _$MapConfig {
   MapConfig copyWith({
     int? relativeDays,
     bool? favoritesOnly,
-    bool? includeArchived,
     ThemeMode? themeMode,
     bool? withPartners,
     Option<DateTime>? customFrom,
@@ -30,7 +28,6 @@ abstract class MapConfig with _$MapConfig {
   }) => MapConfig(
     relativeDays: relativeDays ?? this.relativeDays,
     favoritesOnly: favoritesOnly ?? this.favoritesOnly,
-    includeArchived: includeArchived ?? this.includeArchived,
     themeMode: themeMode ?? this.themeMode,
     withPartners: withPartners ?? this.withPartners,
     customFrom: customFrom.patch(this.customFrom),

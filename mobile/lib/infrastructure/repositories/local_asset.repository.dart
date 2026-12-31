@@ -8,6 +8,7 @@ import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/local/album.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
+import 'package:immich_mobile/data/db/main/table/local/hidden_here.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/likely_same_asset.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
@@ -395,11 +396,41 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     }
   }
 
-  /// Files whose photo is in the locked folder → its item in Drime. What was deleted there is not among them.
-  Future<Map<String, String>> getHiddenFiles() async {
-    final hidden = _db.hiddenLocalAsset;
+  /// Hides photos that Drime does not have yet, by their content.
+  Future<void> hideHere(Iterable<String> checksums) => _db.batch(
+    (batch) => batch.insertAll(_db.hiddenHereEntity, [
+      for (final checksum in checksums) HiddenHereEntityCompanion.insert(checksum: checksum),
+    ], mode: InsertMode.insertOrIgnore),
+  );
+
+  Future<void> showHere(Iterable<String> checksums) async {
+    for (final slice in checksums.slices(kDriftMaxChunk)) {
+      await (_db.hiddenHereEntity.delete()..where((row) => row.checksum.isIn(slice))).go();
+    }
+  }
+
+  /// Files whose photo is in the locked folder → its item in Drime, null while it has none. What was deleted there is not
+  /// among them.
+  Future<Map<String, String?>> getHiddenFiles() async {
+    final (hidden, here, local) = (_db.hiddenLocalAsset, _db.hiddenHereEntity, _db.localAssetEntity);
+    // From the moment Drime has it, only what it says counts.
+    final remote = _db.remoteAssetEntity;
+    await (here.delete()..where(
+          (row) => existsQuery(
+            remote.selectOnly()
+              ..addColumns([remote.id])
+              ..where(remote.checksum.equalsExp(row.checksum)),
+          ),
+        ))
+        .go();
     final query = hidden.selectOnly()..addColumns([hidden.assetId]);
-    return getRemoteIds(await query.map((row) => row.read(hidden.assetId)!).get());
+    final onlyHere = local.selectOnly().join([
+      innerJoin(here, here.checksum.equalsExp(local.checksum), useColumns: false),
+    ])..addColumns([local.id]);
+    return {
+      for (final id in await onlyHere.map((row) => row.read(local.id)!).get()) id: null,
+      ...await getRemoteIds(await query.map((row) => row.read(hidden.assetId)!).get()),
+    };
   }
 
   /// Files whose content was not read yet, as large as one of these items in Drime, or with null as one in the locked
@@ -479,6 +510,9 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
                       _db.remoteAssetEntity.checksum.equalsExp(local.checksum) &
                           _db.remoteAssetEntity.visibility.isInValues([AssetVisibility.locked, AssetVisibility.hidden]),
                     ),
+                ) &
+                local.checksum.isNotInQuery(
+                  _db.hiddenHereEntity.selectOnly()..addColumns([_db.hiddenHereEntity.checksum]),
                 ),
           )
           ..orderBy([OrderingTerm.desc(local.createdAt), OrderingTerm.asc(local.id)]);

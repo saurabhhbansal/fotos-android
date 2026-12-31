@@ -383,8 +383,7 @@ void main() {
         final folder = drime.folder('iPhone', drime.folder('Camera uploads'));
         drime.file('a.jpg', folder, [1]);
         await syncNow();
-        await api.authenticationApi.setupPinCode(PinCodeSetupDto(pinCode: '123456'));
-        await api.authenticationApi.unlockAuthSession(SessionUnlockDto(pinCode: const Optional.present('123456')));
+        await client.post(uri('/api/drime/unlock'));
         await api.usersApi.getMyUser();
         expect(jsonDecode((await client.post(uri('/api/drime/state'))).body)['needsReconnect'], false);
         expect(jsonDecode((await client.post(uri('/api/drime/state/tell'))).body), {'tell': false});
@@ -428,8 +427,7 @@ void main() {
         // what the app has is still right: it does not get all of it again
         expect(await syncNow(), isTrue);
         expect(await appAssets(), hasLength(1));
-        expect((jsonDecode((await client.get(uri('/api/auth/status'))).body) as Map)['pinCode'], true);
-        await api.authenticationApi.unlockAuthSession(SessionUnlockDto(pinCode: const Optional.present('123456')));
+        expect((await client.post(uri('/api/drime/unlock'))).statusCode, 200);
       });
 
       test('gives an app that has nothing any more all of it', () async {
@@ -576,8 +574,7 @@ void main() {
     test('a slow sign-out does not take the next sign-in with it', () async {
       final photo = drime.file('a.jpg', drime.folder('iPhone', drime.folder('Camera uploads')), [1]);
       await syncNow();
-      await api.authenticationApi.setupPinCode(PinCodeSetupDto(pinCode: '123456'));
-      await api.authenticationApi.unlockAuthSession(SessionUnlockDto(pinCode: const Optional.present('123456')));
+      await client.post(uri('/api/drime/unlock'));
       // something to send while it signs out
       drime.delays['drive/file-entries'] = const Duration(milliseconds: 300);
       await api.assetsApi.updateAsset(
@@ -594,13 +591,12 @@ void main() {
       expect((status['isElevated'], status['pinCode']), (false, false));
     });
 
-    test('signing in again closes the locked folder and keeps its PIN', () async {
-      await api.authenticationApi.setupPinCode(PinCodeSetupDto(pinCode: '123456'));
-      await api.authenticationApi.unlockAuthSession(SessionUnlockDto(pinCode: const Optional.present('123456')));
+    test('signing in again closes the locked folder', () async {
+      await client.post(uri('/api/drime/unlock'));
       await api.usersApi.getMyUser();
       await client.post(uri('/api/drime/token'), body: jsonEncode({'token': drime.access}));
       final status = jsonDecode((await client.get(uri('/api/auth/status'))).body) as Map;
-      expect((status['isElevated'], status['pinCode']), (false, true));
+      expect((status['isElevated'], status['pinCode']), (false, false));
     });
 
     test('a token that ran out is renewed once for many calls', () async {
@@ -780,11 +776,43 @@ void main() {
       expect((await appAssets())['IMG_1.HEIC'].visibility, AssetVisibility.locked);
     });
 
-    test('a hidden list that cannot be read shows nothing instead of too much', () async {
+    test('a hidden list that cannot be read: what this phone knows counts, and the rest goes on', () async {
+      Future<Object?> isBroken() async =>
+          (jsonDecode((await client.post(uri('/api/drime/state'))).body) as Map)['hiddenBroken'];
+      final hidden = drime.file('IMG_1.HEIC', iPhone, [1]);
+      drime.file('IMG_2.HEIC', iPhone, [2]);
+      final list = drime.file(
+        'drime-photos-hidden.json',
+        root,
+        utf8.encode(
+          jsonEncode({
+            'version': 1,
+            'entries': [hidden.id],
+          }),
+        ),
+        mime: 'application/json',
+      );
+      await syncNow();
+      expect((await appAssets())['IMG_1.HEIC'].visibility, AssetVisibility.locked);
+      expect(await isBroken(), false);
+
+      final broken = drime.file('drime-photos-hidden.json', root, utf8.encode('broken'), mime: 'application/json');
+      list.trashed = true;
+      drime.file('IMG_3.HEIC', iPhone, [3]);
+      now = now.add(const Duration(hours: 1));
+      await syncNow();
+      final assets = await appAssets();
+      expect(assets['IMG_1.HEIC'].visibility, AssetVisibility.locked);
+      expect(assets['IMG_3.HEIC'].visibility, AssetVisibility.timeline);
+      expect((broken.trashed, utf8.decode(broken.data)), (false, 'broken'));
+    });
+
+    test('nothing but a hidden list that cannot be read: the library shows, and the app says so', () async {
       drime.file('IMG_1.HEIC', iPhone, [1]);
       drime.file('drime-photos-hidden.json', root, utf8.encode('broken'), mime: 'application/json');
-      await expectLater(syncNow(), throwsA(anything));
-      expect(await appAssets(), isEmpty);
+      await syncNow();
+      expect(await appAssets(), hasLength(1));
+      expect((jsonDecode((await client.post(uri('/api/drime/state'))).body) as Map)['hiddenBroken'], true);
     });
 
     test('a Live Photo is one item', () async {
@@ -882,8 +910,7 @@ void main() {
     }
 
     Future<void> unlock() async {
-      await api.authenticationApi.setupPinCode(PinCodeSetupDto(pinCode: '123456'));
-      await api.authenticationApi.unlockAuthSession(SessionUnlockDto(pinCode: const Optional.present('123456')));
+      await client.post(uri('/api/drime/unlock'));
     }
 
     test('hiding a Live Photo writes the list the iPhone app reads', () async {
@@ -987,13 +1014,124 @@ void main() {
       expect(await call('GET', '/assets/${id(photo)}'), 401);
     });
 
-    test('wrong PINs: the sixth has to wait', () async {
+    test('a photo can be hidden before Drime has it: it arrives there hidden', () async {
+      final before = drime.file('a.jpg', iPhone, [1]);
+      await syncNow();
+      Future<int> mark(bool isHidden) => call('POST', '/drime/hide', {
+        'checksums': [
+          DrimeItem.toBase64(sha256.convert([7]).toString()),
+        ],
+        'hidden': isHidden,
+      });
+      expect(await mark(true), 200);
+      final photo = drime.file('b.jpg', iPhone, [7]);
+      now = now.add(const Duration(hours: 1));
+      await syncNow();
+      expect((await appAssets())['b.jpg'].visibility, AssetVisibility.locked);
+      expect((await appAssets())['a.jpg'].visibility, AssetVisibility.timeline);
+      expect(await call('GET', '/assets/${id(photo)}/original'), 401);
+      expect(await call('GET', '/assets/${id(before)}/original'), 200);
+      expect(kept('drime-photos-hidden.json')['hashes'], [photo.sha]);
+
+      expect(await mark(false), 401, reason: 'only with the folder open');
       await unlock();
-      await api.authenticationApi.lockAuthSession();
-      for (var i = 0; i < 5; i++) {
-        expect(await call('POST', '/auth/session/unlock', {'pinCode': '000000'}), 400);
+      expect(await mark(false), 200);
+      await syncNow();
+      expect((await appAssets())['b.jpg'].visibility, AssetVisibility.timeline);
+    });
+
+    test('hidden photos can be looked at without a connection, and their pictures go with them', () async {
+      final photo = drime.file('a.jpg', iPhone, bytes(5000));
+      await syncNow();
+      await unlock();
+      await call('PATCH', '/assets', {
+        'ids': [id(photo)],
+        'visibility': 'locked',
+      });
+      final folder = Directory('${directory.path}/hidden-pictures');
+      Future<void> keep() async {
+        final picture = File('${directory.path}/new.jpg')..writeAsBytesSync([1, 2, 3]);
+        expect(await call('POST', '/drime/hidden-picture', {'id': id(photo), 'path': picture.path}), 200);
+        expect(picture.existsSync(), false);
+        expect(folder.listSync(), hasLength(1));
       }
-      expect(await call('POST', '/auth/session/unlock', {'pinCode': '123456'}), 429);
+
+      await keep();
+      Future<http.Response> look() => client.get(uri('/api/assets/${id(photo)}/thumbnail?size=preview'));
+      expect((await look()).bodyBytes, hasLength(5000));
+      final site = drime.site;
+      await drime.stop();
+      expect((await look()).bodyBytes, [1, 2, 3], reason: '$site is gone');
+      await api.authenticationApi.lockAuthSession();
+      expect((await look()).statusCode, 401);
+    });
+
+    test('the kept picture of a hidden photo goes when it is shown again, and at the sign-out', () async {
+      final photo = drime.file('a.jpg', iPhone, [1]);
+      await syncNow();
+      await unlock();
+      Future<void> show(String visibility) => call('PATCH', '/assets', {
+        'ids': [id(photo)],
+        'visibility': visibility,
+      });
+      final folder = Directory('${directory.path}/hidden-pictures');
+      Future<void> keep() async {
+        final picture = File('${directory.path}/new.jpg')..writeAsBytesSync([1]);
+        await call('POST', '/drime/hidden-picture', {'id': id(photo), 'path': picture.path});
+      }
+
+      await show('locked');
+      await keep();
+      await syncNow();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(folder.listSync(), hasLength(1));
+      await show('timeline');
+      await syncNow();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(folder.listSync(), isEmpty);
+
+      await show('locked');
+      await keep();
+      await api.authenticationApi.logout();
+      expect(folder.existsSync(), false);
+    });
+
+    test('the PIN of an earlier version: wrong ones make the next wait, also after a new start', () async {
+      Future<int> attempt(String pin) => call('POST', '/auth/session/unlock', {'pinCode': pin});
+      final state = File('${directory.path}/state.json');
+      Future<void> restart([void Function(Map<String, dynamic> state)? change]) async {
+        await server.stop();
+        if (change != null) {
+          final json = jsonDecode(await state.readAsString()) as Map<String, dynamic>;
+          change(json);
+          await state.writeAsString(jsonEncode(json));
+        }
+        await startServer();
+      }
+
+      await syncNow();
+      var hash = utf8.encode('salt123456');
+      for (var i = 0; i < 20000; i++) {
+        hash = Uint8List.fromList(sha256.convert(hash).bytes);
+      }
+      await restart((state) => state['pin'] = 'salt:${base64Encode(hash)}');
+      expect((await api.authenticationApi.getAuthStatus())!.pinCode, true);
+      for (var i = 0; i < 5; i++) {
+        expect(await attempt('000000'), 400);
+      }
+      expect(await attempt('123456'), 429);
+      await restart();
+      expect(await attempt('123456'), 429);
+
+      // the wait is over, and the next wrong one has to wait twice as long
+      await restart((state) => state['pinAgain'] = '2020-01-01T00:00:00.000');
+      expect(await attempt('000000'), 400);
+      final again = DateTime.parse((jsonDecode(await state.readAsString()) as Map)['pinAgain'] as String);
+      expect(again.difference(DateTime.now()).inSeconds, inInclusiveRange(45, 60));
+
+      await restart((state) => state['pinAgain'] = null);
+      expect(await attempt('123456'), 204);
+      expect((await api.authenticationApi.getAuthStatus())!.isElevated, true);
     });
 
     test('favourites, captions, dates and places come back on a new phone', () async {
@@ -1209,6 +1347,53 @@ void main() {
       expect(await appAssets(), hasLength(3));
     });
 
+    test('notes of an iPhone: a second copy, whole seconds and a caption that was taken away', () async {
+      final a = drime.file('a.jpg', iPhone, [1]);
+      final b = drime.file('b.jpg', iPhone, [2]);
+      void notes(String name, Map<String, Object?> photos, {int version = 1}) => drime.file(
+        name,
+        root,
+        utf8.encode(jsonEncode({'version': version, 'photos': photos, 'albums': <String, Object?>{}})),
+        mime: 'application/json',
+      );
+      notes('fotos-android.json', {
+        '${a.id}': {
+          'hash': a.sha,
+          'description': ['At the lake', 1798650000.5],
+        },
+      });
+      notes('fotos-android (1).json', {
+        '${a.id}': {
+          'hash': a.sha,
+          'description': [null, 1798650001],
+        },
+        '${b.id}': {
+          'hash': b.sha,
+          'favorite': [true, 1798650000],
+        },
+      });
+      await syncNow();
+      expect((await api.assetsApi.getAssetInfo(id(a)))!.exifInfo.orElse(null)?.description.orElse(null) ?? '', '');
+      expect((await appAssets())['b.jpg'].isFavorite, true);
+      final left = drime.files.values.where((file) => file.name.startsWith('fotos-android') && !file.trashed);
+      expect(left.map((file) => file.name), ['fotos-android.json'], reason: 'the two became one');
+
+      // a later version of the format is read and left alone
+      left.single.trashed = true;
+      notes('fotos-android.json', {
+        '${b.id}': {
+          'hash': b.sha,
+          'favorite': [false, 1798650002],
+        },
+      }, version: 2);
+      now = now.add(const Duration(hours: 1));
+      await syncNow();
+      expect((await appAssets())['b.jpg'].isFavorite, false);
+      await api.assetsApi.updateAsset(id(a), UpdateAssetDto(isFavorite: const Optional.present(true)));
+      await server.library.share();
+      expect(kept('fotos-android.json')['version'], 2);
+    });
+
     test('a stack is one photo', () async {
       final photos = [
         for (var i = 0; i < 3; i++) drime.file('$i.jpg', iPhone, [i]),
@@ -1223,6 +1408,50 @@ void main() {
       await syncNow();
       expect(await ctx.db.select(ctx.db.stackEntity).get(), isEmpty);
       expect((await appAssets()).values.map((row) => row.stackId), everyElement(null));
+    });
+
+    test('a hidden photo is not in its stack until it is back', () async {
+      final photos = [
+        for (var i = 0; i < 3; i++) drime.file('$i.jpg', iPhone, [i]),
+      ];
+      await syncNow();
+      final stack = (await api.stacksApi.createStack(StackCreateDto(assetIds: photos.map(id).toList())))!;
+      Future<Map<String, String?>> stacks() async {
+        await syncNow();
+        return {for (final MapEntry(:key, :value) in (await appAssets()).entries) key: value.stackId as String?};
+      }
+
+      await unlock();
+      Future<void> show(int photo, String visibility) => call('PATCH', '/assets', {
+        'ids': [id(photos[photo])],
+        'visibility': visibility,
+      });
+      await show(0, 'locked');
+      expect(await stacks(), {'0.jpg': null, '1.jpg': stack.id, '2.jpg': stack.id});
+      // one photo alone is no stack
+      await show(1, 'locked');
+      expect(await stacks(), {'0.jpg': null, '1.jpg': null, '2.jpg': null});
+      expect(await ctx.db.select(ctx.db.stackEntity).get(), isEmpty);
+      await show(0, 'timeline');
+      await show(1, 'timeline');
+      expect(await stacks(), {'0.jpg': stack.id, '1.jpg': stack.id, '2.jpg': stack.id});
+    });
+
+    test('before a deletion: are all of them still there?', () async {
+      final photo = drime.file('a.jpg', iPhone, [1]);
+      await syncNow();
+      expect(
+        await call('POST', '/drime/known', {
+          'ids': [id(photo)],
+        }),
+        200,
+      );
+      expect(
+        await call('POST', '/drime/known', {
+          'ids': [id(photo), DrimeServer.assetId(1)],
+        }),
+        404,
+      );
     });
 
     test('the trash is Drime’s: there and back, and for good only from there', () async {
@@ -1280,7 +1509,7 @@ void main() {
       expect((await appAssets())['a.jpg'].checksum, isNot(DrimeItem.toBase64(photo.sha)));
     });
 
-    test('hidden photos in the trash are not shown there', () async {
+    test('a hidden photo in the trash: there, but only behind the lock', () async {
       final photo = drime.file('a.jpg', iPhone, [1]);
       await syncNow();
       await unlock();
@@ -1293,7 +1522,21 @@ void main() {
       });
       expect(photo.trashed, true);
       await syncNow();
-      expect(await appAssets(), isEmpty);
+      final asset = (await appAssets())['a.jpg'];
+      expect((asset.visibility, asset.deletedAt != null), (AssetVisibility.locked, true));
+
+      await api.authenticationApi.lockAuthSession();
+      final restore = {
+        'ids': [id(photo)],
+      };
+      expect(await call('GET', '/assets/${id(photo)}/thumbnail'), 401);
+      expect(await call('POST', '/trash/restore/assets', restore), 401);
+      expect(photo.trashed, true);
+      await unlock();
+      expect(await call('POST', '/trash/restore/assets', restore), 200);
+      expect(photo.trashed, false);
+      await syncNow();
+      expect((await appAssets())['a.jpg'].visibility, AssetVisibility.locked);
     });
 
     test('a file of this phone is proven only when Drime holds exactly that', () async {
@@ -2093,8 +2336,7 @@ void main() {
         AssetBulkUpdateDto(ids: [id()], visibility: const Optional.present(openapi.AssetVisibility.locked)),
       );
       expect(server.library.hidden.hides(server.library.entry(pictures().single.id)!), isTrue);
-      await api.authenticationApi.setupPinCode(PinCodeSetupDto(pinCode: '123456'));
-      await api.authenticationApi.unlockAuthSession(SessionUnlockDto(pinCode: const Optional.present('123456')));
+      await client.post(uri('/api/drime/unlock'));
 
       await call({'id': id(), 'recipe': const EditRecipe().toJson()});
       await sent(0);

@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
+import 'package:immich_mobile/drime/hide_finisher.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
 import 'package:immich_mobile/presentation/actions/lock.action.dart';
-import 'package:immich_mobile/services/foreground_upload.service.dart';
+import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
+import 'package:immich_mobile/providers/routes.provider.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_ui/immich_ui.dart';
 import 'package:mocktail/mocktail.dart';
@@ -15,15 +19,28 @@ import '../../factories/local_asset_factory.dart';
 import '../../factories/remote_asset_factory.dart';
 import '../presentation_context.dart';
 
+class _MockFinisher extends Mock implements HideFinisher {}
+
+class _Finisher extends HideFinisherNotifier {
+  final HideFinisher finisher;
+
+  _Finisher(this.finisher);
+
+  @override
+  Future<HideFinisher?> build() async => finisher;
+}
+
 void main() {
   late PresentationContext context;
   late MockAssetService assetService;
-  late MockCleanupService cleanupService;
+  late _MockFinisher finisher;
 
   setUp(() async {
     context = await PresentationContext.create();
     assetService = context.service.asset.service;
-    cleanupService = context.service.cleanup.service;
+    finisher = _MockFinisher();
+    when(() => finisher.hide(any(), any())).thenAnswer((_) async => (files: 0, copies: 0));
+    when(finisher.putBack).thenAnswer((_) async => 0);
   });
 
   tearDown(() async {
@@ -33,25 +50,16 @@ void main() {
   RemoteAsset owned({AssetVisibility visibility = .timeline}) =>
       RemoteAssetFactory.create(ownerId: context.currentUser.id, visibility: visibility);
 
-  Future<void> pumpLock(WidgetTester tester, Set<BaseAsset> selection) => tester.pumpTestAction(
-    context,
-    const LockAction(source: .timeline),
-    overrides: [
-      ...context.selected(selection),
-      foregroundUploadServiceProvider.overrideWithValue(context.service.upload),
-    ],
-  );
-
-  /// What was asked to leave the phone, and which uploads it was told about
-  VerificationResult removed() => verify(
-    () => cleanupService.removeStoredInDrime(
-      captureAny(),
-      uploaded: captureAny(named: 'uploaded'),
-      progress: any(named: 'progress'),
-      isCancelled: any(named: 'isCancelled'),
-      trash: false,
-    ),
-  );
+  Future<void> pumpLock(WidgetTester tester, Set<BaseAsset> selection, {bool isInside = false}) =>
+      tester.pumpTestAction(
+        context,
+        const LockAction(source: .timeline),
+        overrides: [
+          ...context.selected(selection),
+          hideFinisherProvider.overrideWith(() => _Finisher(finisher)),
+          if (isInside) inLockedViewProvider.overrideWithValue(true),
+        ],
+      );
 
   Future<void> respondToDialog(WidgetTester tester, {required bool confirm}) async {
     await tester.pumpUntilFound(find.byType(ConfirmDialog));
@@ -105,69 +113,40 @@ void main() {
       verify(() => assetService.update([stale.id], visibility: const .some(.locked))).called(1);
     });
 
-    testWidgets('removes the local copies of the assets it locks', (tester) async {
+    testWidgets('takes the files of the assets it locks off the phone', (tester) async {
       final merged = RemoteAssetFactory.create(ownerId: context.currentUser.id, localId: 'local-1');
       final remoteOnly = owned();
 
       await pumpLock(tester, {merged, remoteOnly});
       await respondToDialog(tester, confirm: true);
 
-      expect(removed().captured, [
-        ['local-1'],
-        const <String, String>{},
-      ]);
-      verifyNever(() => assetService.deleteLocal(any(), trash: any(named: 'trash')));
-    });
-
-    testWidgets('takes every file of the phone with the same content', (tester) async {
-      final asset = owned();
-      when(() => assetService.getPhoneFiles([asset])).thenAnswer((_) async => ['camera', 'chat']);
-
-      await pumpLock(tester, {asset});
-      await respondToDialog(tester, confirm: true);
-
-      verify(() => assetService.update([asset.id], visibility: const .some(.locked))).called(1);
-      expect(removed().captured, [
-        ['camera', 'chat'],
-        const <String, String>{},
-      ]);
-      // (the one of a messenger is not backed up: it was read before)
       verifyInOrder([
-        () => context.service.phoneFiles.readLike([asset]),
-        () => assetService.getPhoneFiles([asset]),
+        () => assetService.update([merged.id, remoteOnly.id], visibility: const .some(.locked)),
+        () => context.service.phoneFiles.readLike([merged, remoteOnly]),
+        () => finisher.hide({'local-1'}, {merged.id, remoteOnly.id}),
       ]);
+      expect(find.text(StaticTranslations.instance.move_to_lock_folder_action_prompt(count: 2)), findsOneWidget);
     });
 
     testWidgets('says how many files stayed', (tester) async {
       final asset = owned();
       when(() => assetService.getPhoneFiles([asset])).thenAnswer((_) async => ['camera', 'chat', 'download']);
-      when(context.service.cleanup.removeStoredInDrime).thenAnswer((_) async => (deleted: 1, kept: 2));
+      when(() => finisher.hide(any(), any())).thenAnswer((_) async => (files: 2, copies: 0));
 
       await pumpLock(tester, {asset});
       await respondToDialog(tester, confirm: true);
+      await tester.pumpAndSettle();
 
+      verify(() => finisher.hide({'camera', 'chat', 'download'}, {asset.id})).called(1);
       expect(
         find.text(StaticTranslations.instance.move_to_lock_folder_partial_prompt(count: 1, files: 2)),
         findsOneWidget,
       );
     });
 
-    testWidgets('takes the small copy of a photo that left the phone before', (tester) async {
-      final asset = owned();
-
-      await pumpLock(tester, {asset});
-      await tester.pumpAndSettle();
-
-      verifyInOrder([
-        () => assetService.update([asset.id], visibility: const .some(.locked)),
-        () => cleanupService.hideSmallCopies([asset.id]),
-      ]);
-      expect(find.text(StaticTranslations.instance.move_to_lock_folder_action_prompt(count: 1)), findsOneWidget);
-    });
-
     testWidgets('says that a small copy is still on the phone', (tester) async {
       final asset = owned();
-      when(context.service.cleanup.hideSmallCopies).thenAnswer((_) async => {asset.id});
+      when(() => finisher.hide(any(), any())).thenAnswer((_) async => (files: 0, copies: 1));
 
       await pumpLock(tester, {asset});
       await tester.pumpAndSettle();
@@ -175,69 +154,69 @@ void main() {
       expect(find.textContaining(StaticTranslations.instance.small_copies_stay(count: 1)), findsOneWidget);
     });
 
-    testWidgets('leaves small copies alone when unlocking', (tester) async {
-      await pumpLock(tester, {owned(visibility: .locked)});
+    testWidgets('unlocking takes nothing off the phone, and brings back what Hide took', (tester) async {
+      when(finisher.putBack).thenAnswer((_) async => 1);
+      final merged = RemoteAssetFactory.create(
+        ownerId: context.currentUser.id,
+        localId: 'local-1',
+        visibility: .locked,
+      );
+      await pumpLock(tester, {merged});
+      await tester.pumpAndSettle();
 
-      verifyNever(context.service.cleanup.hideSmallCopies);
+      verifyNever(() => finisher.hide(any(), any()));
+      verifyInOrder([
+        () => assetService.update([merged.id], visibility: const .some(.timeline)),
+        finisher.putBack,
+      ]);
+      expect(find.text(StaticTranslations.instance.unhide_later(count: 1)), findsOneWidget);
     });
 
-    testWidgets('hides, and says what stays, when Drime can not be asked', (tester) async {
+    testWidgets('hides also when the removal fails', (tester) async {
       final merged = RemoteAssetFactory.create(ownerId: context.currentUser.id, localId: 'local-1');
-      when(context.service.cleanup.removeStoredInDrime).thenThrow(const DrimeException(502, 'No connection.'));
+      when(() => finisher.hide(any(), any())).thenThrow(const DrimeException(502, 'No connection.'));
 
       await pumpLock(tester, {merged});
       await respondToDialog(tester, confirm: true);
 
       verify(() => assetService.update([merged.id], visibility: const .some(.locked))).called(1);
-      expect(
-        find.textContaining(StaticTranslations.instance.move_to_lock_folder_partial_prompt(count: 1, files: 1)),
-        findsOneWidget,
-      );
+      expect(find.text(StaticTranslations.instance.move_to_lock_folder_action_prompt(count: 1)), findsOneWidget);
     });
 
-    testWidgets('backs up what is only on the phone, then hides and removes it', (tester) async {
+    testWidgets('hides what is only on the phone at once, before it is sent', (tester) async {
       final asset = LocalAssetFactory.create();
-      when(
-        () => context.service.upload.uploadManual(
-          any(),
-          cancelToken: any(named: 'cancelToken'),
-          callbacks: any(named: 'callbacks'),
-        ),
-      ).thenAnswer((invocation) async {
-        (invocation.namedArguments[#callbacks] as UploadCallbacks).onSuccess?.call(asset.id, 'in-drime');
-      });
+      final sending = Completer<({int files, int copies})>();
+      when(() => finisher.hide(any(), any())).thenAnswer((_) => sending.future);
       // the same file lies in another folder as well
       when(() => assetService.getPhoneFiles([asset])).thenAnswer((_) async => [asset.id, 'twin']);
 
       await pumpLock(tester, {asset});
       await respondToDialog(tester, confirm: true);
-      await tester.pump(const Duration(seconds: 3));
 
-      verify(() => assetService.update(['in-drime'], visibility: const .some(.locked))).called(1);
-      expect(removed().captured, [
-        [asset.id, 'twin'],
-        {asset.id: 'in-drime', 'twin': 'in-drime'},
-      ]);
+      verify(() => assetService.markHidden(any(), isHidden: true)).called(1);
+      verify(() => finisher.hide({asset.id, 'twin'}, const {})).called(1);
+      expect(find.text(StaticTranslations.instance.move_to_lock_folder_action_prompt(count: 1)), findsOneWidget);
+      sending.complete((files: 0, copies: 0));
     });
 
-    testWidgets('neither hides nor removes what could not be backed up', (tester) async {
+    testWidgets('says it when a photo could not be read, and leaves it', (tester) async {
       final asset = LocalAssetFactory.create();
-      when(
-        () => context.service.upload.uploadManual(
-          any(),
-          cancelToken: any(named: 'cancelToken'),
-          callbacks: any(named: 'callbacks'),
-        ),
-      ).thenAnswer((invocation) async {
-        (invocation.namedArguments[#callbacks] as UploadCallbacks).onError?.call(asset.id, 'offline');
-      });
+      when(() => assetService.markHidden(any(), isHidden: any(named: 'isHidden'))).thenAnswer((_) async => const {});
 
       await pumpLock(tester, {asset});
       await respondToDialog(tester, confirm: true);
-      await tester.pump(const Duration(seconds: 3));
 
-      verifyNever(() => assetService.update(any(), visibility: any(named: 'visibility')));
-      verifyNever(context.service.cleanup.removeStoredInDrime);
+      expect(find.text(StaticTranslations.instance.hide_unread(count: 1)), findsOneWidget);
+      verifyNever(() => finisher.hide(any(), any()));
+    });
+
+    testWidgets('in the locked folder a photo that Drime does not have yet is shown again', (tester) async {
+      final asset = LocalAssetFactory.create();
+      await pumpLock(tester, {asset}, isInside: true);
+      await tester.pumpAndSettle();
+
+      verify(() => assetService.markHidden([asset], isHidden: false)).called(1);
+      verifyNever(() => finisher.hide(any(), any()));
     });
 
     testWidgets('does nothing when the warning is cancelled', (tester) async {
@@ -247,7 +226,7 @@ void main() {
       await respondToDialog(tester, confirm: false);
 
       verifyNever(() => assetService.update(any(), visibility: any(named: 'visibility')));
-      verifyNever(context.service.cleanup.removeStoredInDrime);
+      verifyNever(() => finisher.hide(any(), any()));
     });
 
     testWidgets('locks remote-only assets without a warning', (tester) async {
@@ -257,18 +236,6 @@ void main() {
 
       expect(find.byType(ConfirmDialog), findsNothing);
       verify(() => assetService.update([remoteOnly.id], visibility: const .some(.locked))).called(1);
-    });
-
-    testWidgets('leaves the local copies alone when unlocking', (tester) async {
-      final merged = RemoteAssetFactory.create(
-        ownerId: context.currentUser.id,
-        localId: 'local-1',
-        visibility: .locked,
-      );
-
-      await pumpLock(tester, {merged});
-
-      verifyNever(context.service.cleanup.removeStoredInDrime);
     });
 
     testWidgets('offers an undo that locks the unlocked assets again', (tester) async {

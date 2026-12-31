@@ -89,20 +89,22 @@ Top bar on **Photos**:
 ### C. Search and Library
 1. Open **Search**. Try the filter chips (**People**, **Location**, **Camera**, **Date**) and quick lists (**Recently taken**, **Recently added**, **Videos**, **Favorites**). Try searching by filename or description.
 2. Open **Library**. Check that the tiles load properly:
-   - **Favorites**, **Archived**, **Duplicates**, **Trash**
+   - **Favorites**, **Locked Folder**, **Duplicates**, **Trash**
    - **People**, **Places** (map), **On this device**, **Memories**, **Featured Photos**, **Trips**
-   - Scroll down for **Locked Folder**
 
 ### D. Locked Folder (hiding photos)
 1. Open a photo, tap **Add to**, then under **Move to** tap **Move to locked folder**.
 2. Confirm in the dialog (**Move to locked folder** → **Confirm**). The toast says *1 added to the locked folder*, and the photo is removed from the phone's gallery while remaining in Drime.
-3. Open **Library** and scroll down to **Locked Folder**.
-4. First time only: on **Setup a PIN code**, enter a 6-digit code in **New PIN code** and **Confirm new PIN code**, then tap **Create**.
-5. On **Enter your PIN code to access the locked folder**, enter the same 6-digit code (it unlocks automatically on the 6th digit) or tap **Use biometric** if enabled.
+3. Open **Library** → **Locked Folder**.
+4. **Check:** the phone's own lock is asked for: fingerprint, face, or the PIN, pattern or password of the phone. There is no PIN of the app any more.
+5. Lock the phone or switch to another app and come back. **Check:** the folder is closed and asks again.
 6. **Check:** the hidden photo is inside **Locked Folder** and no longer appears in the main **Photos** grid.
 7. Hide a photo and say no when Android asks. **Check:** **Locked Folder** says how many hidden photos are still in the phone's gallery and why. **Retry** asks again and takes them away.
 8. Switch to the list of recent apps with the locked folder open. **Check:** the app's picture shows no hidden photo.
 9. Open **Library** → **Trips** and hide a photo of an open trip. **Check:** it is gone at once, and the page stays where it was.
+10. In flight mode, hide a photo that is not backed up. **Check:** it is in **Locked Folder** at once, and leaves the gallery after the connection is back and Android's question is answered.
+11. In flight mode, open **Locked Folder**. **Check:** photos hidden on this phone have a picture.
+12. Take a photo out of **Locked Folder**. **Check:** it is in **Photos** at once, and in the phone's gallery again on Wi-Fi.
 
 ### E. Free Up Space
 1. Open your profile circle (top right) → **Free Up Space** (also available under **Settings** → **Free Up Space**).
@@ -122,7 +124,7 @@ Top bar on **Photos**:
 1. Open your profile circle → **Settings** → **Restore originals**.
 2. Check the item counts listed per device. Notice the toggles: **Only on Wi-Fi**, **Only while charging**, and **Space to leave free 10 GB**.
 3. Tap **Start**, then confirm **Start** in the dialog.
-4. **Check:** backed-up photos that were only in Drime download into **`DCIM/Fotos`**. Hidden photos intentionally stay in Drime (you can download them individually from **Locked Folder**).
+4. **Check:** backed-up photos that were only in Drime download into **`DCIM/Fotos`**. Hidden photos intentionally stay in Drime (take a photo out of **Locked Folder** to have it with the others again).
 
 ### G. Duplicates
 1. Open **Library** → **Duplicates**.
@@ -132,7 +134,7 @@ Top bar on **Photos**:
 
 ### H. Trash and Restore
 1. Open a photo and tap **Trash**. Confirm if asked (the phone prompts when a local copy exists too).
-2. Open **Library** → **Trash** (items stay for 30 days).
+2. Open **Library** → **Trash**. It asks for the phone's lock, as hidden photos that were deleted are in it, too.
 3. Long-press a photo to select it. The bottom bar shows **Delete** and **Restore**.
 4. Tap **Restore**.
 5. **Check:** the photo returns to your library and is removed from Drime's trash.
