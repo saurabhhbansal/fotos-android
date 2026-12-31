@@ -637,6 +637,8 @@ def store():
     press(next(node for node in nodes() if node[2].get('class') == 'android.widget.EditText'))
     shell('input text access-1')
     time.sleep(1)
+    # (on this lower screen the keyboard covers the button)
+    back()
     tap('^Connect$')
     tap('^Continue$', 60)
     tap('^Allow all$')
