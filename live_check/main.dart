@@ -171,6 +171,7 @@ Future<void> main() async {
     directory: directory,
     root: root,
   );
+  await library.load();
   final server = DrimeServer(
     api: api,
     library: library,
@@ -260,6 +261,7 @@ Future<void> main() async {
       device: 'Check phone',
       directory: Directory('${directory.path}/real')..createSync(),
     );
+    await real.load();
     await real.refresh();
     final items = real.items;
     check(
@@ -440,6 +442,7 @@ Future<void> main() async {
       directory: Directory('${directory.path}/other')..createSync(),
       root: root,
     );
+    await other.load();
     await other.refresh();
     check(
       'another device sees this one and its folder, and claims nothing',
