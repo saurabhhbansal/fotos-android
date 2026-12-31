@@ -98,6 +98,7 @@ void main() {
               api: server.api,
               library: server.library,
               isFree: () async => isFree,
+              isSettled: () => server.isSettled,
               original: server.originalOf,
               directory: directory,
               now: () => now,
@@ -2301,6 +2302,71 @@ void main() {
       expect(lines.map((line) => line.text), ['HOTEL SUNRISE', 'Total 184.50']);
       final features = await api.serverInfoApi.getServerFeatures();
       expect((features?.smartSearch, features?.facialRecognition, features?.ocr), (true, true, true));
+    });
+
+    test('photos that are only on the phone are found too, and not looked at again once they are backed up', () async {
+      PhonePhoto here(int first) => (
+        id: '$first',
+        checksum: base64Encode(sha256.convert([first, 9, 9]).bytes),
+        name: 'here$first.jpg',
+        size: 3,
+        isVideo: false,
+        taken: DateTime.utc(2026, 12, 20, first),
+        latitude: null,
+        longitude: null,
+      );
+      eyes.pictures[11] = seen(kind: 11, faces: [seenFace(1, seed: 11)], text: ['Parking level 7']);
+      eyes.pictures[12] = seen(kind: 5);
+      phone.only = [here(11), here(12)];
+      await look();
+      expect(eyes.looked, containsAll([11, 12]));
+      expect(index.progress, (all: 8, done: 8));
+      expect(await smart({'query': 'something red'}), unorderedEquals(['p5.jpg', 'p6.jpg', 'here12.jpg']));
+      expect(await smart({'query': 'parking'}), ['here11.jpg']);
+      // before the app knows what Drime has, a photo hidden there would look the same
+      await client.delete(uri('/api/sync/ack'));
+      expect(await smart({'query': 'parking'}), isEmpty);
+      await look();
+      expect(await smart({'query': 'parking'}), ['here11.jpg']);
+
+      final faces = ctx.db.select(ctx.db.assetFaceEntity);
+      expect((await faces.get()).where((face) => face.assetId == SmartIndex.phoneId(here(11).checksum)), hasLength(1));
+      final person = (await ctx.db.peopleDatabaseRepository.watchAll().first).single.id;
+      expect(
+        await smart({
+          'query': 'parking',
+          'personIds': [person],
+        }),
+        ['here11.jpg'],
+      );
+
+      // backed up: the same photo, now in Drime
+      eyes.looked.clear();
+      final folder = drime.files.values.firstWhere((file) => file.folder && file.name == 'iPhone');
+      final file = drime.file('here11.jpg', folder, [11, 9, 9], pictured: true)..metadata = null;
+      now = now.add(const Duration(hours: 1));
+      await look();
+      expect(eyes.looked, isEmpty);
+      expect(await smart({'query': 'parking'}), ['here11.jpg']);
+      final found = (await faces.get()).where((face) => face.personId == person);
+      expect(found.map((face) => face.assetId), contains(DrimeServer.assetId(file.id)));
+      expect(found.where((face) => SmartIndex.isPhoneId(face.assetId)), isEmpty);
+
+      // hidden, while its file is still on the phone
+      await api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(
+          ids: [DrimeServer.assetId(file.id)],
+          visibility: const Optional.present(openapi.AssetVisibility.locked),
+        ),
+      );
+      expect(await smart({'query': 'parking'}), isEmpty);
+      // gone from the phone: nothing stays of it
+      phone.only = [];
+      await client.post(uri('/api/drime/phone'));
+      expect(await smart({'query': 'something red'}), unorderedEquals(['p5.jpg', 'p6.jpg']));
+      phone.photos['another'] = 1;
+      await index.run();
+      expect(index.store.phonePhotos(), isEmpty);
     });
 
     test('hidden photos are not looked at, and leave no people or text behind', () async {

@@ -369,6 +369,7 @@ class DrimeService {
                 api: server.api,
                 library: server.library,
                 isFree: isFree,
+                isSettled: () => server.isSettled,
                 original: server.originalOf,
                 directory: directory,
               ),
@@ -527,6 +528,9 @@ class DrimeService {
       ],
     );
   }
+
+  /// The content of photos of this phone was read, or some are gone: search and people look at them. Nothing waits for it.
+  Future<void> phoneChanged() => call('phone').then<void>((_) {}, onError: (_) {});
 
   /// Changes that are not in Drime yet, after one more try to send them
   Future<bool> hasUnsent() async => (await call('unsent'))['unsent'] == true;

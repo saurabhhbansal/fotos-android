@@ -80,24 +80,50 @@ class AndroidSmartPhone implements SmartPhone {
   }
 
   @override
-  Map<String, String> localIds() {
+  Map<String, String> localIds() =>
+      _read(
+        (db) => {
+          for (final row in db.select('SELECT id, checksum FROM local_asset_entity WHERE checksum IS NOT NULL'))
+            row['checksum'] as String: row['id'] as String,
+        },
+      ) ??
+      const {};
+
+  @override
+  List<PhonePhoto>? onlyHere() => _read(
+    (db) => [
+      for (final row in db.select(
+        'SELECT id, local.checksum, name, type, size, created_at, latitude, longitude '
+        'FROM phone_only_asset INNER JOIN local_asset_entity local ON id = asset_id WHERE type IN (1, 2)',
+      ))
+        (
+          id: row['id'] as String,
+          checksum: row['checksum'] as String,
+          name: row['name'] as String,
+          size: row['size'] as int? ?? 0,
+          isVideo: row['type'] == 2,
+          taken: DateTime.parse(row['created_at'] as String).toUtc(),
+          latitude: (row['latitude'] as num?)?.toDouble(),
+          longitude: (row['longitude'] as num?)?.toDouble(),
+        ),
+    ],
+  );
+
+  T? _read<T>(T Function(Database db) read) {
     if (!File(database).existsSync()) {
-      return const {};
+      return null;
     }
     try {
       final db = sqlite3.open(database, mode: OpenMode.readOnly);
       try {
         db.execute('PRAGMA busy_timeout = 5000');
-        return {
-          for (final row in db.select('SELECT id, checksum FROM local_asset_entity WHERE checksum IS NOT NULL'))
-            row['checksum'] as String: row['id'] as String,
-        };
+        return read(db);
       } finally {
         db.close();
       }
     } on SqliteException {
       // not made yet, or busy: the pictures of Drime do as well
-      return const {};
+      return null;
     }
   }
 }

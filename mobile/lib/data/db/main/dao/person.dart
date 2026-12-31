@@ -19,7 +19,7 @@ class PeopleDatabaseRepository extends DatabaseAccessor<Drift> with $PeopleDatab
     return query.map((row) => row.toDto()).watchSingleOrNull();
   }
 
-  /// The people associated with a given [assetId]
+  /// The people associated with a given [assetId]; for a photo that is only on the phone see `SmartIndex.phoneId`
   Stream<List<Person>> watchPeopleForAsset(String assetId) {
     // An asset can have multiple face records for the same person (e.g., metadata
     // imports alongside ML detections). Use a subquery instead of a join so each
@@ -51,12 +51,16 @@ class PeopleDatabaseRepository extends DatabaseAccessor<Drift> with $PeopleDatab
     final query =
         _db.select(people).join([
             innerJoin(faces, faces.personId.equalsExp(people.id)),
-            innerJoin(assets, assets.id.equalsExp(faces.assetId)),
+            leftOuterJoin(assets, assets.id.equalsExp(faces.assetId)),
           ])
           ..where(
             people.isHidden.equals(isHidden) &
-                assets.deletedAt.isNull() &
-                assets.visibility.equalsValue(AssetVisibility.timeline) &
+                (assets.id.isNotNull() &
+                        assets.deletedAt.isNull() &
+                        assets.visibility.equalsValue(AssetVisibility.timeline) |
+                    faces.assetId.isInQuery(
+                      _db.phoneOnlyAsset.selectOnly()..addColumns([_db.phoneOnlyAsset.faceAssetId]),
+                    )) &
                 faces.isVisible.equals(true) &
                 faces.deletedAt.isNull(),
           )

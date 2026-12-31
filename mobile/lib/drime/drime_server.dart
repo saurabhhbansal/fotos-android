@@ -134,6 +134,9 @@ class DrimeServer {
 
   SmartIndex? get index => _smart;
 
+  /// The app has read the whole library at least once.
+  bool get isSettled => _synced?.isNotEmpty ?? false;
+
   File get _stateFile => File('${directory.path}/state.json');
 
   /// Throws a [SocketException] when [port] is taken.
@@ -394,6 +397,9 @@ class DrimeServer {
         return _still(request);
       case 'POST /api/drime/backup/cancel':
         _cancelled.add('${(await _body(request))['job']}');
+        return _reply(request, const <String, Object?>{});
+      case 'POST /api/drime/phone':
+        await _phoneChanged();
         return _reply(request, const <String, Object?>{});
       case 'POST /api/drime/freed':
         return _freed(request);
@@ -1199,8 +1205,16 @@ class DrimeServer {
         final offered = _offered.remove(ack.substring('SyncCompleteV1|'.length));
         if (offered != null) {
           _offered.clear();
+          final wasSettled = isSettled;
           _synced = offered;
           await _save();
+          if (!wasSettled) {
+            // now it is known which photos are only on this phone
+            _reading ??= Timer(const Duration(seconds: 5), () {
+              _reading = null;
+              unawaited(_read());
+            });
+          }
         }
       }
     }

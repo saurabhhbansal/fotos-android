@@ -34,7 +34,11 @@ class SmartStore {
       CREATE TABLE IF NOT EXISTS person (
         id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', birth_date TEXT, hidden INTEGER NOT NULL DEFAULT 0,
         created INTEGER NOT NULL, changed INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS phone_photo (id INTEGER PRIMARY KEY AUTOINCREMENT, checksum TEXT NOT NULL UNIQUE);
     ''');
+    if (_db.select('PRAGMA table_info(picture)').every((column) => column['name'] != 'checksum')) {
+      _db.execute('ALTER TABLE picture ADD COLUMN checksum TEXT');
+    }
     for (final row in _db.select('SELECT entry, vector FROM picture WHERE vector IS NOT NULL')) {
       _vectors[row['entry'] as int] = Int8List.sublistView(row['vector'] as Uint8List);
     }
@@ -43,7 +47,7 @@ class SmartStore {
   void close() => _db.close();
 
   void clear() {
-    _db.execute('DELETE FROM picture; DELETE FROM face; DELETE FROM person;');
+    _db.execute('DELETE FROM picture; DELETE FROM face; DELETE FROM person; DELETE FROM phone_photo;');
     _vectors.clear();
     _texts = null;
   }
@@ -73,6 +77,68 @@ class SmartStore {
     return Float32List.fromList([for (final value in packed) length == 0 ? 0 : value / length]);
   }
 
+  // Photos that are only on this phone
+
+  /// Their numbers here, all below zero, by the content (base64 of the SHA-256)
+  Map<String, int> phonePhotos() => {
+    for (final row in _db.select('SELECT id, checksum FROM phone_photo'))
+      row['checksum'] as String: -(row['id'] as int),
+  };
+
+  Map<String, int> addPhonePhotos(Iterable<String> checksums) => _together(() {
+    for (final checksum in checksums) {
+      _db.execute('INSERT OR IGNORE INTO phone_photo (checksum) VALUES (?)', [checksum]);
+    }
+    return phonePhotos();
+  });
+
+  void forgetPhonePhotos(Iterable<int> entries) {
+    forget(entries);
+    _together(() {
+      for (final entry in entries) {
+        _db.execute('DELETE FROM phone_photo WHERE id = ?', [-entry]);
+      }
+    });
+  }
+
+  /// The content of every picture that was looked at, as far as known
+  Map<int, String?> checksums() => {
+    for (final row in _db.select('SELECT entry, checksum FROM picture'))
+      row['entry'] as int: row['checksum'] as String?,
+  };
+
+  void setChecksums(Map<int, String> checksums) => _together(() {
+    checksums.forEach((entry, checksum) {
+      _db.execute('UPDATE picture SET checksum = ? WHERE entry = ?', [checksum, entry]);
+    });
+  });
+
+  /// The same photo has another number now: [from] → [to], with the size of its file. What was seen of it, the people
+  /// and what somebody said about them go with it.
+  void move(Map<int, ({int entry, int size})> photos) => _together(() {
+    photos.forEach((from, to) {
+      if (_db.select('SELECT 1 FROM picture WHERE entry = ?', [to.entry]).isNotEmpty) {
+        // looked at as well meanwhile: what somebody said stays
+        bool isShaped(int entry) =>
+            faces(entry: entry, withVectors: false).any((face) => face.isManual || face.notPeople.isNotEmpty);
+        final other = isShaped(from) && !isShaped(to.entry) ? to.entry : from;
+        _db.execute('DELETE FROM face WHERE entry = ?', [other]);
+        _db.execute('DELETE FROM picture WHERE entry = ?', [from]);
+      } else {
+        _db.execute('UPDATE picture SET entry = ?, size = ? WHERE entry = ?', [to.entry, to.size, from]);
+        if (_vectors.remove(from) case final vector?) {
+          _vectors[to.entry] = vector;
+        }
+      }
+      _vectors.remove(from);
+      _db.execute('UPDATE face SET entry = ? WHERE entry = ?', [to.entry, from]);
+      if (from < 0) {
+        _db.execute('DELETE FROM phone_photo WHERE id = ?', [-from]);
+      }
+    });
+    _texts = null;
+  });
+
   // Pictures
 
   /// entry → its size then, and the longer side of the picture that was looked at
@@ -81,12 +147,12 @@ class SmartStore {
       row['entry'] as int: (size: row['size'] as int, edge: row['edge'] as int),
   };
 
-  void put(int entry, int size, int edge, SeenPicture seen) => _together(() {
+  void put(int entry, int size, int edge, SeenPicture seen, {String? checksum}) => _together(() {
     final vector = pack(seen.vector);
     final text = seen.lines.map((line) => line.text).join('\n');
     _db.execute(
-      'INSERT OR REPLACE INTO picture (entry, size, version, edge, vector, text, boxes) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT OR REPLACE INTO picture (entry, size, version, edge, vector, text, boxes, checksum) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       [
         entry,
         size,
@@ -97,6 +163,7 @@ class SmartStore {
         jsonEncode([
           for (final line in seen.lines) [...line.corners, line.score].map((value) => (value * 10000).round()).toList(),
         ]),
+        checksum,
       ],
     );
     _vectors[entry] = vector;
