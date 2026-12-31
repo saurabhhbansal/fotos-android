@@ -4,12 +4,17 @@ on:
     branches: ["main"]
     paths: ["emulator/**", ".github/workflows/emulator.yml"]
   workflow_dispatch:
+    inputs:
+      store:
+        description: Take the pictures for Google Play instead
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: emulator-${{ github.ref }}
+  group: emulator-${{ github.ref }}-${{ inputs.store || false }}
   cancel-in-progress: true
 
 env:
@@ -72,11 +77,22 @@ jobs:
         run: |
           (cd open-api && [ -d ../mobile/openapi/lib ] || bash bin/generate-dart-sdk.sh >/dev/null)
           cd mobile && flutter pub get --enforce-lockfile >/dev/null
+      - name: Free photos for the store
+        if: inputs.store
+        # from Unsplash through Lorem Picsum, free to use, chosen without people (as for the App Store)
+        run: |
+          mkdir photos
+          for id in 10 11 12 13 14 15 16 17 18 19 24 27 28 29 37 40 42 46 48 49 50 53 57 58 63 74 76 84 88 89 102 104 106 110 112 116 118 119 120 122 124 128 130 133 134 136 137 139 142; do
+            echo "url = https://picsum.photos/id/$id/1600/1200.jpg"; echo "output = photos/$(printf %03d "$id").jpg"
+          done | curl -fsSL --retry 3 --parallel --parallel-max 6 --config - || true
+          [ "$(ls photos | wc -l)" -gt 40 ]
       - name: Use it
+        env:
+          PHOTOS: ${{ inputs.store && 'photos' || '' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-vulkan-drivers >/dev/null
-          emulator/run.sh fotos-emulator.apk
+          emulator/run.sh fotos-emulator.apk ${PHOTOS:+"$PHOTOS"}
       - name: What was on the screen
         if: always()
         run: |

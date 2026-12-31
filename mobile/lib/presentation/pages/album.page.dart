@@ -4,10 +4,12 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
+import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/album/album_selector.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/common/immich_sliver_app_bar.dart';
+import 'package:immich_mobile/widgets/sharing/shared_invitations.dart';
 
 @RoutePage()
 class AlbumsPage extends ConsumerStatefulWidget {
@@ -48,9 +50,24 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
               onPressed: () => context.pushRoute(const CreateAlbumRoute()),
               icon: const Icon(Icons.add_rounded),
             ),
+            if (ref.watch(sharedHiddenProvider).valueOrNull?.hidden.isNotEmpty ?? false)
+              PopupMenuButton<void>(
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    onTap: () => unawaited(
+                      Navigator.of(
+                        context,
+                        rootNavigator: true,
+                      ).push(MaterialPageRoute<void>(builder: (_) => const SharedHiddenPage())),
+                    ),
+                    child: Text(context.t.shared_hidden_title),
+                  ),
+                ],
+              ),
           ],
           showUploadButton: false,
         ),
+        const SliverToBoxAdapter(child: SharedInvitations()),
         AlbumSelector(
           onAlbumSelected: (album) {
             unawaited(context.router.push(RemoteAlbumRoute(album: album)));

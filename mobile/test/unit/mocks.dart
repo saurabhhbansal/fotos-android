@@ -133,7 +133,6 @@ class ServiceMocks {
   final tag = TagApiRepositoryStub(MockTagApiRepository());
   final backgroundSync = MockBackgroundSyncManager();
   final upload = MockForegroundUploadService();
-  final cast = MockGCastService();
   final serverInfo = MockServerInfoService();
   final toast = MockToastService();
   final hearts = MockPhoneHearts();
@@ -151,7 +150,6 @@ class ServiceMocks {
     album.reset();
     cleanup.reset();
     tag.reset();
-    reset(cast);
     reset(serverInfo);
     reset(backgroundSync);
     reset(upload);

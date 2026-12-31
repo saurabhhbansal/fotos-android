@@ -100,7 +100,7 @@ class MapUtils {
 
       final Position currentUserLocation = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
+          accuracy: LocationAccuracy.low,
           distanceFilter: 0,
           timeLimit: Duration(seconds: 5),
         ),

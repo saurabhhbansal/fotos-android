@@ -68,9 +68,10 @@ class SmartReader {
     _opened.clear();
   }
 
-  SeenPicture look(Pixels picture) {
+  /// [withFaces]: only with a yes of the person
+  SeenPicture look(Pixels picture, {required bool withFaces}) {
     final small = picture.within(1280);
-    return (vector: vectorOf(small), faces: facesIn(picture), lines: textIn(small));
+    return (vector: vectorOf(small), faces: withFaces ? facesIn(picture) : const [], lines: textIn(small));
   }
 
   static Float32List _unit(List<double> vector) {

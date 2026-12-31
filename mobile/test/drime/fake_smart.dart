@@ -40,9 +40,10 @@ class FakeLooker implements SmartLooker {
   final looked = <int>[];
 
   @override
-  Future<SeenPicture?> look(Pixels picture) async {
+  Future<SeenPicture?> look(Pixels picture, {required bool withFaces}) async {
     looked.add(picture.bytes.first);
-    return pictures[picture.bytes.first];
+    final seen = pictures[picture.bytes.first];
+    return seen == null || withFaces ? seen : (vector: seen.vector, faces: const <SeenFace>[], lines: seen.lines);
   }
 
   @override

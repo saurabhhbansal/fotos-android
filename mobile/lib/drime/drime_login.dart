@@ -7,6 +7,7 @@ import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
+import 'package:immich_mobile/drime/app_update.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_reconnect.dart';
@@ -30,7 +31,10 @@ import 'package:immich_mobile/utils/provider_utils.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_mobile/widgets/common/immich_logo.dart';
 import 'package:immich_mobile/widgets/common/immich_title_text.dart';
+import 'package:immich_mobile/widgets/common/people_consent.dart';
+import 'package:immich_mobile/widgets/common/photos_consent.dart';
 import 'package:logging/logging.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// The way in: Drime's own page in the browser, or an access token. Then, if there are workspaces, which of them is the
 /// library.
@@ -192,7 +196,9 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     if (!await ref.read(authProvider.notifier).saveAuthInfo(accessToken: _drime.secret)) {
       throw const DrimeException(0, 'Your Drime account could not be read. Please try again.');
     }
-    await ref.read(galleryPermissionNotifier.notifier).requestGalleryPermission();
+    if (mounted) {
+      await askForPhotos(Navigator.of(context, rootNavigator: true), ref.read(galleryPermissionNotifier.notifier));
+    }
     unawaited(_sync(isFirst: true));
     if (!mounted) {
       return;
@@ -201,7 +207,11 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     unawaited(ref.read(featureMessageServiceProvider).markSeen());
     // asked once
     final needsConsent = !SettingsRepository.instance.appConfig.backup.decided;
+    final navigator = context.router.root.navigatorKey.currentState;
     unawaited(context.router.replaceAll([const TabShellRoute(), if (needsConsent) const BackupConsentRoute()]));
+    if (!needsConsent && navigator != null) {
+      unawaited(askAboutPeopleOnce(navigator));
+    }
   }
 
   Future<void> _sync({bool isFirst = false}) async {
@@ -314,6 +324,23 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
             }),
       child: Text(_byToken ? 'Sign in with Drime instead' : 'Use an access token'),
     ),
+    if (!widget.isReconnect) ...[
+      Text(
+        context.t.login_terms,
+        textAlign: TextAlign.center,
+        style: context.textTheme.bodySmall?.copyWith(color: context.colorScheme.onSurfaceVariant),
+      ),
+      Wrap(
+        alignment: WrapAlignment.center,
+        children: [
+          for (final (label, url) in [(context.t.about_terms, fotosTerms), (context.t.about_privacy, fotosPrivacy)])
+            TextButton(
+              onPressed: () => unawaited(launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)),
+              child: Text(label),
+            ),
+        ],
+      ),
+    ],
   ];
 
   List<Widget> _choice(BuildContext context, List<DrimeWorkspace> libraries) => [

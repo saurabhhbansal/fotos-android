@@ -7,6 +7,9 @@ plugins {
   alias(libs.plugins.kotlin.compose)
 }
 
+// Google Play gets a build of its own: scripts/play-build.sh
+def isForPlay = System.getenv('FOTOS_STORE') == 'play'
+
 def keystoreProperties = new Properties()
 def keystorePropertiesFile = rootProject.file('key.properties')
 if (keystorePropertiesFile.exists()) {
@@ -32,8 +35,20 @@ android {
     noCompress 'onnx', 'merges'
   }
 
+  // Flutter builds the app for one kind of processor there, but packages bring their libraries for all of them:
+  // the store would offer the app to phones it can't start on
+  if (isForPlay) {
+    packaging {
+      jniLibs {
+        excludes += ['lib/armeabi-v7a/**', 'lib/x86/**', 'lib/x86_64/**']
+      }
+    }
+  }
+
   sourceSets {
     main.java.srcDirs += 'src/main/kotlin'
+    // tips through Google's billing, or nothing of it
+    main.java.srcDirs += isForPlay ? 'src/play/kotlin' : 'src/open/kotlin'
   }
 
   buildFeatures {
@@ -44,7 +59,8 @@ android {
   defaultConfig {
     applicationId "dev.saurabhbansal.fotos"
     minSdk = 30
-    targetSdk = flutter.targetSdkVersion
+    // written down, so that a new Flutter can't move it unseen (Google Play asks for 36 since August 2026)
+    targetSdk = 36
     versionCode flutter.versionCode
     versionName flutter.versionName
     resValue "string", "app_name", "Fotos"
@@ -71,6 +87,9 @@ android {
 
     release {
       def hasKeystore = file("../key.jks").exists() && file("../key.jks").length() > 0
+      if (isForPlay && !hasKeystore && System.getenv('FOTOS_UNSIGNED') != 'yes') {
+        throw new GradleException('A build for Google Play needs the real key in android/key.jks (to try it without: FOTOS_UNSIGNED=yes)')
+      }
       signingConfig hasKeystore ? signingConfigs.release : signingConfigs.debug
       proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
 
@@ -102,6 +121,10 @@ dependencies {
   implementation libs.onnxruntime
   implementation libs.exifinterface
   implementation libs.kotlinx.serialization.json
+
+  if (isForPlay) {
+    implementation libs.play.billing
+  }
 
   ksp libs.glide.ksp
   coreLibraryDesugaring libs.desugar.jdk.libs

@@ -7,6 +7,7 @@ import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_sharing.dart';
+import 'package:immich_mobile/drime/shared_hidden.dart';
 import 'package:immich_mobile/drime/shared_notes.dart';
 
 /// Somebody a shared album is shared with. `canEdit` null: Drime did not say
@@ -56,6 +57,25 @@ class SharedAlbum {
   }) : copied = copied ?? {};
 
   DrimeEntry get entry => DrimeEntry(id: folder, name: name, type: 'folder', hash: hash);
+
+  /// The same with only these photos
+  SharedAlbum showing(List<SharedPhoto> photos) => SharedAlbum(
+    folder: folder,
+    hash: hash,
+    isMine: isMine,
+    name: name,
+    changed: changed,
+    canAdd: canAdd,
+    owner: owner,
+    people: people,
+    arePeopleKnown: arePeopleKnown,
+    photos: photos,
+    source: source,
+    copied: copied,
+    link: link,
+    isPinned: isPinned,
+    order: order,
+  );
 
   Map<String, Object?> toJson() => {
     'folder': folder,
@@ -165,17 +185,158 @@ class SharedAlbums {
 
   SharedAlbums(this.api, this.library, {required Directory directory, this.home, DateTime Function()? now})
     : _file = File('${directory.path}/shared-albums.json'),
+      _hidden = HiddenStore(directory),
       _now = now ?? DateTime.now;
 
-  List<SharedAlbum> get albums => _albums;
+  /// Those that are shown: the person's own, and of others what they let in; without what they hid
+  List<SharedAlbum> get albums => _shown ??= [
+    for (final album in _albums)
+      if (album.isMine || _isIn(album)) _without(album),
+  ];
+  List<SharedAlbum>? _shown;
+
+  bool _isHidden(SharedAlbum album) =>
+      _list.isHidden(HiddenKind.album, album.folder) || _list.isHidden(HiddenKind.person, album.owner?.id);
+  bool _isIn(SharedAlbum album) => !_isHidden(album) && _list.isLetIn(HiddenKind.album, album.folder);
+
+  SharedAlbum _without(SharedAlbum album) {
+    final photos = [
+      for (final photo in album.photos)
+        if (!_list.isHidden(HiddenKind.photo, photo.entry.id) && !_list.isHidden(HiddenKind.person, photo.writer))
+          photo,
+    ];
+    return photos.length == album.photos.length ? album : album.showing(photos);
+  }
+
+  /// Albums of others nobody has answered yet: only their name and who it is are shown.
+  List<SharedAlbum> get invitations => [
+    for (final album in _albums)
+      if (!album.isMine && !_isHidden(album) && !_isIn(album)) album,
+  ];
+
+  // What somebody hid
+
+  final HiddenStore _hidden;
+  HiddenList get _list => _hidden.list;
+  List<HiddenEntry> get hidden => _list.hidden;
+
+  /// Hides or shows several at once, here right away and on the other devices once Drime was told
+  Future<void> hide(Iterable<({HiddenKind kind, int id, String? name})> all, {required bool isHidden}) async {
+    _me;
+    for (final (:kind, :id, :name) in all) {
+      _hidden.list = _list.changed(kind, id, isHidden: isHidden, at: _now(), name: name);
+    }
+    _hidden.isUnsent = true;
+    await _hidden.save();
+    _showAnew();
+    // (what does not work now is tried again with the next look into the albums)
+    unawaited(_syncHidden());
+  }
+
+  void _showAnew() {
+    _byId = null;
+    _shown = null;
+    changed?.call();
+  }
+
+  /// Nothing goes on after this
+  Future<void> close() async {
+    _generation++;
+    await _syncing?.timeout(const Duration(seconds: 2), onTimeout: () {});
+    await _hidden.save();
+  }
+
+  final Map<int, HiddenList> _readHidden = {};
+  Future<void>? _syncing;
+
+  /// Reads what the other devices know, and sends what is new here.
+  Future<void> _syncHidden() => _syncing ??= _syncHiddenNow().whenComplete(() => _syncing = null);
+
+  Future<void> _syncHiddenNow() async {
+    final generation = _generation;
+    try {
+      for (var tries = 0; tries < 3; tries++) {
+        final device = library.devices.id;
+        final root = await _root(create: _hidden.isUnsent);
+        if (root == null || generation != _generation) {
+          return;
+        }
+        final files = [
+          for (final file in await api.children(root))
+            if (!file.isFolder && HiddenList.isFile(file.name) && file.size <= HiddenList.maxBytes) file,
+        ];
+        for (final file in files) {
+          if (!_readHidden.containsKey(file.id)) {
+            final bytes = <int>[];
+            await (await api.download(file.hash)).forEach(bytes.addAll);
+            if (HiddenList.read(bytes) case final list?) {
+              _readHidden[file.id] = list;
+            }
+          }
+        }
+        if (generation != _generation) {
+          return;
+        }
+        final all = _list.merged(files.map((file) => _readHidden[file.id]).nonNulls);
+        if (!all.isSame(_list)) {
+          _hidden.list = all;
+          await _hidden.save();
+          _showAnew();
+        }
+        if (!_hidden.isUnsent) {
+          return;
+        }
+        final sent = _list;
+        final file = File('${Directory.systemTemp.path}/fotos-${DrimeOAuth.random(9)}.json');
+        try {
+          await file.writeAsString(jsonEncode(sent.toJson()), flush: true);
+          final entry = await _send(file, HiddenList.fileName(device), _now(), root);
+          _readHidden[entry.id] = sent;
+          if (generation != _generation) {
+            // (the next look puts them together)
+            return;
+          }
+          // this device's own earlier ones, of those only what was read
+          await api.trash([
+            for (final old in files)
+              if (old.id != entry.id && HiddenList.isFile(old.name, of: device) && _readHidden.containsKey(old.id))
+                old.id,
+          ]);
+        } finally {
+          if (file.existsSync()) {
+            await file.delete();
+          }
+        }
+        if (generation != _generation) {
+          return;
+        }
+        if (sent.isSame(_list)) {
+          _hidden.isUnsent = false;
+          await _hidden.save();
+          return;
+        }
+        // changed meanwhile: once more
+      }
+    } on DrimeException {
+      // with the next look
+    } on IOException {
+      // as well
+    }
+  }
+
   Map<int, SharedPhoto>? _byId;
 
   Map<int, SharedPhoto> get _photos => _byId ??= {
-    for (final album in _albums)
+    for (final album in albums)
       for (final photo in album.photos) photo.entry.id: photo,
   };
 
-  SharedAlbum? album(int folder) => _albums.where((album) => album.folder == folder).firstOrNull;
+  SharedAlbum? album(int folder) => albums.where((album) => album.folder == folder).firstOrNull;
+
+  /// As it is in Drime, whatever is hidden
+  SharedAlbum? _find(int folder) => _albums.where((album) => album.folder == folder).firstOrNull;
+  SharedAlbum _require(int folder) =>
+      _find(folder) ?? (throw const DrimeException(404, 'This shared album is no longer available.'));
   SharedAlbum require(int folder) =>
       album(folder) ?? (throw const DrimeException(404, 'This shared album is no longer available.'));
   SharedAlbum? copyOf(String source) => _albums.where((album) => album.isMine && album.source == source).firstOrNull;
@@ -207,7 +368,14 @@ class SharedAlbums {
     } catch (_) {
       _albums = [];
     }
+    if (account != null) {
+      await _hidden.begin(account.id, [
+        for (final album in _albums)
+          if (!album.isMine) (id: album.folder, name: album.name),
+      ], _now());
+    }
     _byId = null;
+    _shown = null;
   }
 
   Future<void> _saving = Future.value();
@@ -233,6 +401,7 @@ class SharedAlbums {
 
   Future<void> _publish() async {
     _byId = null;
+    _shown = null;
     await _save();
     changed?.call();
   }
@@ -247,7 +416,13 @@ class SharedAlbums {
     _folders = {};
     _notes.clear();
     _withNotes.clear();
+    await _hidden.forget();
+    _readHidden.clear();
+    if (next != null) {
+      await _hidden.begin(next.id, const [], _now());
+    }
     _byId = null;
+    _shown = null;
     _refreshed = null;
     _running = null;
     problem = null;
@@ -285,6 +460,7 @@ class SharedAlbums {
     _refreshed = _now();
     final folders = _folders.length;
     String? trouble;
+    await _syncHidden();
     try {
       final known = {for (final album in _albums) album.folder};
       final own = await _ownFolders();
@@ -411,7 +587,7 @@ class SharedAlbums {
       _withNotes.add(folder.id);
     }
     final photos = SharedPhoto.build(files, SharedNotes.merge(await _readNotes(files)));
-    final before = album(folder.id);
+    final before = _find(folder.id);
     List<DrimePerson>? people = known;
     if (people == null) {
       try {
@@ -514,7 +690,7 @@ class SharedAlbums {
   // The albums of this account
 
   SharedAlbum _own(int folder) {
-    final album = require(folder);
+    final album = _require(folder);
     if (!album.isMine) {
       throw const DrimeException(403, 'Only the owner of this album can do this.');
     }
@@ -585,7 +761,7 @@ class SharedAlbums {
     if (link != null && link.isLocked == null && link.hash == before?.hash) {
       link = DrimeLink(hash: link.hash, download: link.download, expires: link.expires, isLocked: before?.isLocked);
     }
-    require(folder).link = link;
+    _require(folder).link = link;
     await _save();
     return link;
   }
@@ -594,7 +770,7 @@ class SharedAlbums {
     _own(folder);
     final exists = await api.link(folder) != null;
     final link = await api.setLink(folder, exists: exists, password: password, expires: expires, download: download);
-    require(folder).link = link;
+    _require(folder).link = link;
     await _save();
     return link;
   }
@@ -602,7 +778,7 @@ class SharedAlbums {
   Future<void> removeLink(int folder) async {
     _own(folder);
     await api.removeLink(folder);
-    album(folder)?.link = null;
+    _find(folder)?.link = null;
     await _save();
   }
 
@@ -611,14 +787,14 @@ class SharedAlbums {
     final name = SharedText.folderName(rawName, album.name);
     if (name != album.name) {
       await api.rename(folder, name);
-      require(folder).name = name;
+      _require(folder).name = name;
       await _publish();
     }
   }
 
   /// Order and pin are only for this phone.
   Future<void> arrange(int folder, {bool? isPinned, String? order}) async {
-    final album = require(folder);
+    final album = _require(folder);
     album
       ..isPinned = isPinned ?? album.isPinned
       ..order = order ?? album.order;
@@ -628,7 +804,7 @@ class SharedAlbums {
   // People
 
   Future<void> _setPeople(int folder, List<DrimePerson> people, {SharedPerson? Function(SharedPerson person)? fix}) {
-    final album = require(folder);
+    final album = _require(folder);
     album
       ..people = [for (final person in _withoutUs(people, album.people)) fix?.call(person) ?? person]
       ..arePeopleKnown = true;
@@ -717,7 +893,7 @@ class SharedAlbums {
 
   /// Gives up access to somebody else's album.
   Future<void> leave(int folder) async {
-    if (require(folder).isMine) {
+    if (_require(folder).isMine) {
       throw const DrimeException(409, 'This is your own album.');
     }
     await api.leaveShare(folder);
@@ -747,7 +923,7 @@ class SharedAlbums {
     void Function()? check,
   }) async {
     final me = _me;
-    final album = require(folder);
+    final album = _require(folder);
     if (!album.isMine && album.canAdd == false) {
       throw const DrimeException(403, 'You may only look at this album.');
     }
@@ -776,7 +952,7 @@ class SharedAlbums {
         }
       } finally {
         if (album.source != null && done.isNotEmpty) {
-          require(folder).copied.addAll(done);
+          _require(folder).copied.addAll(done);
           await _save();
         }
       }
@@ -949,7 +1125,7 @@ class SharedAlbums {
   /// Copies in the album go to Drime's trash, never a file of the library, never one outside the folder.
   Future<Set<int>> remove(int folder, Iterable<int> ids) async {
     final me = _me;
-    final album = require(folder);
+    final album = _require(folder);
     final chosen = ids.where((id) => mayRemove(album, id)).toSet();
     final wanted = {
       for (final photo in album.photos)
@@ -1008,7 +1184,7 @@ class SharedAlbums {
   }
 
   Future<void> _reload(int folder) async {
-    final album = this.album(folder);
+    final album = _find(folder);
     if (album == null) {
       return;
     }

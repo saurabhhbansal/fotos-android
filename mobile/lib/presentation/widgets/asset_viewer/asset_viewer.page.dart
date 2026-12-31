@@ -13,7 +13,6 @@ import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/extensions/scroll_extensions.dart';
-import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/action_buttons/download_status_floating_button.widget.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/asset_page.widget.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/asset_preloader.dart';
@@ -21,7 +20,6 @@ import 'package:immich_mobile/presentation/widgets/asset_viewer/asset_stack.prov
 import 'package:immich_mobile/presentation/widgets/asset_viewer/viewer_bottom_app_bar.widget.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/viewer_top_app_bar.widget.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
-import 'package:immich_mobile/providers/cast.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/current_album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/utils/system_ui.utils.dart';
@@ -165,7 +163,9 @@ class _AssetViewerState extends ConsumerState<AssetViewer> {
   void _noteViewed(BaseAsset? asset) {
     _viewing?.cancel();
     final id = asset?.remoteId;
-    if (id == null || !DrimeService.isRunning || ref.read(timelineServiceProvider).origin == TimelineOrigin.lockedFolder) {
+    if (id == null ||
+        !DrimeService.isRunning ||
+        ref.read(timelineServiceProvider).origin == TimelineOrigin.lockedFolder) {
       return;
     }
     _viewing = Timer(const Duration(seconds: 1), () => unawaited(DrimeService.instance.noteViewed(id)));
@@ -178,7 +178,6 @@ class _AssetViewerState extends ConsumerState<AssetViewer> {
       context.sizeData,
       thumbnailSize: ref.read(assetViewerProvider).thumbnailSize,
     );
-    _handleCasting();
   }
 
   void _onClosed() {
@@ -205,37 +204,8 @@ class _AssetViewerState extends ConsumerState<AssetViewer> {
     ref.read(assetViewerProvider.notifier).setAsset(asset);
     _noteViewed(asset);
     _preloader.preload(index, context.sizeData, thumbnailSize: ref.read(assetViewerProvider).thumbnailSize);
-    _handleCasting();
     _stackChildrenKeepAlive?.close();
     _stackChildrenKeepAlive = ref.read(stackChildrenNotifier(asset).notifier).ref.keepAlive();
-  }
-
-  void _handleCasting() {
-    if (!ref.read(castProvider).isCasting) {
-      return;
-    }
-    final asset = ref.read(assetViewerProvider).currentAsset;
-    if (asset == null) {
-      return;
-    }
-
-    if (asset is RemoteAsset) {
-      context.scaffoldMessenger.hideCurrentSnackBar();
-      ref.read(castProvider.notifier).loadMedia(asset, false);
-      return;
-    }
-
-    context.scaffoldMessenger.clearSnackBars();
-    ref.read(castProvider.notifier).stop();
-    context.scaffoldMessenger.showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 2),
-        content: Text(
-          context.t.local_asset_cast_failed,
-          style: context.textTheme.bodyLarge?.copyWith(color: context.primaryColor),
-        ),
-      ),
-    );
   }
 
   void _onEvent(Event event) {
@@ -291,16 +261,6 @@ class _AssetViewerState extends ConsumerState<AssetViewer> {
     final backgroundColor = showingDetails
         ? context.colorScheme.surface
         : Colors.black.withValues(alpha: ref.watch(assetViewerProvider.select((s) => s.backgroundOpacity)));
-
-    // Listen for casting changes and send initial asset to the cast provider
-    ref.listen(castProvider.select((value) => value.isCasting), (_, isCasting) {
-      if (!isCasting) {
-        return;
-      }
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _handleCasting();
-      });
-    });
 
     ref.listen(assetViewerProvider.select((value) => (value.showingControls, value.showingDetails)), (_, state) {
       final (controls, details) = state;

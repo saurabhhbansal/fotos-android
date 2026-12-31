@@ -7,6 +7,10 @@ on:
       commit:
         description: The commit it was built from (all 40 characters)
         required: true
+      play:
+        description: The file for Google Play (.aab) instead of the app (.apk)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,13 +22,15 @@ jobs:
     steps:
       - uses: actions/cache/restore@v4
         with:
-          path: app-file
-          key: app-file-${{ inputs.commit }}
+          path: ${{ inputs.play && 'play-file' || 'app-file' }}
+          key: ${{ inputs.play && 'play-file' || 'app-file' }}-${{ inputs.commit }}
           fail-on-cache-miss: true
-      - run: sha256sum app-file/*.apk
+      - run: sha256sum ./*-file/*
       - uses: actions/upload-artifact@v4
         with:
-          name: Fotos for Android
-          path: app-file/*.apk
+          name: ${{ inputs.play && 'Fotos for Google Play' || 'Fotos for Android' }}
+          path: |
+            app-file/*.apk
+            play-file/*.aab
           retention-days: 7
           compression-level: 0
