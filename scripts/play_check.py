@@ -33,6 +33,7 @@ PERMISSIONS = {
     'android.permission.VIBRATE',
     'android.permission.WAKE_LOCK',
     'android.permission.WRITE_EXTERNAL_STORAGE',
+    'com.android.vending.BILLING',
     'dev.saurabhbansal.fotos.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
 }
 # Addresses that have no place in a build from the store: it is updated by Google Play alone

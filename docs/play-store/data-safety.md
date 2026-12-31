@@ -27,7 +27,10 @@ or clearly expects isn't *sharing*. The developer of Fotos receives nothing; Dri
 
 For every line: **collected** yes, **shared** no, processed only for a moment no, purpose **app functionality** (user IDs also **account management**).
 
-**Not collected**, because it stays on the phone: searches, recognising faces and things, fingerprints, the log, app usage. There is no advertising, no analytics and no crash reporting in the app. The models' runtime
+**Tips:** Google Play takes the payment and knows who paid. The app sends nothing about it anywhere and keeps nothing. If the form asks for "Purchase history" because of Google's billing library, answer: collected yes, shared no, optional,
+app functionality.
+
+**Not collected**, because it stays on the phone: searches, recognising faces and things, fingerprints, the log, app usage. There is no advertising, no analytics and no crash reporting in the app. Google's billing library may tell Google how the payment sheet worked. The models' runtime
 (ONNX Runtime) could report its use to Microsoft; that is switched off in the manifest and in the code.
 
 What somebody writes in a mail to the developer goes through their mail app and isn't part of the form.
