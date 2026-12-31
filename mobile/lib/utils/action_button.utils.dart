@@ -11,7 +11,6 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
 import 'package:immich_mobile/presentation/actions/archive.action.dart';
 import 'package:immich_mobile/presentation/actions/asset_debug.action.dart';
-import 'package:immich_mobile/presentation/actions/cast.action.dart';
 import 'package:immich_mobile/presentation/actions/delete.action.dart';
 import 'package:immich_mobile/presentation/actions/download.action.dart';
 import 'package:immich_mobile/presentation/actions/lock.action.dart';
@@ -41,7 +40,6 @@ class ActionButtonContext {
   final bool canEditAlbum;
   final bool advancedTroubleshooting;
   final ActionSource source;
-  final bool isCasting;
   final TimelineOrigin timelineOrigin;
   final int selectedCount;
   final bool isExcludedFromTimeline;
@@ -56,7 +54,6 @@ class ActionButtonContext {
     required this.advancedTroubleshooting,
     required this.source,
     this.canEditAlbum = false,
-    this.isCasting = false,
     this.timelineOrigin = TimelineOrigin.main,
     this.selectedCount = 1,
     this.isExcludedFromTimeline = false,
@@ -68,7 +65,6 @@ enum ActionButtonType {
   likeActivity,
   share,
   shareLink,
-  cast,
   setAlbumCover,
   similarPhotos,
   setProfilePicture,
@@ -143,7 +139,7 @@ enum ActionButtonType {
             !context.isInLockedView && //
             context.isStacked,
       // there is no web page of this library, and nothing but this phone can reach its server
-      ActionButtonType.openInBrowser || ActionButtonType.cast || ActionButtonType.setProfilePicture => false,
+      ActionButtonType.openInBrowser || ActionButtonType.setProfilePicture => false,
       ActionButtonType.likeActivity =>
         !context.isInLockedView &&
             context.currentAlbum != null &&
@@ -222,7 +218,6 @@ enum ActionButtonType {
                 EventStream.shared.emit(ScrollToDateEvent(context.asset.createdAt));
               },
       ),
-      ActionButtonType.cast => const ActionMenuItem(action: CastAction()),
     };
   }
 

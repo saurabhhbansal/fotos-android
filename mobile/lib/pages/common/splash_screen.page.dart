@@ -320,24 +320,9 @@ class SplashScreenPageState extends ConsumerState<SplashScreenPage> {
 
       unawaited(
         authNotifier
-            .setOpenApiServiceEndpoint()
-            .catchError((Object error, StackTrace stackTrace) {
-              log.warning('Failed to resolve server endpoint', error, stackTrace);
-              return null;
-            })
-            .then((_) async {
-              if (Store.tryGet(StoreKey.accessToken) != accessToken) {
-                return false;
-              }
-              await authNotifier.saveAuthInfo(accessToken: accessToken);
-              return true;
-            })
+            .saveAuthInfo(accessToken: accessToken)
             .then(
-              (sessionResumed) async {
-                if (!sessionResumed) {
-                  return;
-                }
-
+              (_) async {
                 try {
                   wsProvider.connect();
                   unawaited(infoProvider.getServerInfo());

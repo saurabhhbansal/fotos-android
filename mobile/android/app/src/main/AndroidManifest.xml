@@ -10,18 +10,15 @@
   <uses-permission android:name="android.permission.MANAGE_MEDIA" />
   <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
   <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
-  <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
   <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
   <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
-  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
   <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
-  <!-- Foreground service permission -->
-  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+  <!-- A backup started with a tap: a foreground service up to Android 13 (which knows no permission for its kind) -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" android:maxSdkVersion="33"
+    tools:replace="android:maxSdkVersion" />
   <!-- a backup started with a tap, Android 14 and later -->
   <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
 
@@ -35,7 +32,8 @@
       android:directBootAware="false"
       android:enabled="@bool/enable_system_foreground_service_default"
       android:exported="false"
-      android:foregroundServiceType="dataSync|shortService" />
+      android:foregroundServiceType="dataSync"
+      tools:replace="android:foregroundServiceType" />
 
     <service android:name=".background.BackupJobService" android:exported="false"
       android:permission="android.permission.BIND_JOB_SERVICE" />

@@ -6,9 +6,7 @@ import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/utils/background_sync.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
-import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
-import 'package:immich_mobile/models/auth/auxilary_endpoint.model.dart';
 import 'package:immich_mobile/models/auth/login_response.model.dart';
 import 'package:immich_mobile/providers/api.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
@@ -16,16 +14,13 @@ import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/repositories/auth.repository.dart';
 import 'package:immich_mobile/repositories/auth_api.repository.dart';
 import 'package:immich_mobile/services/api.service.dart';
-import 'package:immich_mobile/services/network.service.dart';
 import 'package:logging/logging.dart';
-import 'package:openapi/api.dart';
 
 final authServiceProvider = Provider(
   (ref) => AuthService(
     ref.watch(authApiRepositoryProvider),
     ref.watch(authRepositoryProvider),
     ref.watch(apiServiceProvider),
-    ref.watch(networkServiceProvider),
     ref.watch(backgroundSyncProvider),
   ),
 );
@@ -34,7 +29,6 @@ class AuthService {
   final AuthApiRepository _authApiRepository;
   final AuthRepository _authRepository;
   final ApiService _apiService;
-  final NetworkService _networkService;
   final BackgroundSyncManager _backgroundSyncManager;
   final _log = Logger("AuthService");
 
@@ -42,7 +36,6 @@ class AuthService {
     this._authApiRepository,
     this._authRepository,
     this._apiService,
-    this._networkService,
     this._backgroundSyncManager,
   );
 
@@ -60,25 +53,6 @@ class AuthService {
     await Store.put(StoreKey.serverUrl, validUrl);
 
     return validUrl;
-  }
-
-  Future<bool> validateAuxilaryServerUrl(String url) async {
-    bool isValid = false;
-
-    try {
-      final urls = ApiService.getServerUrls();
-      urls.add(url);
-      await NetworkRepository.setHeaders(ApiService.getRequestHeaders(), urls);
-      final uri = Uri.parse('$url/users/me');
-      final response = await NetworkRepository.client.get(uri);
-      if (response.statusCode == 200) {
-        isValid = true;
-      }
-    } catch (error) {
-      _log.severe("Error validating auxiliary endpoint", error);
-    }
-
-    return isValid;
   }
 
   Future<LoginResponse> login(String email, String password) {
@@ -155,67 +129,6 @@ class AuthService {
       _log.severe("Error changing password", error, stackTrace);
       rethrow;
     }
-  }
-
-  Future<String?> setOpenApiServiceEndpoint() async {
-    final enable = _authRepository.getEndpointSwitchingFeature();
-    if (!enable) {
-      return null;
-    }
-
-    final wifiName = await _networkService.getWifiName();
-    final savedWifiName = _authRepository.getPreferredWifiName();
-    String? endpoint;
-
-    if (wifiName == savedWifiName) {
-      endpoint = await _setLocalConnection();
-    }
-
-    endpoint ??= await _setRemoteConnection();
-
-    return endpoint;
-  }
-
-  Future<String?> _setLocalConnection() async {
-    try {
-      final localEndpoint = _authRepository.getLocalEndpoint();
-      if (localEndpoint != null) {
-        await _apiService.resolveAndSetEndpoint(localEndpoint);
-        _log.info("Using local endpoint");
-        return localEndpoint;
-      }
-    } catch (error, stackTrace) {
-      _log.severe("Cannot set local endpoint", error, stackTrace);
-    }
-
-    return null;
-  }
-
-  Future<String?> _setRemoteConnection() async {
-    List<AuxilaryEndpoint> endpointList;
-
-    try {
-      endpointList = _authRepository.getExternalEndpointList();
-    } catch (error, stackTrace) {
-      _log.severe("Cannot get external endpoint", error, stackTrace);
-      return null;
-    }
-
-    for (var i = 0; i < endpointList.length; i++) {
-      try {
-        final url = await _apiService.resolveAndSetEndpoint(endpointList[i].url);
-        _log.info("Using external endpoint ${i + 1}");
-        return url;
-      } on ApiException catch (error) {
-        _log.severe("Cannot resolve endpoint", error);
-        continue;
-      } catch (_) {
-        _log.severe("Auxiliary server is not valid");
-        continue;
-      }
-    }
-
-    return null;
   }
 
   Future<bool> unlockPinCode(String pinCode) {

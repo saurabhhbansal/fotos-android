@@ -66,17 +66,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
     return _authService.validateServerUrl(url);
   }
 
-  /// Validating the url is the alternative connecting server url without
-  /// saving the information to the local database
-  Future<bool> validateAuxilaryServerUrl(String url) async {
-    try {
-      final validEndpoint = await _apiService.resolveEndpoint(url);
-      return await _authService.validateAuxilaryServerUrl(validEndpoint);
-    } catch (_) {
-      return false;
-    }
-  }
-
   Future<LoginResponse> login(String email, String password) async {
     final response = await _authService.login(email, password);
     await saveAuthInfo(accessToken: response.accessToken);
@@ -170,30 +159,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
     return true;
   }
 
-  Future<void> saveWifiName(String wifiName) async {
-    await _ref.read(settingsProvider).write(.networkPreferredWifiName, wifiName);
-  }
-
-  Future<void> saveLocalEndpoint(String url) async {
-    await _ref.read(settingsProvider).write(.networkLocalEndpoint, url);
-    await _apiService.updateHeaders();
-  }
-
-  String? getSavedWifiName() {
-    return _ref.read(appConfigProvider).network.preferredWifiName;
-  }
-
-  String? getSavedLocalEndpoint() {
-    return _ref.read(appConfigProvider).network.localEndpoint;
-  }
-
   /// Returns the current server endpoint (with /api) URL from the store
   String? getServerEndpoint() {
     return Store.tryGet(StoreKey.serverEndpoint);
-  }
-
-  Future<String?> setOpenApiServiceEndpoint() {
-    return _authService.setOpenApiServiceEndpoint();
   }
 
   Future<bool> unlockPinCode(String pinCode) {
