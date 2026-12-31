@@ -615,6 +615,13 @@ class DrimeService {
     }
   }
 
+  /// Before photos are deleted: throws a [DrimeException] when Drime can't be asked now, or when one of them is not in the
+  /// library any more.
+  Future<void> checkKnown(List<String> ids) async {
+    await call('reach');
+    await call('known', {'ids': ids});
+  }
+
   /// The file as it is in Drime, or a small picture of it, or the photo as the editor left it
   Future<void> download(String asset, File file, {bool isSmall = false, bool isEdited = false}) async {
     final client = HttpClient();

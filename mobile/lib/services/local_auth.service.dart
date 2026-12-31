@@ -1,5 +1,4 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:immich_mobile/models/auth/biometric_status.model.dart';
 import 'package:immich_mobile/repositories/biometric.repository.dart';
 
 final localAuthServiceProvider = Provider((ref) => LocalAuthService(ref.watch(biometricRepositoryProvider)));
@@ -9,11 +8,8 @@ class LocalAuthService {
 
   const LocalAuthService(this._biometricRepository);
 
-  Future<BiometricStatus> getStatus() {
-    return _biometricRepository.getStatus();
-  }
+  /// Whether this phone has a lock: a PIN, pattern or password, with or without fingerprint and face
+  Future<bool> hasLock() => _biometricRepository.hasLock();
 
-  Future<bool> authenticate([String? message]) async {
-    return _biometricRepository.authenticate(message);
-  }
+  Future<bool> authenticate([String? message]) => _biometricRepository.authenticate(message);
 }

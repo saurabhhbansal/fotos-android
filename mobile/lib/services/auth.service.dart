@@ -225,8 +225,4 @@ class AuthService {
   Future<void> lockPinCode() {
     return _authApiRepository.lockPinCode();
   }
-
-  Future<void> setupPinCode(String pinCode) {
-    return _authApiRepository.setupPinCode(pinCode);
-  }
 }

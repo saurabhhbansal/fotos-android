@@ -80,7 +80,7 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
     return query.map((row) => row.toDto()).get();
   }
 
-  /// Which of these are neither hidden, archived nor deleted: now, and again after every change
+  /// Which of these are neither hidden nor deleted: now, and again after every change
   Stream<Set<String>> watchVisible(Iterable<String> ids) {
     final all = ids.toSet().toList(growable: false);
     return Stream<void>.value(
@@ -113,7 +113,13 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
     }
 
     final query = _db.remoteAssetEntity.select()
-      ..where((row) => row.stackId.equals(stackId) & row.id.equals(asset.id).not())
+      ..where(
+        (row) =>
+            row.stackId.equals(stackId) &
+            row.id.equals(asset.id).not() &
+            row.deletedAt.isNull() &
+            row.visibility.equalsValue(AssetVisibility.timeline),
+      )
       ..orderBy([(row) => OrderingTerm.asc(row.createdAt)]);
 
     return query.map((row) => row.toDto()).get();

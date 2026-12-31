@@ -3,9 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/bottom_sheet/trash_bottom_sheet.widget.dart';
+import 'package:immich_mobile/presentation/widgets/locked_view.widget.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
-import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 
 @RoutePage()
@@ -27,26 +27,22 @@ class TrashPage extends StatelessWidget {
           return timelineService;
         }),
       ],
-      child: Timeline(
-        appBar: SliverAppBar(
-          title: Text(context.t.trash),
-          floating: true,
-          snap: true,
-          pinned: true,
-          centerTitle: true,
-          elevation: 0,
+      child: LockedView(
+        child: Timeline(
+          appBar: SliverAppBar(
+            title: Text(context.t.trash),
+            floating: true,
+            snap: true,
+            pinned: true,
+            centerTitle: true,
+            elevation: 0,
+          ),
+          topSliverWidget: SliverPadding(
+            padding: const EdgeInsets.all(16.0),
+            sliver: SliverToBoxAdapter(child: Text(context.t.trash_page_info)),
+          ),
+          bottomSheet: const TrashBottomBar(),
         ),
-        topSliverWidget: Consumer(
-          builder: (context, ref, child) {
-            final trashDays = ref.watch(serverInfoProvider.select((v) => v.serverConfig.trashDays));
-
-            return SliverPadding(
-              padding: const EdgeInsets.all(16.0),
-              sliver: SliverToBoxAdapter(child: Text(context.t.trash_page_info(days: trashDays))),
-            );
-          },
-        ),
-        bottomSheet: const TrashBottomBar(),
       ),
     );
   }

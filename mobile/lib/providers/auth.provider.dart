@@ -203,8 +203,4 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void> lockPinCode() {
     return _authService.lockPinCode();
   }
-
-  Future<void> setupPinCode(String pinCode) {
-    return _authService.setupPinCode(pinCode);
-  }
 }

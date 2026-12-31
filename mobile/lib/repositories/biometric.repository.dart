@@ -1,6 +1,5 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
-import 'package:immich_mobile/models/auth/biometric_status.model.dart';
 import 'package:local_auth/local_auth.dart';
 
 final biometricRepositoryProvider = Provider((ref) => BiometricRepository(LocalAuthentication()));
@@ -10,15 +9,9 @@ class BiometricRepository {
 
   const BiometricRepository(this._localAuth);
 
-  Future<BiometricStatus> getStatus() async {
-    final bool canAuthenticateWithBiometrics = await _localAuth.canCheckBiometrics;
-    final bool canAuthenticate = canAuthenticateWithBiometrics || await _localAuth.isDeviceSupported();
-    final availableBiometric = await _localAuth.getAvailableBiometrics();
+  Future<bool> hasLock() => _localAuth.isDeviceSupported();
 
-    return BiometricStatus(canAuthenticate: canAuthenticate, availableBiometrics: availableBiometric);
-  }
-
-  Future<bool> authenticate(String? message) async {
-    return _localAuth.authenticate(localizedReason: message ?? StaticTranslations.instance.please_auth_to_access);
-  }
+  /// With fingerprint or face, or else with the phone's PIN, pattern or password
+  Future<bool> authenticate(String? message) =>
+      _localAuth.authenticate(localizedReason: message ?? StaticTranslations.instance.please_auth_to_access);
 }
