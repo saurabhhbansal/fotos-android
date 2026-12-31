@@ -4,9 +4,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
+import 'package:immich_mobile/platform/playback_api.g.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/video_viewer.widget.dart';
+import 'package:immich_mobile/providers/asset_viewer/viewer_sound.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/storage.provider.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
@@ -39,12 +42,23 @@ class _Media extends Fake implements AssetMediaRepository {
   Future<void> discard(File file) async {}
 }
 
+class _Sound extends Fake implements PlaybackApi {
+  final audible = <bool>[];
+
+  @override
+  Future<void> followVolume(bool isOn) async {}
+
+  @override
+  Future<void> setAudible(bool isAudible) async => audible.add(isAudible);
+}
+
 /// The player on Android's side
 class _Player {
   static const _channel = MethodChannel('me.albemala.native_video_player.api.7');
 
   final loaded = <String>[];
   var height = 1080;
+  double? volume;
   var plays = 0;
   var isPlaying = false;
 
@@ -56,6 +70,8 @@ class _Player {
         case 'play':
           plays++;
           isPlaying = true;
+        case 'setVolume':
+          volume = (call.arguments as num).toDouble();
         case 'pause' || 'stop':
           isPlaying = false;
         case 'isPlaying':
@@ -135,10 +151,11 @@ void main() {
     expect(source, isNull);
   });
 
-  group('a video that does not play', () {
+  group('a video', () {
     late _Connectivity connectivity;
     late _Media media;
     late _Player player;
+    late _Sound sound;
     final online = RemoteAssetFactory.create(type: .video);
     final wheel = find.byWidgetPredicate((widget) => widget is AnimatedOpacity && widget.opacity == 1);
 
@@ -146,17 +163,19 @@ void main() {
       connectivity = _Connectivity();
       media = _Media();
       player = _Player();
+      sound = _Sound();
       when(() => context.service.asset.service.getAsset(online)).thenAnswer((_) async => online);
     });
 
     Future<void> open(WidgetTester tester, BaseAsset asset) async {
       await tester.pumpTestWidget(
         context,
-        NativeVideoViewer(asset: asset, isCurrent: true, image: const SizedBox()),
+        NativeVideoViewer(asset: asset, isCurrent: true, sound: .viewer, image: const SizedBox()),
         overrides: [
           storageRepositoryProvider.overrideWithValue(storage),
           connectivityApiProvider.overrideWithValue(connectivity),
           assetMediaRepositoryProvider.overrideWithValue(media),
+          viewerMutedProvider.overrideWith((_) => ViewerSound(sound)),
         ],
         expectSettle: false,
       );
@@ -197,6 +216,30 @@ void main() {
       await tester.pump();
       expect(media.asked, hasLength(1));
       expect(find.byType(VideoTroubleNote), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('starts muted, and stops the music of other apps only while it is heard', (tester) async {
+      await open(tester, online);
+      await player.say(tester, 'onPlaybackReady');
+      expect((player.isPlaying, player.volume), (true, 0));
+      expect(sound.audible, isEmpty);
+
+      final container = ProviderScope.containerOf(tester.element(find.byType(NativeVideoViewer)));
+      final muted = container.read(viewerMutedProvider.notifier)
+        ..volume(5)
+        ..volume(4);
+      await tester.pump();
+      expect(player.volume, 0);
+      muted.volume(5);
+      await tester.pump();
+      expect((player.volume, sound.audible.single), (1, true));
+      muted.interrupted();
+      await tester.pump();
+      expect((player.isPlaying, sound.audible.last), (false, false));
+      muted.volume(0);
+      await tester.pump();
+      expect(player.volume, 0);
       await close(tester);
     });
 

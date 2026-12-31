@@ -12,6 +12,7 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/is_motion_video_playing.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/video_player_provider.dart';
+import 'package:immich_mobile/providers/asset_viewer/viewer_sound.provider.dart';
 import 'package:immich_mobile/providers/cast.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
@@ -22,6 +23,17 @@ import 'package:immich_mobile/services/api.service.dart';
 import 'package:logging/logging.dart';
 import 'package:native_video_player/native_video_player.dart';
 
+enum VideoSound {
+  /// As the person chose in the viewer ([viewerMutedProvider])
+  viewer,
+
+  /// Always
+  on,
+
+  /// Never
+  off,
+}
+
 class NativeVideoViewer extends ConsumerStatefulWidget {
   final BaseAsset asset;
   final String? localFilePath;
@@ -30,6 +42,7 @@ class NativeVideoViewer extends ConsumerStatefulWidget {
 
   /// Overrides the user's configured loop video setting
   final bool? loopOverride;
+  final VideoSound sound;
 
   const NativeVideoViewer({
     super.key,
@@ -38,6 +51,7 @@ class NativeVideoViewer extends ConsumerStatefulWidget {
     required this.image,
     this.isCurrent = false,
     this.loopOverride,
+    this.sound = VideoSound.off,
   });
 
   @override
@@ -71,6 +85,21 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
 
   late final AssetMediaRepository _media = ref.read(assetMediaRepositoryProvider);
 
+  bool get _isMuted => switch (widget.sound) {
+    VideoSound.viewer => ref.read(viewerMutedProvider),
+    VideoSound.on => false,
+    VideoSound.off => true,
+  };
+
+  ViewerSound? _sound;
+
+  /// Other apps' music only stops for a video that is heard.
+  void _tellSound({bool isPlaying = false}) {
+    if (widget.sound == VideoSound.viewer && widget.isCurrent) {
+      _sound?.setAudible(isPlaying && !_isMuted, pause: () => mounted ? _notifier.pause() : null);
+    }
+  }
+
   VideoPlayerNotifier get _notifier => ref.read(videoPlayerProvider(widget.asset.id).notifier);
 
   @override
@@ -78,6 +107,9 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     videoSource = _createSource();
+    if (widget.sound == VideoSound.viewer) {
+      _sound = ref.read(viewerMutedProvider.notifier);
+    }
   }
 
   @override
@@ -93,6 +125,7 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
       _connectionTimer?.cancel();
       _readyTimer?.cancel();
       _stopDownload();
+      _sound?.setAudible(false);
       unawaited(_notifier.pause());
       return;
     }
@@ -113,6 +146,9 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
       unawaited(_media.discard(file));
     }
     _removeListeners();
+    if (widget.isCurrent && (_sound?.mounted ?? false)) {
+      _sound?.setAudible(false);
+    }
     super.dispose();
   }
 
@@ -304,6 +340,7 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
       return;
     }
     _notifier.onNativeStatusChanged();
+    _tellSound(isPlaying: _controller?.playbackInfo?.status == PlaybackStatus.playing);
   }
 
   /// Android plays the sound of a video whose picture it can't show, and reports no error. true: that is such a video.
@@ -479,7 +516,7 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
 
     await localNotifier.load(source);
     await localNotifier.setLoop(!widget.asset.isMotionPhoto && loopVideo);
-    await localNotifier.setVolume(1);
+    await localNotifier.setVolume(_isMuted ? 0 : 1);
   }
 
   @visibleForTesting
@@ -506,6 +543,14 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
   @override
   Widget build(BuildContext context) {
     final isCasting = ref.watch(castProvider.select((c) => c.isCasting));
+    if (widget.sound == VideoSound.viewer) {
+      ref.listen(viewerMutedProvider, (_, isMuted) {
+        if (widget.isCurrent) {
+          unawaited(_notifier.setVolume(isMuted ? 0 : 1));
+          _tellSound(isPlaying: _controller?.playbackInfo?.status == PlaybackStatus.playing);
+        }
+      });
+    }
     final (status, trouble) = ref.watch(videoPlayerProvider(widget.asset.id).select((v) => (v.status, v.trouble)));
     // https://github.com/flutter/flutter/issues/97499: iOS platform views are only disposed in frames containing platform views, or on
     // the first frame after a platform view disappears. Animating this view away uses those disappearing frames. Instead, forcibly remove

@@ -2833,6 +2833,8 @@
   "video_not_loaded": "This video couldn’t be loaded",
   "video_not_loaded_safe": "The original is safe in Drime.",
   "video_quality": "Video quality",
+  "video_sound_off": "Mute",
+  "video_sound_on": "Turn sound on",
   "videos": "Videos",
   "videos_count": "{count, plural, one {# Video} other {# Videos}}",
   "view": "View",

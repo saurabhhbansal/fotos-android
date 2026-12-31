@@ -2,6 +2,7 @@ package app.alextran.immich
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Build
 import android.os.ext.SdkExtensions
 import app.alextran.immich.background.BackgroundEngineLock
@@ -20,6 +21,8 @@ import app.alextran.immich.images.RemoteImageApi
 import app.alextran.immich.images.RemoteImagesImpl
 import app.alextran.immich.permission.PermissionApi
 import app.alextran.immich.permission.PermissionApiImpl
+import app.alextran.immich.playback.PlaybackApi
+import app.alextran.immich.playback.PlaybackApiImpl
 import app.alextran.immich.smart.SmartApi
 import app.alextran.immich.smart.SmartApiImpl
 import app.alextran.immich.sync.NativeSyncApi
@@ -33,6 +36,8 @@ class MainActivity : FlutterFragmentActivity() {
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
     registerPlugins(this, flutterEngine)
+    // the volume keys mean the videos, also while one is muted
+    volumeControlStream = AudioManager.STREAM_MUSIC
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -61,6 +66,7 @@ class MainActivity : FlutterFragmentActivity() {
       LocalImageApi.setUp(messenger, LocalImagesImpl(ctx))
       RemoteImageApi.setUp(messenger, RemoteImagesImpl(ctx))
       SmartApi.setUp(messenger, SmartApiImpl(ctx))
+      PlaybackApi.setUp(messenger, PlaybackApiImpl(ctx, messenger))
 
       BackgroundWorkerFgHostApi.setUp(messenger, BackgroundWorkerApiImpl(ctx, messenger))
       ConnectivityApi.setUp(messenger, ConnectivityApiImpl(ctx))

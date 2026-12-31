@@ -437,6 +437,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
         asset: asset,
         localFilePath: localFilePath,
         isCurrent: isCurrent,
+        sound: asset.isMotionPhoto ? VideoSound.on : VideoSound.viewer,
         image: Image(image: imageProvider, fit: BoxFit.contain, alignment: Alignment.center),
       ),
     );
