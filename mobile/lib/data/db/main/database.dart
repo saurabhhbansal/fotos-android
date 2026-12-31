@@ -27,9 +27,12 @@ import 'package:immich_mobile/data/db/main/table/local/freed_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/hidden_here.dart';
 import 'package:immich_mobile/data/db/main/table/local/likely_same_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/linked_asset.dart';
+import 'package:immich_mobile/data/db/main/table/local/phone_detail.dart';
+import 'package:immich_mobile/data/db/main/table/local/photo_kind.dart';
 import 'package:immich_mobile/data/db/main/table/local/trashed_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/trashed_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/waiting_caption.dart';
+import 'package:immich_mobile/data/db/main/table/local/waiting_change.dart';
 import 'package:immich_mobile/data/db/main/table/memory/asset.dart';
 import 'package:immich_mobile/data/db/main/table/memory/memory.dart';
 import 'package:immich_mobile/data/db/main/table/people/asset_face.dart';
@@ -51,7 +54,6 @@ import 'package:immich_mobile/infrastructure/repositories/freed_asset.repository
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/map.repository.dart';
-import 'package:immich_mobile/infrastructure/repositories/memory.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/partner.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.dart';
@@ -104,6 +106,9 @@ import 'package:sqlite_async/sqlite_async.dart';
     AlbumWishEntity,
     WaitingCaptionEntity,
     LinkedAssetEntity,
+    PhotoKindEntity,
+    WaitingChangeEntity,
+    PhoneDetailEntity,
   ],
   include: {
     'package:immich_mobile/data/db/main/query/merged_asset.drift',
@@ -120,7 +125,6 @@ import 'package:sqlite_async/sqlite_async.dart';
     LocalAlbumRepository,
     LocalAssetRepository,
     MapRepository,
-    MemoryRepository,
     OcrRepository,
     PartnerRepository,
     PeopleDatabaseRepository,
@@ -465,6 +469,9 @@ class Drift extends $Drift {
                 await m.create(v46.albumWishEntity);
                 await m.create(v46.waitingCaptionEntity);
                 await m.create(v46.linkedAssetEntity);
+                await m.create(v46.photoKindEntity);
+                await m.create(v46.waitingChangeEntity);
+                await m.create(v46.phoneDetailEntity);
                 await m.addColumn(v46.freedAssetEntity, v46.freedAssetEntity.hidden);
                 for (final view in [v46.hiddenLocalAsset, v46.phoneOnlyAsset]) {
                   await m.drop(view);

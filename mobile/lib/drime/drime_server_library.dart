@@ -3,10 +3,9 @@ part of 'drime_server.dart';
 const _timeline = 'timeline';
 const _locked = 'locked';
 
-/// The photos, albums and memories as Immich's app wants them, and what the person changes about them
+/// The photos and albums as Immich's app wants them, and what the person changes about them
 extension _Photos on DrimeServer {
   static final _uuid = RegExp(r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$');
-  static final _day = RegExp(r'^00000000-0000-4000-8002-(\d{8})(\d{4})$');
 
   DrimeNotes get _notes => library.notes;
 
@@ -57,7 +56,8 @@ extension _Photos on DrimeServer {
     },
   };
 
-  bool _isFavorite(DrimeItem item) => _notes.photo(item.entry, 'favorite') == true;
+  bool _isFavorite(DrimeItem item) =>
+      _notes.photo(item.entry, 'favorite') == true || (_smart?.photoOf(item.entry.id)?.isFavorite ?? false);
 
   /// Not of hidden and deleted photos, and one photo alone is no stack
   Map<int, String> _stackOf() => {
@@ -221,55 +221,14 @@ extension _Photos on DrimeServer {
     };
   }
 
-  // Memories
-
-  /// Photos of an album the person left out of All Photos are not picked by the app either.
+  /// Photos of an album or a folder the person left out of All Photos are not picked by the app either.
   Set<int> _leftOut() => {
     for (final album in _notes.sets(DrimeNotes.albums))
       if (album['excluded'] == true) ...library.membersOf(album),
+    for (final item in _smart?.phoneItems ?? const <DrimeItem>[])
+      if (_smart!.photoOf(item.entry.id)!.isExcluded) item.entry.id,
+    for (final id in _smart?.phone.leftOut() ?? const <String>[]) ?DrimeServer._entryId(id),
   };
-
-  /// One for every earlier year that has photos of this day
-  Map<String, ({Map<String, Object?> json, List<String> photos})> _memories(String owner) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final leftOut = _leftOut();
-    final years = <int, List<DrimeItem>>{};
-    for (final item in library.items) {
-      final clock = _clock(item);
-      if (clock.month == today.month && clock.day == today.day && clock.year < today.year && clock.year > 1970) {
-        if (_isOpen(item) && _visibility(item) == _timeline && !leftOut.contains(item.entry.id)) {
-          (years[clock.year] ??= []).add(item);
-        }
-      }
-    }
-    String two(int number) => '$number'.padLeft(2, '0');
-    final day = '${today.year}${two(today.month)}${two(today.day)}';
-    return {
-      for (final MapEntry(key: year, value: photos) in years.entries)
-        if ('00000000-0000-4000-8002-$day$year' case final id)
-          id: (
-            json: {
-              'id': id,
-              'ownerId': owner,
-              'type': 'on_this_day',
-              'data': {'year': year},
-              'memoryAt': DateTime.utc(year, today.month, today.day).toIso8601String(),
-              'showAt': DateTime.utc(today.year, today.month, today.day).toIso8601String(),
-              'hideAt': DateTime.utc(today.year, today.month, today.day, 23, 59, 59).toIso8601String(),
-              'createdAt': today.toUtc().toIso8601String(),
-              'updatedAt': today.toUtc().toIso8601String(),
-              'deletedAt': null,
-              'isSaved': false,
-              'seenAt': _seen[id],
-            },
-            photos: [
-              for (final item in photos..sort((a, b) => _taken(a).compareTo(_taken(b))))
-                DrimeServer.assetId(item.entry.id),
-            ],
-          ),
-    };
-  }
 
   // Changing
 
@@ -472,18 +431,6 @@ extension _Photos on DrimeServer {
         });
         await DrimeServer._noContent(request);
 
-      case ('PATCH' || 'PUT', ['memories', final id]) when _day.hasMatch(id):
-        if ((await DrimeServer._body(request))['seenAt'] case final String seen) {
-          _seen[id] = seen;
-          await _save();
-        }
-        final owner = DrimeServer.userId((await _me()).id);
-        final memory = _memories(owner)[id];
-        if (memory == null) {
-          throw const DrimeException(404, 'This memory is over.');
-        }
-        await DrimeServer._reply(request, {...memory.json, 'assets': const <Object>[]});
-
       case ('GET', ['view', 'folder', 'unique-paths']):
         await DrimeServer._reply(
           request,
@@ -575,8 +522,19 @@ extension _Photos on DrimeServer {
   }
 
   /// The newest first, or with [isSmart] what fits the sentence, or another photo, best
-  Future<List<DrimeItem>> _find(Map<String, dynamic> body, {bool isSmart = false}) async {
+  Future<List<DrimeItem>> _find(Map<String, dynamic> asked, {bool isSmart = false}) async {
     _smart?.settle();
+    final body = isSmart ? _planned(asked) : asked;
+    // what the API has no field for ([SearchTags]); there are no real tags
+    final tags = (body['tagIds'] as List? ?? const []).cast<String>();
+    final onlyText = tags.contains(SearchTags.onlyText);
+    final near = tags.map(SearchTags.areaOf).nonNulls;
+    final tagged = tags.map(SearchTags.kindOf).nonNulls;
+    if (tags.any(
+      (tag) => tag != SearchTags.onlyText && SearchTags.areaOf(tag) == null && SearchTags.kindOf(tag) == null,
+    )) {
+      return const [];
+    }
     final inAlbum = {for (final album in _notes.sets(DrimeNotes.albums)) ...library.membersOf(album)};
     // a day as the person sees it here, to compare with the clock where the photo was taken
     DateTime? date(String key) => switch (DateTime.tryParse('${body[key] ?? ''}')?.toLocal()) {
@@ -598,7 +556,25 @@ extension _Photos on DrimeServer {
         return null;
       }
       final all = await _kinds();
-      return {for (final kind in kinds) ...?all[PhotoKind.values.asNameMap()[kind]]};
+      final here = await _sort(_smart?.phoneItems ?? const []);
+      return {
+        for (final kind in kinds.map((kind) => PhotoKind.values.asNameMap()[kind])) ...{...?all[kind], ...?here[kind]},
+      };
+    }
+
+    final ofTags = [
+      for (final kind in tagged) {...?(await _kinds())[kind], ...?(await _sort(_smart?.phoneItems ?? const []))[kind]},
+    ];
+    final albums = [
+      for (final id in (body['albumIds'] as List? ?? const []).cast<String>())
+        switch (_notes.set(DrimeNotes.albums, id)) {
+          final album? => library.membersOf(album),
+          null => const <int>{},
+        },
+    ];
+    bool isNear(DrimeItem item) {
+      final place = near.isEmpty ? null : _place(item);
+      return near.every((area) => place != null && _Search._km(area.lat, area.lon, place) <= area.km);
     }
 
     final ofKinds = await ofKind('kinds');
@@ -612,6 +588,9 @@ extension _Photos on DrimeServer {
       final vector = like == null ? null : _smart?.store.vector(like);
       scores = sentence.trim().isNotEmpty
           ? await _fitting(sentence)
+          // everything that was typed has become a filter
+          : '${asked['query'] ?? ''}'.trim().isNotEmpty
+          ? null
           : vector == null
           ? const {}
           // pictures are closer to each other than to a sentence
@@ -632,30 +611,33 @@ extension _Photos on DrimeServer {
     }
 
     final found = [
-      // there are no tags
-      if ((body['tagIds'] as List? ?? const []).isEmpty)
-        for (final item in _everywhere)
-          if (_isOpen(item) &&
-              (scores == null || scores.containsKey(item.entry.id)) &&
-              (withPeople == null || withPeople.contains(item.entry.id)) &&
-              (written.isEmpty || (texts[item.entry.id]?.contains(written) ?? false)) &&
-              _visibility(item) == (body['visibility'] ?? _timeline) &&
-              has(item.entry.name, 'originalFileName') &&
-              has(_notes.photo(item.entry, 'description'), 'description') &&
-              (body['type'] == null || body['type'] == (item.isVideo ? 'VIDEO' : 'IMAGE')) &&
-              (body['isFavorite'] == null || body['isFavorite'] == _isFavorite(item)) &&
-              (ofKinds == null || ofKinds.contains(item.entry.id)) &&
-              !(notOfKinds?.contains(item.entry.id) ?? false) &&
-              (body['isNotInAlbum'] != true || !inAlbum.contains(item.entry.id)) &&
-              (body['rating'] == null || body['rating'] == _notes.photo(item.entry, 'rating')) &&
-              (after == null || !_clock(item).isBefore(after)) &&
-              (before == null || !_clock(item).isAfter(before)) &&
-              isChosen(item))
-            item,
+      for (final item in _everywhere)
+        if (_isOpen(item) &&
+            (!onlyText || (scores?[item.entry.id] ?? 0) >= 2) &&
+            ofTags.every((photos) => photos.contains(item.entry.id)) &&
+            albums.every((photos) => photos.contains(item.entry.id)) &&
+            isNear(item) &&
+            (scores == null || scores.containsKey(item.entry.id)) &&
+            (withPeople == null || withPeople.contains(item.entry.id)) &&
+            (written.isEmpty || (texts[item.entry.id]?.contains(written) ?? false)) &&
+            _visibility(item) == (body['visibility'] ?? _timeline) &&
+            has(item.entry.name, 'originalFileName') &&
+            has(_notes.photo(item.entry, 'description'), 'description') &&
+            (body['type'] == null || body['type'] == (item.isVideo ? 'VIDEO' : 'IMAGE')) &&
+            (body['isFavorite'] == null || body['isFavorite'] == _isFavorite(item)) &&
+            (ofKinds == null || ofKinds.contains(item.entry.id)) &&
+            !(notOfKinds?.contains(item.entry.id) ?? false) &&
+            (body['isNotInAlbum'] != true || !inAlbum.contains(item.entry.id)) &&
+            (body['rating'] == null || body['rating'] == _notes.photo(item.entry, 'rating')) &&
+            (after == null || !_clock(item).isBefore(after)) &&
+            (before == null || !_clock(item).isAfter(before)) &&
+            isChosen(item))
+          item,
     ]..sort((a, b) => _taken(b).compareTo(_taken(a)));
     if (scores case final scores?) {
-      // said somewhere: the newest first; the others by how much they look like it
+      // on the picture, then said somewhere else: the newest first; the others by how much they look like it
       double score(DrimeItem item) => switch (scores[item.entry.id]!) {
+        >= 2 => 2,
         >= 1 => 1,
         final score => score,
       };

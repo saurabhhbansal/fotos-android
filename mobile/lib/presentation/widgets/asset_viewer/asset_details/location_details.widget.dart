@@ -77,15 +77,16 @@ class _LocationDetailsState extends ConsumerState<LocationDetails> {
     final exifInfo = widget.exifInfo;
     final hasCoordinates = exifInfo?.hasCoordinates ?? false;
 
-    if (asset is LocalAsset && !hasCoordinates) {
-      return exifInfo != null && ref.watch(_mayReadPlaceProvider).valueOrNull == false
-          ? SheetTile(
-              title: context.t.location_not_allowed,
-              titleStyle: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.onSurfaceSecondary),
-              leading: const Icon(Icons.location_off_outlined),
-              onTap: () => _allowPlace(asset),
-            )
-          : const SizedBox.shrink();
+    if (asset is LocalAsset &&
+        !hasCoordinates &&
+        exifInfo != null &&
+        ref.watch(_mayReadPlaceProvider).valueOrNull == false) {
+      return SheetTile(
+        title: context.t.location_not_allowed,
+        titleStyle: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.onSurfaceSecondary),
+        leading: const Icon(Icons.location_off_outlined),
+        onTap: () => _allowPlace(asset),
+      );
     }
 
     final editLocation = const EditLocationAction(source: .viewer).create(context, ref);

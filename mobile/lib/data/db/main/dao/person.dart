@@ -64,8 +64,15 @@ class PeopleDatabaseRepository extends DatabaseAccessor<Drift> with $PeopleDatab
                 faces.isVisible.equals(true) &
                 faces.deletedAt.isNull(),
           )
-          ..groupBy([people.id], having: faces.id.count().isBiggerOrEqualValue(minFaces) | people.name.equals('').not())
+          ..groupBy(
+            [people.id],
+            having:
+                faces.id.count().isBiggerOrEqualValue(minFaces) |
+                people.name.equals('').not() |
+                people.isFavorite.equals(true),
+          )
           ..orderBy([
+            OrderingTerm(expression: people.isFavorite, mode: OrderingMode.desc),
             OrderingTerm(expression: people.name.equals('').not(), mode: OrderingMode.desc),
             OrderingTerm(expression: faces.id.count(), mode: OrderingMode.desc),
           ]);
@@ -94,6 +101,19 @@ class PeopleDatabaseRepository extends DatabaseAccessor<Drift> with $PeopleDatab
     return query.write(PersonEntityCompanion(isHidden: Value(isHidden), updatedAt: Value(DateTime.now())));
   }
 
+  Future<int> updateFavorite(String personId, bool isFavorite) {
+    final query = _db.update(_db.personEntity)..where((row) => row.id.equals(personId));
+
+    return query.write(PersonEntityCompanion(isFavorite: Value(isFavorite), updatedAt: Value(DateTime.now())));
+  }
+
+  /// Another picture of the person: it is asked for again.
+  Future<int> touch(String personId) {
+    final query = _db.update(_db.personEntity)..where((row) => row.id.equals(personId));
+
+    return query.write(PersonEntityCompanion(updatedAt: Value(DateTime.now())));
+  }
+
   /// Gives the faces of [others] to [personId]
   Future<void> merge(String personId, List<String> others) => _db.transaction(() async {
     await (_db.update(
@@ -109,5 +129,5 @@ class PeopleDatabaseRepository extends DatabaseAccessor<Drift> with $PeopleDatab
 }
 
 extension on PersonEntityData {
-  Person toDto() => Person(id: id, updatedAt: updatedAt, name: name, birthDate: birthDate);
+  Person toDto() => Person(id: id, updatedAt: updatedAt, name: name, birthDate: birthDate, isFavorite: isFavorite);
 }

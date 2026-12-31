@@ -79,6 +79,18 @@ class PersonMutations extends StoreMutations {
     return read(_peopleDb).updateHidden(personId, isHidden);
   }
 
+  /// Favorites come first, and the app never puts them into somebody else
+  Future<int> updateFavorite(String personId, bool isFavorite) async {
+    await read(personApiRepositoryProvider).update(personId, isFavorite: isFavorite);
+    return read(_peopleDb).updateFavorite(personId, isFavorite);
+  }
+
+  /// Make the photo [assetId] the one that shows them
+  Future<int> updateCover(String personId, String assetId) async {
+    await read(personApiRepositoryProvider).update(personId, cover: assetId);
+    return read(_peopleDb).touch(personId);
+  }
+
   /// Make [others] part of [personId]
   Future<void> merge(String personId, List<String> others) async {
     await read(personApiRepositoryProvider).merge(personId, others);

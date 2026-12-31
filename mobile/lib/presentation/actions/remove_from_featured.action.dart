@@ -5,12 +5,13 @@ import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.dart';
 import 'package:immich_mobile/providers/infrastructure/featured.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/photos_by_name.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
 
 final _stateProvider = Provider.family.autoDispose<List<String>?, ActionSource>((ref, source) {
   final assets = ref.watch(assetsActionProvider(source));
-  final assetIds = assets.remote().map((asset) => asset.id).toList(growable: false);
+  final assetIds = assets.assets.map(photoName).toList(growable: false);
   return assetIds.isEmpty ? null : assetIds;
 }, dependencies: [assetsActionProvider]);
 

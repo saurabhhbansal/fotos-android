@@ -466,6 +466,13 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
           onConflict: DoUpdate((_) => companion),
         );
       }
+      // a date that somebody gave to a photo before Drime had it (`WaitingChangeEntity`)
+      batch.customStatement('''
+        UPDATE local_asset_entity SET created_at = w.created_at, group_date = w.group_date
+        FROM waiting_change_entity w
+        WHERE w.asset_id = local_asset_entity.id AND w.created_at IS NOT NULL
+          AND w.created_at IS NOT local_asset_entity.created_at
+      ''');
     });
   }
 

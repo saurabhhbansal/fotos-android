@@ -145,7 +145,6 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
     }
     _ref.read(websocketProvider.notifier).connect();
 
-
     try {
       bool syncSuccess = false;
       await Future.wait([
@@ -154,8 +153,7 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
           syncSuccess = await backgroundManager.syncRemote();
         }, "syncRemote"),
       ]);
-      _ref.invalidate(memoryLaneProvider);
-      _ref.invalidate(allMemoriesProvider);
+      _ref.invalidate(memoriesProvider);
       if (syncSuccess) {
         await Future.wait([
           _safeRun(backgroundManager.hashAssets, "hashAssets").then((_) {

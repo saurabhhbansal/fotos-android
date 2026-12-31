@@ -11,6 +11,8 @@ class FolderStructureNotifier extends StateNotifier<AsyncValue<RootFolder>> {
 
   FolderStructureNotifier(this._folderService) : super(const AsyncLoading());
 
+  RootFolder? get current => state.valueOrNull;
+
   Future<void> fetchFolders(SortOrder order) async {
     try {
       final folders = await _folderService.getFolderStructure(order);

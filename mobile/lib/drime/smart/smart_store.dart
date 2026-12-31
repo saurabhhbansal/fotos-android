@@ -3,7 +3,9 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:immich_mobile/drime/smart/analysis_parts.dart';
+import 'package:immich_mobile/drime/smart/fold.dart';
 import 'package:immich_mobile/drime/smart/people.dart';
+import 'package:immich_mobile/drime/smart/people_more.dart';
 import 'package:immich_mobile/drime/smart/smart_reader.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -46,36 +48,62 @@ class SmartStore {
       CREATE INDEX IF NOT EXISTS told_face_checksum ON told_face (checksum);
       CREATE TABLE IF NOT EXISTS joined (id TEXT PRIMARY KEY, target TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS unnamed (id TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS people_group (
+        id TEXT PRIMARY KEY, people TEXT NOT NULL, name TEXT, removed INTEGER NOT NULL DEFAULT 0,
+        created INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS choice (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
     ''');
-    if (_db.select('PRAGMA table_info(picture)').every((column) => column['name'] != 'checksum')) {
-      _db.execute('ALTER TABLE picture ADD COLUMN checksum TEXT');
-    }
-    if (_db.select('PRAGMA table_info(picture)').every((column) => column['name'] != 'without_faces')) {
-      _db.execute('ALTER TABLE picture ADD COLUMN without_faces INTEGER NOT NULL DEFAULT 0');
-    }
+    _addColumn('picture', 'checksum', 'TEXT');
+    _addColumn('picture', 'without_faces', 'INTEGER NOT NULL DEFAULT 0');
+    _addColumn('picture', 'has_code', 'INTEGER');
+    _addColumn('person', 'favorite', 'INTEGER NOT NULL DEFAULT 0');
+    _addColumn('person', 'cover', 'INTEGER');
+    _addColumn('person', 'not_people', "TEXT NOT NULL DEFAULT '[]'");
     for (final row in _db.select('SELECT entry, vector FROM picture WHERE vector IS NOT NULL')) {
       _vectors[row['entry'] as int] = Int8List.sublistView(row['vector'] as Uint8List);
+    }
+  }
+
+  void _addColumn(String table, String name, String type) {
+    if (_db.select('PRAGMA table_info($table)').every((column) => column['name'] != name)) {
+      _db.execute('ALTER TABLE $table ADD COLUMN $name $type');
     }
   }
 
   void close() => _db.close();
 
   /// Whether faces may be looked for and put into groups (`FaceConsent` of the iPhone app). null: nobody has answered yet
-  bool? get mayFindPeople => switch (_db.select("SELECT value FROM choice WHERE name = 'people'").firstOrNull) {
-    final row? => row['value'] == 1,
+  bool? get mayFindPeople => _isChosen('people');
+  void setMayFindPeople(bool isAllowed) => _choose('people', isAllowed ? 1 : 0);
+
+  /// Whether pictures are looked at
+  bool get isOn => _isChosen('look') ?? true;
+  set isOn(bool isOn) => _choose('look', isOn ? 1 : 0);
+
+  bool get isOnlyCharging => _isChosen('charger') ?? false;
+  set isOnlyCharging(bool isOnly) => _choose('charger', isOnly ? 1 : 0);
+
+  /// The face model the groups were formed with
+  int? get sortedWith => _choice('sorted');
+  set sortedWith(int? model) => _choose('sorted', model!);
+
+  int? _choice(String name) =>
+      _db.select('SELECT value FROM choice WHERE name = ?', [name]).firstOrNull?['value'] as int?;
+
+  bool? _isChosen(String name) => switch (_choice(name)) {
     null => null,
+    final value => value == 1,
   };
 
-  void setMayFindPeople(bool isAllowed) =>
-      _db.execute("INSERT OR REPLACE INTO choice (name, value) VALUES ('people', ?)", [if (isAllowed) 1 else 0]);
+  void _choose(String name, int value) =>
+      _db.execute('INSERT OR REPLACE INTO choice (name, value) VALUES (?, ?)', [name, value]);
 
   bool get hasPeople => _db.select('SELECT 1 FROM face UNION ALL SELECT 1 FROM person LIMIT 1').isNotEmpty;
 
   /// Every face, group, name and correction, for good. What else is on the pictures stays.
   void forgetPeople() {
     _together(() {
-      for (final table in ['face', 'person', 'told_face', 'joined', 'unnamed']) {
+      for (final table in ['face', 'person', 'told_face', 'joined', 'unnamed', 'people_group']) {
         _db.execute('DELETE FROM $table');
       }
       _db.execute('UPDATE picture SET without_faces = 1');
@@ -88,7 +116,7 @@ class SmartStore {
   void clear() {
     _db.execute(
       'DELETE FROM picture; DELETE FROM face; DELETE FROM person; DELETE FROM phone_photo; '
-      'DELETE FROM told_face; DELETE FROM joined; DELETE FROM unnamed;',
+      'DELETE FROM told_face; DELETE FROM joined; DELETE FROM unnamed; DELETE FROM people_group;',
     );
     _vectors.clear();
     _texts = null;
@@ -174,6 +202,7 @@ class SmartStore {
       }
       _vectors.remove(from);
       _db.execute('UPDATE face SET entry = ? WHERE entry = ?', [to.entry, from]);
+      _db.execute('UPDATE person SET cover = ? WHERE cover = ?', [to.entry, from]);
       if (from < 0) {
         _db.execute('DELETE FROM phone_photo WHERE id = ?', [-from]);
       }
@@ -190,12 +219,20 @@ class SmartStore {
   };
 
   /// [withFaces]: false if nobody looked for any; those known before stay
-  void put(int entry, int size, int edge, SeenPicture seen, {String? checksum, bool withFaces = true}) => _together(() {
+  void put(
+    int entry,
+    int size,
+    int edge,
+    SeenPicture seen, {
+    String? checksum,
+    bool withFaces = true,
+    bool? hasCode,
+  }) => _together(() {
     final vector = pack(seen.vector);
     final text = seen.lines.map((line) => line.text).join('\n');
     _db.execute(
-      'INSERT OR REPLACE INTO picture (entry, size, version, edge, vector, text, boxes, checksum, without_faces) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT OR REPLACE INTO picture (entry, size, version, edge, vector, text, boxes, checksum, without_faces, has_code) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         entry,
         size,
@@ -208,6 +245,7 @@ class SmartStore {
         ]),
         checksum,
         if (withFaces) 0 else 1,
+        if (hasCode == null) null else hasCode ? 1 : 0,
       ],
     );
     _vectors[entry] = vector;
@@ -219,20 +257,26 @@ class SmartStore {
     if (!withFaces) {
       return;
     }
-    // a face that was there before keeps its person
+    // a face that was there before keeps its person: the best overlaps first, one to one
     final before = faces(entry: entry);
-    _db.execute('DELETE FROM face WHERE entry = ?', [entry]);
-    for (final face in seen.faces) {
-      final same = before.where((old) => _isSame(old, face)).firstOrNull;
-      before.remove(same);
-      _insert(entry, face, same);
+    final pairs = [
+      for (final old in before)
+        for (final face in seen.faces)
+          if (_isSame(old, face)) (old: old, face: face, share: _share(old, face)),
+    ]..sort((a, b) => b.share.compareTo(a.share));
+    final oldOf = <SeenFace, KnownFace>{};
+    for (final (:old, :face, share: _) in pairs) {
+      if (!oldOf.containsKey(face) && !oldOf.containsValue(old)) {
+        oldOf[face] = old;
+      }
     }
-    for (final old in before.where((old) => old.isManual)) {
-      _insert(
-        entry,
-        SeenFace(x: old.x, y: old.y, width: old.width, height: old.height, quality: old.quality, vector: old.vector),
-        old,
-      );
+    _db.execute('DELETE FROM face WHERE entry = ?', [entry]);
+    // one that is not found again stays if it is somebody's, or somebody said who it is not
+    for (final old in before.where((old) => old.isPlaced && !oldOf.containsValue(old))) {
+      _insert(entry, old.seen, old);
+    }
+    for (final face in seen.faces) {
+      _insert(entry, face, oldOf[face]);
     }
     if (checksum != null) {
       _applyTold(entry, checksum);
@@ -245,6 +289,13 @@ class SmartStore {
     return across > 0 && down > 0 && across * down >= 0.4 * min(a.width * a.height, b.width * b.height);
   }
 
+  static double _share(KnownFace a, SeenFace b) {
+    final across = max(0, min(a.x + a.width, b.x + b.width) - max(a.x, b.x));
+    final down = max(0, min(a.y + a.height, b.y + b.height) - max(a.y, b.y));
+    return across * down / (a.width * a.height + b.width * b.height - across * down);
+  }
+
+  /// (what says who it is stays if the model could not tell this time)
   void _insert(int entry, SeenFace face, KnownFace? same) => _db.execute(
     'INSERT INTO face (id, entry, x, y, width, height, quality, vector, person, manual, not_people) '
     'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -256,7 +307,10 @@ class SmartStore {
       face.width,
       face.height,
       face.quality,
-      face.vector == null ? null : Uint8List.sublistView(pack(face.vector!)),
+      switch (face.vector ?? same?.vector) {
+        final vector? => Uint8List.sublistView(pack(vector)),
+        null => null,
+      },
       same?.person,
       if (same?.isManual ?? false) 1 else 0,
       jsonEncode((same?.notPeople ?? const {}).toList()),
@@ -309,17 +363,18 @@ class SmartStore {
     final packed => unpack(packed),
   };
 
-  static final _accents = {
-    for (final (i, letter) in 'àáâãäåèéêëìíîïòóôõöùúûüñçý'.split('').indexed) letter: 'aaaaaaeeeeiiiiooooouuuuncy'[i],
-  };
-
-  static String fold(String text) =>
-      text.toLowerCase().replaceAllMapped(RegExp('[à-ý]'), (match) => _accents[match[0]] ?? match[0]!);
+  static String fold(String text) => foldText(text);
 
   /// Text on the pictures, small letters without accents
   Map<int, String> get texts => _texts ??= {
     for (final row in _db.select("SELECT entry, text FROM picture WHERE text != ''"))
       row['entry'] as int: fold(row['text'] as String),
+  };
+
+  /// Whether there is a QR code on them, for those where somebody looked
+  Map<int, bool> get codes => {
+    for (final row in _db.select('SELECT entry, has_code FROM picture WHERE has_code IS NOT NULL'))
+      row['entry'] as int: row['has_code'] == 1,
   };
 
   /// Where the lines of text are, by entry
@@ -373,6 +428,9 @@ class SmartStore {
         name: row['name'] as String,
         birthDate: DateTime.tryParse('${row['birth_date'] ?? ''}'),
         isHidden: row['hidden'] == 1,
+        isFavorite: row['favorite'] == 1,
+        cover: row['cover'] as int?,
+        notPeople: (jsonDecode(row['not_people'] as String) as List).cast<String>().toSet(),
         created: DateTime.fromMillisecondsSinceEpoch(row['created'] as int, isUtc: true),
         changed: DateTime.fromMillisecondsSinceEpoch(row['changed'] as int, isUtc: true),
       ),
@@ -390,6 +448,10 @@ class SmartStore {
     for (final id in changes.made) {
       _db.execute('INSERT INTO person (id, created, changed) VALUES (?, ?, ?)', [id, time, time]);
     }
+    // (one that somebody moved meanwhile stays where it is)
+    changes.released.forEach((face, person) {
+      _db.execute('UPDATE face SET person = NULL WHERE id = ? AND person = ? AND manual = 0', [face, person]);
+    });
     changes.given.forEach((face, person) {
       _db.execute(
         'UPDATE face SET person = ? WHERE id = ? AND person IS NULL AND manual = 0 '
@@ -399,7 +461,7 @@ class SmartStore {
     });
     changes.joined.forEach((from, into) => _join(from, into, time, isManual: false));
     _db.execute(
-      "DELETE FROM person WHERE name = '' AND birth_date IS NULL AND hidden = 0 "
+      "DELETE FROM person WHERE name = '' AND birth_date IS NULL AND hidden = 0 AND favorite = 0 AND cover IS NULL "
       'AND NOT EXISTS (SELECT 1 FROM face WHERE person = person.id)',
     );
   });
@@ -411,9 +473,20 @@ class SmartStore {
     _db
       ..execute('UPDATE face SET person = ?${isManual ? ', manual = 1' : ''} WHERE person = ?', [into, from])
       ..execute("UPDATE face SET not_people = replace(not_people, ?, ?) WHERE not_people != '[]'", [from, into])
+      ..execute("UPDATE person SET not_people = replace(not_people, ?, ?) WHERE not_people != '[]'", [from, into])
       ..execute('DELETE FROM person WHERE id = ?', [from])
       ..execute('INSERT OR REPLACE INTO joined (id, target) VALUES (?, ?)', [from, into])
       ..execute('UPDATE person SET changed = ? WHERE id = ?', [time, into]);
+    for (final row in _db.select('SELECT id, people FROM people_group')) {
+      final people = (jsonDecode(row['people'] as String) as List).cast<String>();
+      if (people.contains(from)) {
+        final now = {for (final id in people) id == from ? into : id};
+        _db.execute(
+          now.length < 2 ? 'DELETE FROM people_group WHERE id = ?' : 'UPDATE people_group SET people = ? WHERE id = ?',
+          [if (now.length >= 2) jsonEncode(now.toList()), row['id']],
+        );
+      }
+    }
   }
 
   T _byHand<T>(T Function() change) {
@@ -434,16 +507,52 @@ class SmartStore {
     final parts = others.where((id) => id != into && known.containsKey(id)).toList();
     final name = [into, ...parts].map((id) => known[id]!.name).where((name) => name.isNotEmpty).firstOrNull;
     final birth = [into, ...parts].map((id) => known[id]!.birthDate).nonNulls.firstOrNull;
+    final all = [into, ...parts].map((id) => known[id]!);
     for (final from in parts) {
       _join(from, into, now.millisecondsSinceEpoch, isManual: true);
     }
-    _change(into, now, name: name, birthDate: birth);
+    _change(
+      into,
+      now,
+      name: name,
+      birthDate: birth,
+      isFavorite: all.any((person) => person.isFavorite) ? true : null,
+      cover: all.map((person) => person.cover).nonNulls.firstOrNull,
+    );
   }
 
-  void change(String person, DateTime now, {String? name, DateTime? birthDate, bool? isHidden}) =>
-      _byHand(() => _together(() => _change(person, now, name: name, birthDate: birthDate, isHidden: isHidden)));
+  /// [cover]: the photo that is their picture from now on
+  void change(
+    String person,
+    DateTime now, {
+    String? name,
+    DateTime? birthDate,
+    bool? isHidden,
+    bool? isFavorite,
+    int? cover,
+  }) => _byHand(
+    () => _together(
+      () => _change(
+        person,
+        now,
+        name: name,
+        birthDate: birthDate,
+        isHidden: isHidden,
+        isFavorite: isFavorite,
+        cover: cover,
+      ),
+    ),
+  );
 
-  void _change(String person, DateTime now, {String? name, DateTime? birthDate, bool? isHidden}) {
+  void _change(
+    String person,
+    DateTime now, {
+    String? name,
+    DateTime? birthDate,
+    bool? isHidden,
+    bool? isFavorite,
+    int? cover,
+  }) {
     if (name != null) {
       // a name that was taken away does not come back from a copy
       _db.execute(name.isEmpty ? 'INSERT OR IGNORE INTO unnamed (id) VALUES (?)' : 'DELETE FROM unnamed WHERE id = ?', [
@@ -452,11 +561,13 @@ class SmartStore {
     }
     _db.execute(
       'UPDATE person SET name = coalesce(?, name), birth_date = coalesce(?, birth_date), hidden = coalesce(?, hidden), '
-      'changed = ? WHERE id = ?',
+      'favorite = coalesce(?, favorite), cover = coalesce(?, cover), changed = ? WHERE id = ?',
       [
         name,
         birthDate?.toIso8601String().substring(0, 10),
         if (isHidden == null) null else isHidden ? 1 : 0,
+        if (isFavorite == null) null else isFavorite ? 1 : 0,
+        cover,
         now.millisecondsSinceEpoch,
         person,
       ],
@@ -477,6 +588,60 @@ class SmartStore {
       }
     }
     _db.execute('UPDATE person SET changed = ? WHERE id = ?', [now.millisecondsSinceEpoch, person]);
+  }
+
+  /// Somebody says that these are not [person]: whole groups, and faces nobody has. They are not asked about again.
+  void refuse(String person, {Iterable<String> people = const [], Iterable<int> faces = const []}) =>
+      _byHand(() => _together(() => _refuse(person, people, faces)));
+
+  void _refuse(String person, Iterable<String> people, Iterable<int> faces) {
+    for (final (table, id, not) in [
+      if (people.isNotEmpty) ('person', person as Object, people),
+      for (final face in faces) ('face', face, [person]),
+    ]) {
+      final row = _db.select('SELECT not_people FROM $table WHERE id = ?', [id]).firstOrNull;
+      if (row != null) {
+        final all = {...(jsonDecode(row['not_people'] as String) as List).cast<String>(), ...not};
+        _db.execute('UPDATE $table SET not_people = ? WHERE id = ?', [jsonEncode(all.toList()), id]);
+      }
+    }
+  }
+
+  // Groups of people
+
+  /// Those somebody made or named, the newest first; and the ones they don't want (by [PeopleMore.key])
+  ({List<PeopleGroup> made, Set<String> removed}) groups() {
+    final rows = _db.select('SELECT * FROM people_group ORDER BY created DESC, id');
+    List<String> people(Row row) => (jsonDecode(row['people'] as String) as List).cast<String>();
+    return (
+      made: [
+        for (final row in rows)
+          if (row['removed'] == 0) (id: row['id'] as String, people: people(row), name: row['name'] as String?),
+      ],
+      removed: {
+        for (final row in rows)
+          if (row['removed'] == 1) PeopleMore.key(people(row)),
+      },
+    );
+  }
+
+  /// Makes a group of these people, or names or removes the one there is.
+  void changeGroup(List<String> people, DateTime now, {String? name, bool isRemoved = false}) {
+    if (people.length < 2) {
+      return;
+    }
+    final key = PeopleMore.key(people);
+    final before = _db
+        .select('SELECT * FROM people_group')
+        .where((row) => PeopleMore.key((jsonDecode(row['people'] as String) as List).cast<String>()) == key)
+        .firstOrNull;
+    _db.execute('INSERT OR REPLACE INTO people_group (id, people, name, removed, created) VALUES (?, ?, ?, ?, ?)', [
+      before?['id'] ?? newId(),
+      jsonEncode(people),
+      if (isRemoved) null else name ?? before?['name'],
+      if (isRemoved) 1 else 0,
+      before?['created'] ?? now.millisecondsSinceEpoch,
+    ]);
   }
 
   // Changes somebody else makes for the person, which can be taken back
@@ -506,9 +671,12 @@ class SmartStore {
       row['id'] as int: [row['person'], row['manual'], row['not_people']],
   };
 
-  Map<String, List<Object?>> _personRows() => {
-    for (final row in _db.select('SELECT id, name, birth_date, hidden, created FROM person'))
-      row['id'] as String: [row['name'], row['birth_date'], row['hidden'], row['created']],
+  /// (what is kept to take something back from before has only the first four)
+  static const _personColumns = ['name', 'birth_date', 'hidden', 'created', 'favorite', 'cover', 'not_people'];
+
+  Map<String, List<Object?>> _personRows([int count = 7]) => {
+    for (final row in _db.select('SELECT * FROM person'))
+      row['id'] as String: [for (final column in _personColumns.take(count)) row[column]],
   };
 
   /// Does [change] and returns what [takeBack] needs; null: it changed nothing.
@@ -539,20 +707,20 @@ class SmartStore {
     // first the people who are missing: a face needs somebody to go back to
     final people = (undo['people'] as List).cast<Map<String, dynamic>>();
     for (final {'id': id as String, 'was': was as List?, 'now': after as List?} in people) {
-      final present = _personRows()[id];
+      final present = _personRows(after?.length ?? 7)[id];
       if (was != null && after == null && present == null) {
-        _db.execute('INSERT INTO person (id, name, birth_date, hidden, created, changed) VALUES (?, ?, ?, ?, ?, ?)', [
-          id,
-          ...was,
-          time,
-        ]);
+        _db.execute(
+          'INSERT INTO person (id, changed, ${_personColumns.take(was.length).join(', ')}) '
+          'VALUES (?, ?, ${List.filled(was.length, '?').join(', ')})',
+          [id, time, ...was],
+        );
         count++;
       } else if (was != null && after != null && jsonEncode(present) == jsonEncode(after)) {
-        _db.execute('UPDATE person SET name = ?, birth_date = ?, hidden = ?, created = ?, changed = ? WHERE id = ?', [
-          ...was,
-          time,
-          id,
-        ]);
+        _db.execute(
+          'UPDATE person SET ${_personColumns.take(was.length).map((name) => '$name = ?').join(', ')}, changed = ? '
+          'WHERE id = ?',
+          [...was, time, id],
+        );
         count++;
       }
     }
@@ -567,7 +735,7 @@ class SmartStore {
     }
     // somebody made for this, now without a photo
     for (final {'id': id as String, 'was': was as List?, 'now': after as List?} in people) {
-      if (was == null && jsonEncode(_personRows()[id]) == jsonEncode(after)) {
+      if (was == null && jsonEncode(_personRows(after?.length ?? 7)[id]) == jsonEncode(after)) {
         _db.execute('DELETE FROM person WHERE id = ? AND NOT EXISTS (SELECT 1 FROM face WHERE person = ?)', [id, id]);
         count += _db.updatedRows;
       }
@@ -578,7 +746,7 @@ class SmartStore {
   // From a copy in Drime
 
   /// Who [id] is here: the one it became part of, or null if nobody knows
-  String? _here(String id) {
+  String? here(String id) {
     var now = id;
     for (var i = 0; i < 20; i++) {
       if (_db.select('SELECT 1 FROM person WHERE id = ?', [now]).isNotEmpty) {
@@ -614,16 +782,21 @@ class SmartStore {
             [name, birth, time, id],
           );
         }
-      } else if ((name.isNotEmpty || person['hidden'] == true || used.contains(id)) && _here(id) == null) {
+      } else if ((name.isNotEmpty || person['hidden'] == true || person['favorite'] == true || used.contains(id)) &&
+          here(id) == null) {
         final created = AnalysisParts.fromApple(person['created']).millisecondsSinceEpoch;
-        _db.execute('INSERT INTO person (id, name, birth_date, hidden, created, changed) VALUES (?, ?, ?, ?, ?, ?)', [
-          id,
-          name,
-          birth,
-          if (person['hidden'] == true) 1 else 0,
-          created,
-          time,
-        ]);
+        _db.execute(
+          'INSERT INTO person (id, name, birth_date, hidden, favorite, created, changed) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [
+            id,
+            name,
+            birth,
+            if (person['hidden'] == true) 1 else 0,
+            if (person['favorite'] == true) 1 else 0,
+            created,
+            time,
+          ],
+        );
       }
     }
   });
@@ -722,11 +895,11 @@ class SmartStore {
       y: number('y'),
       width: number('w'),
       height: number('h'),
-      person: person is String ? _here(person) : null,
+      person: person is String ? here(person) : null,
       isManual: face['m'] == true,
       not: [
         for (final id in face['r'] as List? ?? const [])
-          if (id is String) _here(id) ?? id,
+          if (id is String) here(id) ?? id,
       ],
     );
   }
@@ -782,7 +955,7 @@ class SmartStore {
         continue;
       }
       final person = switch (row['person']) {
-        final String id => _here(id),
+        final String id => here(id),
         _ => null,
       };
       final not = (jsonDecode(row['not_people'] as String) as List).cast<String>();

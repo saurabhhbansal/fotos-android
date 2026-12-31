@@ -12,7 +12,7 @@ import 'package:intl/intl.dart';
 
 class MemoryBottomInfo extends StatelessWidget {
   final Memory memory;
-  final RemoteAsset asset;
+  final BaseAsset asset;
   const MemoryBottomInfo({super.key, required this.memory, required this.asset});
 
   @override

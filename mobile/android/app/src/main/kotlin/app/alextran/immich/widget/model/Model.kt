@@ -65,3 +65,13 @@ fun imageFilename(id: String): String {
 fun assetDeeplink(id: String): String {
   return "fotos://asset?id=$id"
 }
+
+/** How the backup stands, written by the app. Times are in milliseconds since 1970. */
+data class BackupStatus(
+  val state: String = "off",
+  val reason: String? = null,
+  val left: Int = 0,
+  val saved: Int = 0,
+  val checked: Long? = null,
+  val told: Long = 0,
+)

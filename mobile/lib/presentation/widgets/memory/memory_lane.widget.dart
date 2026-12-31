@@ -12,12 +12,14 @@ import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 
 class MemoryLane extends ConsumerWidget {
+  /// The page "Memories" shows them all.
+  static const _most = 12;
+
   const MemoryLane({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final memoryLane = ref.watch(memoryLaneProvider);
-    final memories = memoryLane.value ?? const [];
+    final memories = (ref.watch(memoriesProvider).value ?? const <Memory>[]).take(_most).toList();
     if (memories.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -76,11 +78,7 @@ class MemoryCard extends StatelessWidget {
       children: [
         ColorFiltered(
           colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: 0.2), BlendMode.darken),
-          child: Thumbnail.remote(
-            remoteId: memory.assets[0].id,
-            thumbhash: memory.assets[0].thumbHash ?? "",
-            fit: BoxFit.cover,
-          ),
+          child: Thumbnail.fromAsset(asset: memory.cover, size: const Size.square(340)),
         ),
         Positioned(
           left: 16,

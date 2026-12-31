@@ -2,11 +2,13 @@ import 'package:drift/drift.dart' hide isNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/timeline.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
-import 'package:immich_mobile/infrastructure/repositories/memory.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_album.repository.dart';
+import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/timeline.repository.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
@@ -169,25 +171,14 @@ void main() {
       }
     });
 
-    test('leaves its photos out of memories', () async {
-      final memories = MemoryRepository(ctx.db);
-      final mixed = await ctx.newMemory(ownerId: userId);
-      await ctx.newMemoryAsset(memoryId: mixed.id, assetId: inExcluded);
-      await ctx.newMemoryAsset(memoryId: mixed.id, assetId: inNone);
-      final onlyExcluded = await ctx.newMemory(ownerId: userId);
-      await ctx.newMemoryAsset(memoryId: onlyExcluded.id, assetId: inBoth);
-      expect(await memories.getAll(userId), hasLength(2));
-
-      final changed = memories.watchChanges().first;
+    test('leaves its photos out of what the app picks', () async {
+      final photos = RemoteAssetRepository(ctx.db);
+      expect(await photos.getLeftOut(), isEmpty);
+      final changed = photos.watchLibrary().first;
       await pumpEventQueue();
       await remoteAlbums.setExcludedFromTimeline(excluded, true);
       await changed.timeout(const Duration(seconds: 5));
-
-      final result = await memories.getAll(userId);
-      expect(result.single.id, mixed.id);
-      expect(result.single.assets.single.id, inNone);
-      expect((await memories.get(mixed.id))!.assets.single.id, inNone);
-      expect(await memories.get(onlyExcluded.id), isNull);
+      expect(await photos.getLeftOut(), {inExcluded, inBoth});
     });
   });
 
@@ -300,6 +291,64 @@ void main() {
       await ctx.newLocalAlbumAsset(albumId: excluded, assetId: photo.id);
       await localAssets.deleteAssets([photo.id]);
       expect(await ctx.db.formerLocalAlbumAssetEntity.select().get(), isEmpty);
+    });
+  });
+
+  group('the filters of All Photos', () {
+    test('photos in Drime and on this phone, by what they are', () async {
+      final folder = await newPhoneAlbum();
+      Future<String> onPhone({String? name, String? checksum, bool? isFavorite, AssetType? type}) async {
+        final asset = await ctx.newLocalAsset(name: name, checksum: checksum, isFavorite: isFavorite, type: type);
+        await ctx.newLocalAlbumAsset(albumId: folder, assetId: asset.id);
+        return asset.id;
+      }
+
+      final heart = (await ctx.newRemoteAsset(ownerId: userId, isFavorite: true)).id;
+      final heartHere = await onPhone(isFavorite: true);
+      final edited = (await ctx.newRemoteAsset(ownerId: userId, isEdited: true)).id;
+      final live = (await ctx.newRemoteAsset(ownerId: userId, livePhotoVideoId: 'motion')).id;
+      final video = (await ctx.newRemoteAsset(ownerId: userId, type: .video)).id;
+      final videoHere = await onPhone(type: .video);
+      final shot = (await ctx.newRemoteAsset(ownerId: userId, checksum: 'shot', name: 'IMG_1.PNG')).id;
+      final shotHere = await onPhone(name: 'Screenshot_2026.png');
+      final inAlbum = (await ctx.newRemoteAsset(ownerId: userId)).id;
+      final album = await ctx.newRemoteAlbum(ownerId: userId);
+      await ctx.newRemoteAlbumAsset(albumId: album.id, assetId: inAlbum);
+      await sut.setKind(.screenshots, [(await RemoteAssetRepository(ctx.db).get(shot))!]);
+
+      final all = {heart, heartHere, edited, live, video, videoHere, shot, shotHere, inAlbum};
+      Future<Set<String>> filtered(TimelineFilter filter, {bool showScreenshots = true}) =>
+          shown(sut.main([userId], .day, filter: filter, showScreenshots: showScreenshots));
+      expect(await filtered(.all), all);
+      expect(await filtered(.favorites), {heart, heartHere});
+      expect(await filtered(.edited), {edited});
+      expect(await filtered(.livePhotos), {live});
+      expect(await filtered(.videos), {video, videoHere});
+      expect(await filtered(.photos), all.difference({video, videoHere}));
+      expect(await filtered(.notInAlbum), all.difference({inAlbum}));
+      expect(await filtered(.screenshots), {shot, shotHere});
+      expect(await filtered(.portrait), isEmpty);
+      expect(await filtered(.all, showScreenshots: false), all.difference({shot, shotHere}));
+      expect(await filtered(.screenshots, showScreenshots: false), {shot, shotHere});
+      expect(await shown(sut.favorite(userId, .day)), {heart, heartHere});
+      expect(await shown(sut.video(userId, .day)), {video, videoHere});
+    });
+
+    test('a list of a kind takes the place of the last one, and open timelines follow', () async {
+      final one = (await ctx.newRemoteAsset(ownerId: userId)).id;
+      final two = (await ctx.newRemoteAsset(ownerId: userId)).id;
+      Future<BaseAsset> get(String id) async => (await RemoteAssetRepository(ctx.db).get(id))!;
+      final counts = <int>[];
+      final watching = sut
+          .main([userId], .day, filter: .portrait)
+          .bucketSource()
+          .listen((buckets) => counts.add(buckets.fold(0, (sum, bucket) => sum + bucket.assetCount)));
+      await sut.setKind(.portrait, [await get(one)]);
+      await sut.setKind(.portrait, [await get(two)]);
+      expect(await shown(sut.main([userId], .day, filter: .portrait)), {two});
+      await pumpEventQueue();
+      expect(counts.last, 1);
+      await watching.cancel();
     });
   });
 }

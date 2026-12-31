@@ -1,13 +1,10 @@
 import 'dart:io';
 
-import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:immich_mobile/data/db/main/table/remote/exif.drift.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/drime/phone_copies.dart';
 import 'package:immich_mobile/drime/phone_files.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
-import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
 import 'package:immich_mobile/platform/native_sync_api.g.dart';
 import 'package:mocktail/mocktail.dart';
@@ -180,35 +177,5 @@ void main() {
     final repository = LocalAssetRepository(ctx.db);
     expect(await repository.getIdsByChecksums(['same', 'missing']), ['camera', 'chat']);
     expect(await repository.getIdsByChecksums(const []), isEmpty);
-  });
-
-  test('photos with a place, for the trips', () async {
-    final user = await ctx.newUser();
-    Future<void> photo(String id, {double? latitude, DateTime? deletedAt, AssetVisibility? visibility}) async {
-      await ctx.newRemoteAsset(
-        id: id,
-        ownerId: user.id,
-        deletedAt: deletedAt,
-        visibility: visibility ?? AssetVisibility.timeline,
-      );
-      await ctx.db
-          .into(ctx.db.remoteExifEntity)
-          .insert(
-            RemoteExifEntityCompanion.insert(
-              assetId: id,
-              latitude: Value(latitude),
-              longitude: Value(latitude),
-              city: const Value('Rome'),
-            ),
-          );
-    }
-
-    await photo('here', latitude: 41.9);
-    await photo('nowhere');
-    await photo('removed', latitude: 41.9, deletedAt: DateTime(2026));
-    await photo('hidden', latitude: 41.9, visibility: AssetVisibility.locked);
-    await photo('archived', latitude: 41.9, visibility: AssetVisibility.archive);
-    final found = await RemoteAssetRepository(ctx.db).getPlacedAssets(user.id);
-    expect(found.map((photo) => (photo.asset.id, photo.lat, photo.city)), [('here', 41.9, 'Rome')]);
   });
 }

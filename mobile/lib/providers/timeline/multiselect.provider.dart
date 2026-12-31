@@ -91,6 +91,9 @@ class MultiSelectNotifier extends Notifier<MultiSelectState> {
     }
   }
 
+  /// Only these stay selected.
+  void keep(Iterable<BaseAsset> assets) => state = state.copyWith(selectedAssets: assets.toSet());
+
   void reset() {
     state = const MultiSelectState(selectedAssets: {}, lockedSelectionAssets: {}, forceEnable: false);
   }

@@ -11,10 +11,12 @@ import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/hidden_here.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/likely_same_asset.drift.dart';
+import 'package:immich_mobile/data/db/main/table/local/phone_detail.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/utils/same_photo.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.drift.dart';
+import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 
 class RemovalCandidatesResult {
   final List<LocalAsset> assets;
@@ -79,6 +81,38 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     }
     return found;
   }
+
+  /// Photos that are only on this phone and were not looked into yet, the latest first, each with the place that somebody
+  /// chose for it
+  Future<List<({String id, String checksum, LatLng? place})>> getUnread(int most) async {
+    final (local, only, details) = (_db.localAssetEntity, _db.phoneOnlyAsset, _db.phoneDetailEntity);
+    final waiting = _db.waitingChangeEntity;
+    final query =
+        local.selectOnly().join([
+            innerJoin(only, only.assetId.equalsExp(local.id), useColumns: false),
+            leftOuterJoin(details, details.checksum.equalsExp(local.checksum), useColumns: false),
+            leftOuterJoin(waiting, waiting.assetId.equalsExp(local.id), useColumns: false),
+          ])
+          ..addColumns([local.id, local.checksum, waiting.latitude, waiting.longitude])
+          ..where(details.checksum.isNull())
+          ..orderBy([OrderingTerm.desc(local.createdAt)])
+          ..limit(most);
+    return query
+        .map(
+          (row) => (
+            id: row.read(local.id)!,
+            checksum: row.read(local.checksum)!,
+            place: switch ((row.read(waiting.latitude), row.read(waiting.longitude))) {
+              (final latitude?, final longitude?) => LatLng(latitude, longitude),
+              _ => null,
+            },
+          ),
+        )
+        .get();
+  }
+
+  Future<void> keepDetails(List<PhoneDetailEntityCompanion> details) =>
+      _db.batch((batch) => batch.insertAll(_db.phoneDetailEntity, details, mode: InsertMode.insertOrReplace));
 
   /// IDs of the files on this phone with one of these contents
   Future<List<String>> getIdsByChecksums(Iterable<String> checksums) async {
@@ -357,6 +391,16 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     }
     return found.values.toList();
   }
+
+  Future<void> setFavorite(Iterable<String> localIds, {required bool isFavorite}) => _db.batch((batch) {
+    for (final id in localIds) {
+      batch.update(
+        _db.localAssetEntity,
+        LocalAssetEntityCompanion(isFavorite: Value(isFavorite)),
+        where: (row) => row.id.equals(id),
+      );
+    }
+  });
 
   /// Those of [localIds] that are favorites in the gallery
   Future<Set<String>> getFavorites(Iterable<String> localIds) async {

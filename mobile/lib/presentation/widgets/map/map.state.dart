@@ -37,6 +37,8 @@ abstract class MapState with _$MapState {
   @override
   int get hashCode => Object.hash(bounds, albumId);
 
+  bool get isFiltered => onlyFavorites || relativeDays > 0 || timeRange.from != null || timeRange.to != null;
+
   // (the filters are for the map of the library)
   TimelineMapOptions toOptions() => albumId != null
       ? TimelineMapOptions(bounds: bounds, albumId: albumId)
@@ -100,6 +102,14 @@ class MapStateNotifier extends Notifier<MapState> {
     EventStream.shared.emit(const MapMarkerReloadEvent());
   }
 
+  /// Takes away what limits the photos on the map
+  void showEverything() {
+    unawaited(ref.read(settingsProvider).write(.mapShowFavoriteOnly, false));
+    state = state.copyWith(onlyFavorites: false);
+    setRelativeTime(0);
+    setCustomTimeRange(const TimeRange());
+  }
+
   @override
   MapState build() {
     final mapConfig = ref.read(appConfigProvider.select((config) => config.map));
@@ -125,6 +135,7 @@ final mapMarkerProvider = FutureProvider.family<Map<String, dynamic>, LatLngBoun
     features[i] = {
       'type': 'Feature',
       'id': marker.assetId,
+      'properties': {'count': marker.count},
       'geometry': {
         'type': 'Point',
         'coordinates': [marker.location.longitude, marker.location.latitude],

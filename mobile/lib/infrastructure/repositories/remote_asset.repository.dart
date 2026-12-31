@@ -3,7 +3,9 @@ import 'package:drift/drift.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/asset/edit.dart';
+import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/waiting_caption.drift.dart';
+import 'package:immich_mobile/data/db/main/table/local/waiting_change.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/exif.dart';
@@ -13,9 +15,11 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/asset_edit.model.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
 import 'package:immich_mobile/domain/models/stack.model.dart';
+import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.drift.dart';
 import 'package:immich_mobile/utils/datetime_helpers.dart';
 import 'package:immich_mobile/utils/option.dart';
+import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 import 'package:stream_transform/stream_transform.dart';
 
 @DriftAccessor()
@@ -105,21 +109,54 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
 
   Future<Set<String>> _visible(List<String> ids) async {
     final asset = _db.remoteAssetEntity;
+    final isShown = asset.deletedAt.isNull() & asset.visibility.equalsValue(AssetVisibility.timeline);
+    final (inDrime, here) = (ids.whereNot(SmartIndex.isPhoneId), ids.where(SmartIndex.isPhoneId));
+    final checksums = here.map(SmartIndex.checksumOf);
+    final only = _db.phoneOnlyAsset;
     return {
       // SQLite takes no more than 32,766 of them at once
-      for (final some in ids.slices(10000))
+      for (final some in inDrime.slices(10000))
         ...await (asset.selectOnly()
               ..addColumns([asset.id])
-              ..where(
-                asset.id.isIn(some) & asset.deletedAt.isNull() & asset.visibility.equalsValue(AssetVisibility.timeline),
-              ))
+              ..where(asset.id.isIn(some) & isShown))
             .map((row) => row.read(asset.id)!)
+            .get(),
+      // those that are only on this phone, also when they got into Drime meanwhile
+      for (final some in here.slices(10000))
+        ...await (_db.selectOnly(only)
+              ..addColumns([only.faceAssetId])
+              ..where(only.faceAssetId.isIn(some)))
+            .map((row) => row.read(only.faceAssetId)!)
+            .get(),
+      for (final some in checksums.slices(10000))
+        ...await (asset.selectOnly()
+              ..addColumns([asset.checksum])
+              ..where(asset.checksum.isIn(some) & isShown))
+            .map((row) => SmartIndex.phoneId(row.read(asset.checksum)!))
             .get(),
     };
   }
 
-  Stream<void> watchLibrary() =>
-      _db.tableUpdates(TableUpdateQuery.onAllTables([_db.remoteAssetEntity, _db.remoteExifEntity])).map<void>((_) {});
+  /// The photos in Drime and on this phone
+  Stream<void> watchLibrary() => _db
+      .tableUpdates(
+        TableUpdateQuery.onAllTables([
+          _db.remoteAssetEntity,
+          _db.remoteExifEntity,
+          _db.localAssetEntity,
+          _db.hiddenHereEntity,
+          _db.phoneDetailEntity,
+          // (one can be excluded from All Photos)
+          _db.remoteAlbumEntity,
+          _db.localAlbumEntity,
+        ]),
+      )
+      .map<void>((_) {});
+
+  /// The photos of albums and folders that are excluded from All Photos
+  Future<Set<String>> getLeftOut() async => {
+    ...await _db.select(_db.excludedRemoteAsset).map((row) => row.assetId).get(),
+  };
 
   Future<List<RemoteAsset>> getStackChildren(RemoteAsset asset) {
     final stackId = asset.stackId;
@@ -145,66 +182,30 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
       .map((row) => row.toDto())
       .watchSingleOrNull();
 
-  Future<List<(String, String)>> getPlaces(String userId) {
-    final asset = Subquery(
-      _db.remoteAssetEntity.select()
-        ..where((row) => row.ownerId.equals(userId))
-        ..orderBy([(row) => OrderingTerm.desc(row.createdAt)]),
-      "asset",
-    );
-
-    final query =
-        asset.selectOnly().join([
-            innerJoin(
-              _db.remoteExifEntity,
-              _db.remoteExifEntity.assetId.equalsExp(asset.ref(_db.remoteAssetEntity.id)),
-              useColumns: false,
-            ),
-          ])
-          ..addColumns([_db.remoteExifEntity.city, _db.remoteExifEntity.assetId])
-          ..where(
-            _db.remoteExifEntity.city.isNotNull() &
-                asset.ref(_db.remoteAssetEntity.deletedAt).isNull() &
-                asset.ref(_db.remoteAssetEntity.visibility).equals(AssetVisibility.timeline.index),
-          )
-          ..groupBy([_db.remoteExifEntity.city])
-          ..orderBy([OrderingTerm.asc(_db.remoteExifEntity.city)]);
-
-    return query.map((row) {
-      final assetId = row.read(_db.remoteExifEntity.assetId);
-      final city = row.read(_db.remoteExifEntity.city);
-      return (city!, assetId!);
-    }).get();
-  }
-
-  /// Everything that says where it was taken; hidden and removed photos are left out.
-  Future<List<({RemoteAsset asset, double lat, double lon, String? city, String? country})>> getPlacedAssets(
-    String userId,
-  ) {
-    final exif = _db.remoteExifEntity;
-    final query =
-        _db.remoteAssetEntity.select().join([
-          innerJoin(exif, exif.assetId.equalsExp(_db.remoteAssetEntity.id), useColumns: false),
-        ])..where(
-          _db.remoteAssetEntity.ownerId.equals(userId) &
-              _db.remoteAssetEntity.deletedAt.isNull() &
-              _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline) &
-              exif.latitude.isNotNull() &
-              exif.longitude.isNotNull(),
-        );
-    query.addColumns([exif.latitude, exif.longitude, exif.city, exif.country]);
-
-    return query
-        .map(
-          (row) => (
-            asset: row.readTable(_db.remoteAssetEntity).toDto(),
-            lat: row.read(exif.latitude)!,
-            lon: row.read(exif.longitude)!,
-            city: row.read(exif.city),
-            country: row.read(exif.country),
-          ),
+  /// The towns with photos, each with its latest one (as [photosByName] knows it)
+  Future<List<(String, String)>> getPlaces(String userId) async {
+    final rows = await _db
+        .customSelect(
+          '''
+            SELECT city, photo, MAX(created_at) FROM (
+              SELECT exif.city, asset.id AS photo, asset.created_at
+              FROM remote_exif_entity exif
+              INNER JOIN remote_asset_entity asset ON asset.id = exif.asset_id
+              WHERE exif.city IS NOT NULL AND asset.owner_id = ?1 AND asset.deleted_at IS NULL AND asset.visibility = 0
+              UNION ALL
+              SELECT detail.city, only.face_asset_id, file.created_at
+              FROM phone_detail_entity detail
+              INNER JOIN local_asset_entity file ON file.checksum = detail.checksum
+              INNER JOIN phone_only_asset only ON only.asset_id = file.id
+              WHERE detail.city IS NOT NULL
+            )
+            GROUP BY city
+            ORDER BY city
+          ''',
+          variables: [Variable.withString(userId)],
         )
         .get();
+    return [for (final row in rows) (row.read('city'), row.read('photo'))];
   }
 
   Future<void> trash(List<String> ids) {
@@ -345,6 +346,74 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
       for (final row in rows) (assetId: row.read('asset_id'), remoteId: row.read('id'), caption: row.read('caption')),
     ];
   }
+
+  /// A new date or place for a photo that is not in Drime yet: shown on this phone from now on, sent later
+  Future<void> keepChange(LocalAsset asset, {DateTime? createdAt, String? dateTime, LatLng? location}) async {
+    final (waiting, local) = (_db.waitingChangeEntity, _db.localAssetEntity);
+    final change = WaitingChangeEntityCompanion(
+      assetId: Value(asset.id),
+      checksum: Value(asset.checksum),
+      createdAt: .absentIfNull(createdAt),
+      groupDate: .absentIfNull(createdAt == null ? null : timelineGroupDate(createdAt.toLocal())),
+      newDate: .absentIfNull(dateTime),
+      latitude: .absentIfNull(location?.latitude),
+      longitude: .absentIfNull(location?.longitude),
+    );
+    await _db.batch((batch) {
+      batch.insert(waiting, change, onConflict: DoUpdate((_) => change));
+      if (createdAt != null) {
+        batch.update(
+          local,
+          LocalAssetEntityCompanion(createdAt: Value(createdAt), groupDate: change.groupDate),
+          where: (row) => row.id.equals(asset.id),
+        );
+      }
+      if (location != null) {
+        // read anew, with this place
+        batch.deleteWhere(_db.phoneDetailEntity, (row) => row.checksum.equalsNullable(asset.checksum));
+      }
+    });
+  }
+
+  Stream<LatLng?> watchWaitingPlace(String? localId) => localId == null
+      ? Stream.value(null)
+      : (_db.waitingChangeEntity.select()..where((row) => row.assetId.equals(localId))).watchSingleOrNull().map(
+          (row) => row?.latitude == null || row?.longitude == null ? null : LatLng(row!.latitude!, row.longitude!),
+        );
+
+  /// Dates and places whose photo is in Drime by now
+  Future<List<({String assetId, String remoteId, String? dateTime, LatLng? location})>> getDueChanges(
+    String userId,
+  ) async {
+    final rows = await _db
+        .customSelect(
+          '''
+            SELECT w.asset_id, w.new_date, w.latitude, w.longitude, r.id
+            FROM waiting_change_entity w
+            LEFT JOIN local_asset_entity l ON l.id = w.asset_id
+            INNER JOIN remote_asset_entity r ON r.checksum = COALESCE(l.checksum, w.checksum)
+            WHERE r.owner_id = ?1 AND r.deleted_at IS NULL
+            GROUP BY w.asset_id
+          ''',
+          variables: [Variable.withString(userId)],
+        )
+        .get();
+    return [
+      for (final row in rows)
+        (
+          assetId: row.read('asset_id'),
+          remoteId: row.read('id'),
+          dateTime: row.readNullable('new_date'),
+          location: switch ((row.readNullable<double>('latitude'), row.readNullable<double>('longitude'))) {
+            (final latitude?, final longitude?) => LatLng(latitude, longitude),
+            _ => null,
+          },
+        ),
+    ];
+  }
+
+  Future<void> forgetChange(String assetId) =>
+      _db.waitingChangeEntity.deleteWhere((row) => row.assetId.equals(assetId));
 
   Future<void> updateRating(String assetId, int? rating) async {
     await (_db.remoteExifEntity.update()..where((row) => row.assetId.equals(assetId))).write(

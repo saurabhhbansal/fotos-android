@@ -566,7 +566,7 @@ class AnalysisCopy {
               'id': row['id'],
               'name': row['name'],
               'hidden': row['hidden'] == 1,
-              'favorite': false,
+              'favorite': row['favorite'] == 1,
               'birthDate': ?row['birth_date'],
               'created': AnalysisParts.toApple(DateTime.fromMillisecondsSinceEpoch(row['created'] as int, isUtc: true)),
             },

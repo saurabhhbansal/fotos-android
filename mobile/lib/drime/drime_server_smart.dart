@@ -29,13 +29,13 @@ extension _Smart on DrimeServer {
     'name': person.name,
     'birthDate': person.birthDate?.toIso8601String().substring(0, 10),
     'isHidden': person.isHidden,
+    'isFavorite': person.isFavorite,
     'updatedAt': person.changed.toIso8601String(),
   };
 
   Map<String, Object?> _personAnswer(KnownPerson person) => {
     ..._personJson(person),
     'thumbnailPath': '',
-    'isFavorite': false,
     'otherPeople': const <Object>[],
     'sharedBy': const <Object>[],
     'sharedWith': const <Object>[],
@@ -46,6 +46,12 @@ extension _Smart on DrimeServer {
 
   static String _assetId(DrimeItem item) =>
       item.entry.id < 0 ? SmartIndex.phoneId(item.checksum) : DrimeServer.assetId(item.entry.id);
+
+  DrimeItem? _itemOf(int? entry) => switch (entry) {
+    null => null,
+    < 0 => _smart?.itemOf(entry),
+    _ => library.item(entry),
+  };
 
   int? _photoOf(String id) => DrimeServer._entryId(id) ?? _smart?.phoneEntry(id);
 
@@ -90,7 +96,6 @@ extension _Smart on DrimeServer {
           'ownerId': owner,
           'createdAt': person.created.toIso8601String(),
           'color': null,
-          'isFavorite': false,
           'faceAssetId': _assetId(items[face.photo]!),
           'birthDate': person.birthDate == null ? null : '${_personJson(person)['birthDate']}T00:00:00.000Z',
         });
@@ -170,6 +175,34 @@ extension _Smart on DrimeServer {
   }
 
   // Calls
+
+  /// How far the pictures are looked at, and what somebody changes about it
+  Future<void> _looking(HttpRequest request) async {
+    final smart = _smart;
+    final body = await DrimeServer._body(request);
+    switch (body['action']) {
+      case 'choose':
+        smart?.choose(isOn: body['isOn'] as bool?, isOnlyCharging: body['isOnlyCharging'] as bool?);
+      case 'retry':
+        smart?.retryFailed();
+      case 'regroup':
+        await smart?.sortPeople(isAnew: true);
+        _tellChange();
+    }
+    final progress = smart?.progress;
+    return DrimeServer._reply(request, {
+      'isPossible': smart != null,
+      'isOn': smart?.isOn ?? false,
+      'isOnlyCharging': smart?.store.isOnlyCharging ?? false,
+      'all': progress?.all ?? 0,
+      'done': progress?.done ?? 0,
+      'failed': progress?.failed ?? 0,
+      'isWorking': progress?.isWorking ?? false,
+      'wait': progress?.wait?.name,
+      'perPicture': progress?.perPicture?.inMilliseconds,
+      'people': smart?.store.people().where((person) => !person.isHidden).length ?? 0,
+    });
+  }
 
   /// People: whether they may be looked for, whether they are kept in Drime, and what is there
   Future<void> _peopleCopy(HttpRequest request) async {
@@ -268,20 +301,67 @@ extension _Smart on DrimeServer {
           name: (body['name'] as String?)?.trim(),
           birthDate: DateTime.tryParse('${body['birthDate'] ?? ''}'),
           isHidden: body['isHidden'] as bool?,
+          isFavorite: body['isFavorite'] as bool?,
+          cover: _photoOf('${body['featureFaceAssetId'] ?? ''}'),
         );
         _tellChange();
         await DrimeServer._reply(request, _personAnswer(_person(smart, id)));
       case ('GET', ['people', final id, 'thumbnail']):
-        await _portrait(request, smart, id);
+        await _portrait(request, smart.faceOf(id), smart);
+      case ('GET', ['drime', 'people', 'faces', final id]):
+        final face = store.faces(withVectors: false).where((face) => '${face.id}' == id).firstOrNull;
+        await _portrait(request, face, smart);
+      case ('POST', ['drime', 'people', final id, 'review']):
+        _person(smart, id);
+        await DrimeServer._reply(request, {
+          'matches': [
+            for (final match in await smart.review(id))
+              {'face': match.face, 'person': match.person, 'photos': match.photos},
+          ],
+        });
+      case ('POST', ['drime', 'people', final id, 'alike']):
+        _person(smart, id);
+        await DrimeServer._reply(request, {'people': await smart.alike(id)});
+      case ('POST', ['drime', 'people', final id, 'answer']):
+        _person(smart, id);
+        final body = await DrimeServer._body(request);
+        final faces = (body['faces'] as List? ?? const []).whereType<int>().toList();
+        if (body['isThem'] == true) {
+          if (faces.isNotEmpty) {
+            store.assign(faces, id, DateTime.now());
+          }
+          if (ids(body, 'people') case final others when others.isNotEmpty) {
+            store.merge(id, others, DateTime.now());
+          }
+          _tellChange();
+        } else {
+          store.refuse(id, people: ids(body, 'people'), faces: faces);
+        }
+        await DrimeServer._reply(request, const <String, Object?>{});
+      case ('POST', ['drime', 'people', 'groups']):
+        final body = await DrimeServer._body(request);
+        if (body['people'] is List) {
+          store.changeGroup(
+            ids(body, 'people'),
+            DateTime.now(),
+            name: body['name'] as String?,
+            isRemoved: body['isRemoved'] == true,
+          );
+        }
+        await DrimeServer._reply(request, {
+          'groups': [
+            for (final group in smart.groups()) {'id': group.id, 'people': group.people, 'name': group.name},
+          ],
+        });
       default:
         return false;
     }
     return true;
   }
 
-  Future<void> _portrait(HttpRequest request, SmartIndex smart, String id) async {
-    final face = smart.faceOf(id);
-    if (face == null) {
+  Future<void> _portrait(HttpRequest request, KnownFace? face, SmartIndex smart) async {
+    final item = face == null ? null : smart.itemOf(face.photo);
+    if (face == null || item == null || !_isOpen(item)) {
       throw const DrimeException(404, 'There is no picture of this person.');
     }
     final file = File('${_portraits.path}/${face.id}-${(face.x * 10000).round()}.jpg');
@@ -305,11 +385,11 @@ extension _Smart on DrimeServer {
 
   // Search
 
-  /// How well a photo fits a sentence, for those that do: first the ones that say all of it somewhere (on the picture,
-  /// in the caption or the names of file, album, place and people), then those that look like it, best first.
+  /// How well a photo fits a sentence, for those that do: from 2 the ones with all of it in the text on them, from 1
+  /// those that say it somewhere (also in the caption or the names of file, album, place and people), below 1 those that
+  /// look like it.
   Future<Map<int, double>> _fitting(String sentence) async {
-    final words = SmartStore.fold(sentence).split(RegExp(r'[^\p{L}\p{N}]+', unicode: true))
-      ..removeWhere((word) => word.isEmpty);
+    final words = SearchPlan.words(sentence);
     if (words.isEmpty) {
       return const {};
     }
@@ -339,22 +419,23 @@ extension _Smart on DrimeServer {
       final entry = item.entry.id;
       final place = _place(item);
       final where = place == null ? null : places?.find(place.latitude, place.longitude);
-      final said = SmartStore.fold(
-        [
-          item.entry.name,
-          ?_notes.photo(item.entry, 'description'),
-          ?where?.city,
-          ?where?.country,
-          ...?names[entry],
-        ].join('\n'),
+      final name = SmartStore.fold(item.entry.name);
+      final said = _parted(
+        [?_notes.photo(item.entry, 'description'), ?where?.city, ?where?.country, ...?names[entry]].join('\n'),
       );
       final text = texts[entry] ?? '';
-      if (words.every((word) => said.contains(word) || text.contains(word))) {
+      if (words.every(text.contains)) {
+        scores[entry] = 2 + (scores[entry] ?? 0);
+      } else if (words.every((word) => said.contains(' $word') || name.contains(word) || text.contains(word))) {
         scores[entry] = 1 + (scores[entry] ?? 0);
       }
     }
     return scores;
   }
+
+  /// A space before every word
+  static String _parted(String text) =>
+      ' ${SmartStore.fold(text).replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')}';
 
   Set<int> _photosOf(List<String> people) => people
       .map(

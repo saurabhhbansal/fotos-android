@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/widgets/settings/people_settings.dart';
 
 import '../unit/presentation/presentation_context.dart';
@@ -14,6 +15,28 @@ class _Drime extends DrimeService {
   bool isThere = false;
 
   _Drime() : super(Uri.parse('http://127.0.0.1:1'), 'secret');
+
+  LookingState state = (
+    isPossible: true,
+    isOn: true,
+    isOnlyCharging: false,
+    all: 100,
+    done: 40,
+    failed: 2,
+    isWorking: false,
+    wait: SmartWait.charger,
+    perPicture: null,
+    people: 3,
+  );
+  final told = <(String, Map<String, Object?>)>[];
+
+  @override
+  Future<LookingState> looking([String action = 'state', Map<String, Object?> how = const {}]) async {
+    if (action != 'state') {
+      told.add((action, how));
+    }
+    return state;
+  }
 
   @override
   Future<PeopleState> peopleCopy([String action = 'state', bool isKept = false]) async {
@@ -54,6 +77,8 @@ void main() {
   tearDown(() => context.dispose());
 
   Future<void> show(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1200, 4000);
+    addTearDown(tester.view.reset);
     await tester.pumpTestWidget(context, const Scaffold(body: PeopleSettings()));
     await tester.pumpAndSettle();
   }
@@ -67,6 +92,23 @@ void main() {
     matching: find.byType(Switch),
   );
   bool isOn(WidgetTester tester) => tester.widget<Switch>(copySwitch).value;
+
+  testWidgets('says how far it is and why it waits, and can be stopped', (tester) async {
+    await show(tester);
+    expect(find.text('40 of 100'), findsOneWidget);
+    expect(find.text('Goes on when the phone charges'), findsOneWidget);
+    expect(find.text('2 photos could not be read.'), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    await tester.tap(find.text('Search in photos'));
+    await tester.pump();
+    expect([for (final (action, how) in drime.told) '$action $how'], ['retry {}', 'choose {isOn: false}']);
+    await tester.tap(find.text('Regroup people without a name'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Regroup'));
+    await tester.pumpAndSettle();
+    expect(drime.told.last.$1, 'regroup');
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('nobody is looked for before a yes, and a no leaves the choice what happens with those found', (
     tester,

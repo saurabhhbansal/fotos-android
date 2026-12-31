@@ -6,22 +6,26 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:immich_mobile/widgets/common/location_picker.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
-typedef _State = ({List<String> assetIds, RemoteAsset? origin});
+typedef _State = ({List<String> assetIds, List<LocalAsset> here, List<BaseAsset> others, BaseAsset? origin});
 
 final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, source) {
-  final assets = ref.watch(ownedAssetsActionProvider(source));
-  if (assets.isEmpty) {
+  final (:inDrime, :here, :others) = ref.watch(changeableAssetsActionProvider(source));
+  if (inDrime.isEmpty && here.isEmpty) {
     return null;
   }
 
-  return (assetIds: assets.map((asset) => asset.id).toList(growable: false), origin: assets.singleOrNull);
-}, dependencies: [ownedAssetsActionProvider]);
+  return (
+    assetIds: [for (final asset in inDrime) asset.remoteId!],
+    here: here,
+    others: others,
+    origin: [...inDrime, ...here].singleOrNull,
+  );
+}, dependencies: [changeableAssetsActionProvider]);
 
 class EditLocationAction extends AssetActionBuilder {
   const EditLocationAction({required super.source});
@@ -45,14 +49,14 @@ class EditLocationAction extends AssetActionBuilder {
       return;
     }
 
-    final (:assetIds, :origin) = state;
-    final remoteAssetRepository = ref.read(driftProvider).remoteAssetRepository;
-    final clearSelection = ref.read(clearSelectionProvider(source));
+    final (:assetIds, :here, :others, :origin) = state;
+    final assetService = ref.read(assetServiceProvider);
+    final keepSelected = ref.read(keepSelectedProvider(source));
 
     try {
       LatLng? initialLatLng;
       if (origin != null) {
-        final exif = await remoteAssetRepository.watchExif(origin.id).first;
+        final exif = await assetService.watchExif(origin).first;
         if (exif?.latitude != null && exif?.longitude != null) {
           initialLatLng = LatLng(exif!.latitude!, exif.longitude!);
         }
@@ -66,8 +70,8 @@ class EditLocationAction extends AssetActionBuilder {
         return;
       }
 
-      await saveLocation(context, ref, assetIds, location);
-      clearSelection();
+      await saveLocation(context, ref, assetIds, location, here: here, leftOut: others.length);
+      keepSelected(others);
     } catch (error, stack) {
       handleError(error, stack: stack, description: "Failed to update the location for assets");
     }
@@ -75,10 +79,25 @@ class EditLocationAction extends AssetActionBuilder {
 }
 
 @visibleForTesting
-Future<void> saveLocation(BuildContext context, WidgetRef ref, List<String> assetIds, LatLng location) async {
-  final message = context.t.edit_location_action_prompt(count: assetIds.length);
+Future<void> saveLocation(
+  BuildContext context,
+  WidgetRef ref,
+  List<String> assetIds,
+  LatLng location, {
+  List<LocalAsset> here = const [],
+  int leftOut = 0,
+}) async {
+  final message = changedMessage(
+    context,
+    context.t.edit_location_action_prompt(count: assetIds.length + here.length),
+    leftOut,
+  );
   final toastService = ref.read(toastServiceProvider);
+  final assetService = ref.read(assetServiceProvider);
 
-  await ref.read(assetServiceProvider).update(assetIds, location: .some(location));
+  await assetService.update(assetIds, location: .some(location));
+  if (here.isNotEmpty) {
+    await assetService.updateHere(here, location: location);
+  }
   toastService.success(message);
 }

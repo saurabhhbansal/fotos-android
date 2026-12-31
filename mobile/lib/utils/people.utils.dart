@@ -59,9 +59,9 @@ Future<DateTime?> showBirthdayEditModal(BuildContext context, Person person) {
   );
 }
 
-/// The person that is the same as [without], if one was chosen
-Future<Person?> showPersonPickModal(BuildContext context, {required Person without}) {
-  return showDialog<Person?>(
+/// Those who are the same as [without], if any were chosen
+Future<List<Person>?> showPersonPickModal(BuildContext context, {required Person without}) {
+  return showDialog<List<Person>>(
     context: context,
     useRootNavigator: false,
     builder: (context) => PersonPickModal(without: without),

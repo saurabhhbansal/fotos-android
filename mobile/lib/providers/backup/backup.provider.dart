@@ -18,6 +18,7 @@ import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/sync_status.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
+import 'package:immich_mobile/services/backup_glance.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:immich_mobile/services/keep_awake.dart';
 import 'package:immich_mobile/utils/upload_speed_calculator.dart';
@@ -60,6 +61,7 @@ final backupProvider = StateNotifierProvider<BackupNotifier, BackupState>((ref) 
     ref.watch(backgroundUploadServiceProvider),
     UploadSpeedManager(),
     phone: ref.watch(backgroundWorkerFgServiceProvider),
+    glance: ref.watch(backupGlanceProvider),
   );
   if (CurrentPlatform.isAndroid) {
     BackupHoldFlutterApi.setUp(_BackupStop(notifier));
@@ -79,18 +81,23 @@ class _BackupStop extends BackupHoldFlutterApi {
 }
 
 class BackupNotifier extends StateNotifier<BackupState> {
-  BackupNotifier(this._foregroundUploadService, this._backgroundUploadService, this._uploadSpeedManager, {this._phone})
-    : super(
-        const BackupState(
-          totalCount: 0,
-          backupCount: 0,
-          remainderCount: 0,
-          processingCount: 0,
-          isSyncing: false,
-          uploadItems: {},
-          error: BackupError.none,
-        ),
-      );
+  BackupNotifier(
+    this._foregroundUploadService,
+    this._backgroundUploadService,
+    this._uploadSpeedManager, {
+    this._phone,
+    this._glance,
+  }) : super(
+         const BackupState(
+           totalCount: 0,
+           backupCount: 0,
+           remainderCount: 0,
+           processingCount: 0,
+           isSyncing: false,
+           uploadItems: {},
+           error: BackupError.none,
+         ),
+       );
 
   final ForegroundUploadService _foregroundUploadService;
   final BackgroundUploadService _backgroundUploadService;
@@ -98,12 +105,16 @@ class BackupNotifier extends StateNotifier<BackupState> {
 
   /// Keeps the app going after it was left
   final BackgroundWorkerFgService? _phone;
+
+  /// The widget "Backup"
+  final BackupGlance? _glance;
   Completer<void>? _cancelToken;
   bool _isAsked = false;
   bool _hasRun = false;
   int _left = 0;
   int _done = 0;
   DateTime? _lastTold;
+  DateTime? _lastGlance;
   Timer? _awakeTimer;
   Future<void>? _run;
 
@@ -228,6 +239,9 @@ class BackupNotifier extends StateNotifier<BackupState> {
         onICloudProgress: _handleICloudProgress,
       ),
     );
+    if (!cancelToken.isCompleted) {
+      await _glance?.tell(isChecked: true);
+    }
   }
 
   Future<void> _begin() async {
@@ -235,6 +249,8 @@ class BackupNotifier extends StateNotifier<BackupState> {
     _done = 0;
     _lastTold = null;
     await _tell((phone) => phone.backupBegan(isAsked: _isAsked, left: _left));
+    unawaited(_glance?.tell(isWorking: true));
+    _lastGlance = DateTime.now();
     _awakeTimer ??= Timer.periodic(const Duration(seconds: 15), (_) => unawaited(_lookAtCharger()));
     await _lookAtCharger();
   }
@@ -259,6 +275,11 @@ class BackupNotifier extends StateNotifier<BackupState> {
       return;
     }
     _lastTold = now;
+    // (Android counts how often a widget changes)
+    if (_lastGlance case final last? when now.difference(last) > const Duration(minutes: 5)) {
+      _lastGlance = now;
+      unawaited(_glance?.tell(isWorking: true));
+    }
     final total = max(_left, _done);
     final text = StaticTranslations.instance.backup_progress(done: _done, total: total);
     unawaited(_tell((phone) => phone.backupProgress(text, done: _done, total: total)));
@@ -273,6 +294,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
   void stopForegroundBackup({required String reason}) {
     if (_cancelToken != null) {
       _logger.info("Foreground backup cancelled: $reason");
+      unawaited(_glance?.tell());
       _end();
     }
     _cancelToken?.complete();

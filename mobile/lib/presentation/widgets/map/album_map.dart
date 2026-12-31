@@ -30,7 +30,7 @@ Future<void> showAlbumOnMap(BuildContext context, WidgetRef ref, RemoteAlbum alb
   final markers = await ref
       .read(driftProvider)
       .mapRepository
-      .remote(
+      .photos(
         const [],
         TimelineMapOptions(
           bounds: LatLngBounds(southwest: const LatLng(0, 0), northeast: const LatLng(0, 0)),

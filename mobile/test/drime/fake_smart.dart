@@ -40,7 +40,7 @@ class FakeLooker implements SmartLooker {
   final looked = <int>[];
 
   @override
-  Future<SeenPicture?> look(Pixels picture, {required bool withFaces}) async {
+  Future<SeenPicture?> look(Pixels picture, {required bool withFaces, List<SeenFace> known = const []}) async {
     looked.add(picture.bytes.first);
     final seen = pictures[picture.bytes.first];
     return seen == null || withFaces ? seen : (vector: seen.vector, faces: const <SeenFace>[], lines: seen.lines);
@@ -60,6 +60,7 @@ class FakePhone implements SmartPhone {
   var isCharging = true;
   var isSaving = false;
   var isHot = false;
+  var isOpen = true;
 
   /// hash of the content → first byte of the photo on this phone
   final photos = <String, int>{};
@@ -80,8 +81,7 @@ class FakePhone implements SmartPhone {
   }
 
   @override
-  Future<({bool isCharging, bool isSaving, bool isHot})> state() async =>
-      (isCharging: isCharging, isSaving: isSaving, isHot: isHot);
+  Future<PhoneMoment> state() async => (isCharging: isCharging, isSaving: isSaving, isHot: isHot, isOpen: isOpen);
 
   @override
   Map<String, String> localIds() => {
@@ -94,4 +94,7 @@ class FakePhone implements SmartPhone {
 
   @override
   List<PhonePhoto>? onlyHere() => only;
+
+  @override
+  List<String> leftOut() => const [];
 }

@@ -25,6 +25,7 @@ class BackgroundWorkerApiImpl(context: Context, private val messenger: BinaryMes
   override fun enable() {
     enqueueMediaObserver(ctx)
     enqueuePeriodicWorker(ctx)
+    enqueueLookStarter(ctx)
   }
 
   override fun saveNotificationMessage(title: String, body: String, stopLabel: String) {
@@ -44,6 +45,8 @@ class BackgroundWorkerApiImpl(context: Context, private val messenger: BinaryMes
       cancelUniqueWork(RETRY_WORKER_NAME)
       cancelUniqueWork(ASKED_WORKER_NAME)
       cancelUniqueWork(PERIODIC_WORKER_NAME)
+      cancelUniqueWork(LOOK_STARTER_NAME)
+      cancelUniqueWork(LOOK_WORKER_NAME)
     }
     Log.i(TAG, "Cancelled background upload tasks")
   }
@@ -71,8 +74,11 @@ class BackgroundWorkerApiImpl(context: Context, private val messenger: BinaryMes
     private const val RETRY_WORKER_NAME = "immich/BackgroundWorkerRetryV1"
     private const val OBSERVER_WORKER_NAME = "immich/MediaObserverV1"
     private const val PERIODIC_WORKER_NAME = "immich/PeriodicBackgroundWorkerV1"
+    private const val LOOK_STARTER_NAME = "fotos/LookStarterV1"
+    private const val LOOK_WORKER_NAME = "fotos/LookWorkerV1"
     const val ENGINE_CACHE_KEY = "immich::background_worker::engine"
     const val RETRY_TAG = "immich/retryWhenConnected"
+    const val LOOK_TAG = "fotos/look"
 
 
     fun enqueueMediaObserver(ctx: Context) {
@@ -118,6 +124,26 @@ class BackgroundWorkerApiImpl(context: Context, private val messenger: BinaryMes
         .enqueueUniquePeriodicWork(PERIODIC_WORKER_NAME, ExistingPeriodicWorkPolicy.UPDATE, work)
 
       Log.i(TAG, "Enqueued periodic background worker with name: $PERIODIC_WORKER_NAME")
+    }
+
+    /** Search and people: the pictures are looked at on the charger, whether or not there is a backup or a connection. */
+    fun enqueueLookStarter(ctx: Context) {
+      val constraints = Constraints.Builder().setRequiresCharging(true).build()
+      WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
+        LOOK_STARTER_NAME,
+        ExistingPeriodicWorkPolicy.KEEP,
+        PeriodicWorkRequestBuilder<LookStarter>(1, TimeUnit.HOURS).setConstraints(constraints).build()
+      )
+    }
+
+    /** [isNext]: right after the one that is ending now, as Android lets each run for ten minutes only */
+    fun enqueueLookWorker(ctx: Context, isNext: Boolean = false) {
+      val constraints = Constraints.Builder().setRequiresCharging(true).build()
+      WorkManager.getInstance(ctx).enqueueUniqueWork(
+        LOOK_WORKER_NAME,
+        if (isNext) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
+        OneTimeWorkRequestBuilder<BackgroundWorker>().setConstraints(constraints).addTag(LOOK_TAG).build()
+      )
     }
 
     /** Before Android 14: started while the app is in front, so that it may show itself as a foreground service */
@@ -173,6 +199,7 @@ class BackgroundWorkerApiImpl(context: Context, private val messenger: BinaryMes
     fun cancelBackgroundWorker(ctx: Context) {
       WorkManager.getInstance(ctx).cancelUniqueWork(BACKGROUND_WORKER_NAME)
       WorkManager.getInstance(ctx).cancelUniqueWork(RETRY_WORKER_NAME)
+      WorkManager.getInstance(ctx).cancelUniqueWork(LOOK_WORKER_NAME)
       FlutterEngineCache.getInstance().remove(ENGINE_CACHE_KEY)
 
       Log.i(TAG, "Cancelled background upload task")

@@ -52,6 +52,8 @@ enum SettingsKey<T> {
   timelineGroupAssetsBy<GroupAssetsBy>(codec: EnumCodec(GroupAssetsBy.values)),
   timelineStorageIndicator<bool>(),
   timelineSmoothScrubbing<bool>(),
+  timelineFilter<TimelineFilter>(codec: EnumCodec(TimelineFilter.values)),
+  timelineShowScreenshots<bool>(),
 
   // Log
   logLevel<LogLevel>(codec: EnumCodec(LogLevel.values)),

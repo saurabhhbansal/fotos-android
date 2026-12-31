@@ -52,39 +52,45 @@ extension _Categories on DrimeServer {
     return kinds;
   }
 
-  Future<Map<PhotoKind, List<int>>> _sort(List<DrimeItem> items) async {
+  Future<Map<PhotoKind, List<int>>> _sort(Iterable<DrimeItem> items) async {
     final smart = _smart;
     final texts = smart?.store.texts ?? const <int, String>{};
+    final codes = smart?.store.codes ?? const <int, bool>{};
     final looks = smart == null ? const <int, PhotoKind>{} : await _looks(smart);
     final since = DateTime.now().subtract(_saved);
     final shown = {
       for (final item in items)
-        if (_isOpen(item) && _visibility(item) == _timeline) item.entry.id: item,
+        if (_isShown(item)) item.entry.id: item,
     };
     final found = <PhotoKind, List<int>>{};
     void add(PhotoKind kind, int entry) => (found[kind] ??= []).add(entry);
     shown.forEach((entry, item) {
-      final read = details.of(item.entry);
+      final (read, here) = (details.of(item.entry), smart?.photoOf(entry));
       final kinds = CategoryRules.ofFile((
         name: item.entry.name,
-        folder: item.folder,
+        folder: item.folder ?? here?.folder,
         isVideo: item.isVideo,
-        isLive: item.motionId != null,
-        width: read?.width,
-        height: read?.height,
-        make: read?.make,
-        model: read?.model,
-        lens: read?.lens,
-        codec: read?.codec,
-        isSpatial: read?.isSpatial ?? false,
+        isLive: item.motionId != null || (here?.isLive ?? false),
+        width: read?.width ?? here?.width,
+        height: read?.height ?? here?.height,
+        make: read?.make ?? here?.camera?.make,
+        model: read?.model ?? here?.camera?.model,
+        lens: read?.lens ?? here?.camera?.lens,
+        codec: read?.codec ?? here?.camera?.codec,
+        isSpatial: read?.isSpatial ?? here?.camera?.isSpatial ?? false,
         // (one that could not be made sense of has no size)
-        isRead: read?.width != null,
+        isRead: read?.width != null || here?.camera != null,
       ));
       if (!item.isVideo) {
         if (texts[entry] case final text?) {
           kinds.addAll(_ofText(entry, text));
         }
-        if (looks[entry] case final kind? when !kinds.contains(PhotoKind.screenshots)) {
+        if (codes[entry] ?? false) {
+          kinds.add(.qrCodes);
+        }
+        // (one that was read counts, not one that only looks like it)
+        if (looks[entry] case final kind?
+            when !(kind == .qrCodes && codes.containsKey(entry)) && !kinds.contains(PhotoKind.screenshots)) {
           // the words on it say more than what it looks like
           if (kind != .documents || !kinds.contains(PhotoKind.receipts)) {
             kinds.add(kind);
@@ -110,7 +116,7 @@ extension _Categories on DrimeServer {
   }
 
   Future<Map<int, PhotoKind>> _looks(SmartIndex smart) async {
-    Future<Map<int, double>> like(String sentence) async => switch (await smart.looker.sentence(sentence)) {
+    Future<Map<int, double>> like(String sentence) async => switch (await _sentence(sentence)) {
       final wanted? => smart.store.like(wanted, minimum: CategoryRules.least, window: 2),
       null => const {},
     };

@@ -11,15 +11,21 @@ import 'package:immich_mobile/domain/models/person.model.dart';
 import 'package:immich_mobile/domain/models/tag.model.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
+import 'package:immich_mobile/drime/smart/search_offer.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/models/search/search_filter.model.dart';
+import 'package:immich_mobile/presentation/pages/category.page.dart';
 import 'package:immich_mobile/presentation/pages/search/paginated_search.provider.dart';
 import 'package:immich_mobile/presentation/widgets/bottom_sheet/general_bottom_sheet.widget.dart';
 import 'package:immich_mobile/presentation/widgets/search/quick_date_picker.dart';
+import 'package:immich_mobile/presentation/widgets/search/search_offers.widget.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline.widget.dart';
+import 'package:immich_mobile/providers/album_lists.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/photos_by_name.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/providers/search/search_input_focus.provider.dart';
+import 'package:immich_mobile/providers/search/search_offers.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/camera.utils.dart';
@@ -95,6 +101,16 @@ class SearchPage extends HookConsumerWidget {
       }
     }
 
+    // what is typed is looked for a moment after the last letter
+    final typing = useRef<Timer?>(null);
+    useEffect(
+      () =>
+          () => typing.value?.cancel(),
+      const [],
+    );
+    final typed = useState('');
+    final part = useState(_Part.photos);
+
     void loadMoreSearchResults() {
       unawaited(ref.read(paginatedSearchProvider.notifier).search(filter.value));
     }
@@ -104,6 +120,9 @@ class SearchPage extends HookConsumerWidget {
         return;
       }
 
+      typing.value?.cancel();
+      typed.value = '';
+      part.value = .photos;
       textSearchController.clear();
       peopleCurrentFilterWidget.value = null;
       dateRangeCurrentFilterWidget.value = null;
@@ -493,12 +512,122 @@ class SearchPage extends HookConsumerWidget {
       );
     }
 
-    void handleTextSubmitted(String value) => search(switch (textSearchType) {
+    void lookFor(String value) => search(switch (textSearchType) {
       TextSearchType.context => filter.value.copyWith(filename: '', context: value, description: '', ocr: ''),
       TextSearchType.filename => filter.value.copyWith(filename: value, context: '', description: '', ocr: ''),
       TextSearchType.description => filter.value.copyWith(filename: '', context: '', description: value, ocr: ''),
       TextSearchType.ocr => filter.value.copyWith(filename: '', context: '', description: '', ocr: value),
     });
+
+    void handleTextChanged(String value) {
+      typing.value?.cancel();
+      final text = value.trim();
+      typing.value = Timer(
+        text.isEmpty
+            ? Duration.zero
+            : text.length < 3
+            // one or two letters mostly go on
+            ? const Duration(milliseconds: 650)
+            : const Duration(milliseconds: 380),
+        () {
+          typed.value = text;
+          part.value = .photos;
+          lookFor(text);
+        },
+      );
+    }
+
+    /// The words of the filters that were chosen from what was offered
+    List<String> words() => [
+      for (final person in filter.value.people) person.name,
+      ?filter.value.location.city,
+      ?filter.value.location.country,
+      ?filter.value.area?.name,
+      ...filter.value.albums.values,
+      for (final kind in filter.value.kinds) kind.title(context),
+    ];
+
+    void remember() {
+      final cover = ref.read(paginatedSearchProvider).assets.firstOrNull;
+      ref
+          .read(recentSearchesProvider.notifier)
+          .remember([...words(), typed.value].join(' '), cover: cover == null ? null : photoName(cover));
+    }
+
+    void handleTextSubmitted(String value) {
+      typing.value?.cancel();
+      typed.value = value.trim();
+      lookFor(value.trim());
+      remember();
+    }
+
+    void searchAgain(String text) {
+      textSearchController.text = text;
+      handleTextSubmitted(text);
+    }
+
+    /// Each becomes a filter and takes the place of what was typed.
+    void choose(List<SearchOffer> offers) {
+      typing.value?.cancel();
+      var next = filter.value.copyWith(filename: '', context: '', description: '', ocr: '');
+      Text label(String text) => Text(text, style: context.textTheme.labelLarge);
+      for (final offer in offers) {
+        switch (offer.type) {
+          case .person:
+            next = next.copyWith(people: {...next.people.where((person) => person.id != offer.id), offer.person});
+            peopleCurrentFilterWidget.value = label(next.people.map((person) => person.name).join(', '));
+          case .city:
+            next = next.copyWith(location: SearchLocationFilter(city: offer.id));
+            locationCurrentFilterWidget.value = label(offer.name);
+          case .country:
+            next = next.copyWith(location: SearchLocationFilter(country: offer.id));
+            locationCurrentFilterWidget.value = label(offer.name);
+          case .year:
+            final year = int.parse(offer.id);
+            next = next.copyWith(
+              date: SearchDateFilter(
+                takenAfter: DateTime(year),
+                takenBefore: DateTime(year + 1).subtract(const Duration(milliseconds: 1)),
+              ),
+            );
+            dateRangeCurrentFilterWidget.value = label(offer.name);
+          case .area:
+            next = next.copyWith(area: offer.area);
+          case .album:
+            next = next.copyWith(albums: {...next.albums, offer.id: offer.name});
+          case .kind:
+            next = next.copyWith(kinds: {...next.kinds, ?offer.kind});
+          case .folder:
+            // it is opened, it does not narrow the search
+            remember();
+            unawaited(openOffer(context, ref, offer));
+            return;
+        }
+      }
+      textSearchController.clear();
+      typed.value = '';
+      part.value = .photos;
+      search(next);
+      ref.read(recentSearchesProvider.notifier).remember(words().join(' '));
+    }
+
+    // a search that is kept shows the photo that is on top of it
+    ref.listen(paginatedSearchProvider.select((state) => state.assets.firstOrNull), (_, first) {
+      if (first != null && !filter.value.onlyText) {
+        ref.read(recentSearchesProvider.notifier).cover([...words(), typed.value].join(' ').trim(), photoName(first));
+      }
+    });
+
+    final isActive = !filter.value.isEmpty;
+    final offers = isActive
+        ? ref.watch(searchOffersProvider((query: typed.value, words: words().join('\n')))).valueOrNull ?? noOffers
+        : noOffers;
+    final inText = isActive ? ref.watch(textHitsProvider(filter.value.copyWith(onlyText: false))).valueOrNull ?? 0 : 0;
+
+    void show(_Part next) {
+      part.value = next;
+      search(filter.value.copyWith(onlyText: next == .text));
+    }
 
     IconData getSearchPrefixIcon() => switch (textSearchType) {
       TextSearchType.context => Icons.image_search_rounded,
@@ -636,6 +765,7 @@ class SearchPage extends HookConsumerWidget {
             prefixIcon: filter.value.assetId != null
                 ? null
                 : Icon(getSearchPrefixIcon(), color: context.colorScheme.primary),
+            onChanged: handleTextChanged,
             onSubmitted: handleTextSubmitted,
             focusNode: ref.watch(searchInputFocusProvider),
           ),
@@ -710,8 +840,67 @@ class SearchPage extends HookConsumerWidget {
               ),
             ),
           ),
+          if (filter.value.albums.isNotEmpty || filter.value.kinds.isNotEmpty || filter.value.area != null)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final kind in filter.value.kinds)
+                      InputChip(
+                        avatar: Icon(kind.icon, size: 18),
+                        label: Text(kind.title(context)),
+                        onDeleted: () => search(
+                          filter.value.copyWith(kinds: {...filter.value.kinds.where((other) => other != kind)}),
+                        ),
+                      ),
+                    for (final MapEntry(key: id, value: name) in filter.value.albums.entries)
+                      InputChip(
+                        avatar: const Icon(Icons.photo_album_outlined, size: 18),
+                        label: Text(name),
+                        onDeleted: () => search(filter.value.copyWith(albums: {...filter.value.albums}..remove(id))),
+                      ),
+                    if (filter.value.area case final area?)
+                      InputChip(
+                        avatar: const Icon(Icons.location_on_outlined, size: 18),
+                        label: Text(context.t.search_nearby(place: area.name)),
+                        onDeleted: () => search(filter.value.copyWith(area: null)),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          if (offers.offers.isNotEmpty)
+            SliverToBoxAdapter(
+              child: SearchOfferRow(offers: offers.offers, onChosen: (offer) => choose([offer])),
+            ),
+          if (inText > 0 || offers.found.isNotEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final (which, title, isThere) in [
+                      (_Part.photos, context.t.photos, true),
+                      (_Part.text, context.t.search_text_in_photos(count: inText), inText > 0),
+                      (
+                        _Part.found,
+                        context.t.search_albums_and_more(count: offers.found.length),
+                        offers.found.isNotEmpty,
+                      ),
+                    ])
+                      if (isThere)
+                        ChoiceChip(label: Text(title), selected: part.value == which, onSelected: (_) => show(which)),
+                  ],
+                ),
+              ),
+            ),
           if (filter.value.isEmpty)
-            const _SearchSuggestions()
+            _SearchSuggestions(onSearch: searchAgain, onChosen: choose)
+          else if (part.value == .found && offers.found.isNotEmpty)
+            SearchFoundList(found: offers.found, onOpened: remember)
           else
             _SearchResultGrid(onScrollEnd: () => loadMoreSearchResults()),
         ],
@@ -719,6 +908,9 @@ class SearchPage extends HookConsumerWidget {
     );
   }
 }
+
+/// What of the results is shown
+enum _Part { photos, text, found }
 
 class _SearchResultGrid extends ConsumerWidget {
   final VoidCallback onScrollEnd;
@@ -840,25 +1032,20 @@ class _SearchNoResults extends StatelessWidget {
 }
 
 class _SearchSuggestions extends StatelessWidget {
-  const _SearchSuggestions();
+  final ValueChanged<String> onSearch;
+  final ValueChanged<List<SearchOffer>> onChosen;
+
+  const _SearchSuggestions({required this.onSearch, required this.onChosen});
 
   @override
   Widget build(BuildContext context) {
     return SliverToBoxAdapter(
-      child: ListView(
-        shrinkWrap: true,
+      child: Column(
         children: [
-          const SizedBox(height: 40),
-          Center(
-            child: Image.asset(
-              context.isDarkTheme ? 'assets/polaroid-dark.png' : 'assets/polaroid-light.png',
-              height: 125,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Center(child: Text(context.t.search_page_search_photos_videos, style: context.textTheme.labelLarge)),
-          const SizedBox(height: 32),
+          SearchStart(onSearch: onSearch, onChosen: onChosen),
+          const SizedBox(height: 24),
           const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: _QuickLinkList()),
+          const SizedBox(height: 32),
         ],
       ),
     );

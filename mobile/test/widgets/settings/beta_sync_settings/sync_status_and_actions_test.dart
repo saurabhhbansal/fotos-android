@@ -48,7 +48,6 @@ void main() {
   testWidgets('keeps the reset button reachable when the counts fail', (tester) async {
     final drift = MockDrift();
     when(() => drift.localAlbumRepository).thenReturn(MockLocalAlbumRepository());
-    when(() => drift.memoryRepository).thenReturn(MockMemoryRepository());
     when(() => context.service.asset.service.getAssetCounts()).thenThrow(Exception('corrupt db'));
 
     await tester.pumpTestWidget(
@@ -71,7 +70,6 @@ void main() {
       drift = MockDrift();
       router = MockAppRouter();
       when(() => drift.localAlbumRepository).thenReturn(MockLocalAlbumRepository());
-      when(() => drift.memoryRepository).thenReturn(MockMemoryRepository());
       when(drift.reset).thenAnswer((_) async {});
       when(() => router.replaceAll(any())).thenAnswer((_) async {});
       when(() => context.service.asset.service.getAssetCounts()).thenThrow(Exception('corrupt db'));

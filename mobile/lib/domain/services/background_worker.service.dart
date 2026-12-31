@@ -30,6 +30,7 @@ import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/sync.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/api.service.dart';
+import 'package:immich_mobile/services/backup_glance.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:immich_mobile/services/localization.service.dart';
 import 'package:immich_mobile/services/widget.service.dart';
@@ -166,6 +167,20 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     );
   }
 
+  /// On the charger, without a backup and without a connection as well: one is not needed for photos on the phone.
+  @override
+  Future<BackgroundRun> onAndroidLook(int maxMinutes) async {
+    try {
+      final isMore = DrimeService.isRunning && await DrimeService.instance.look(maxMinutes - 1);
+      return isMore ? .more : .done;
+    } catch (error, stack) {
+      _logger.warning('Could not look at pictures', error, stack);
+      return .done;
+    } finally {
+      await _cleanup();
+    }
+  }
+
   @override
   Future<void> onIosUpload(bool isRefresh, int? maxSeconds) async {
     _logger.info('iOS background upload started with maxSeconds: ${maxSeconds}s');
@@ -264,7 +279,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       // what is left of the time is for finding people and text in the pictures
       final left = (backupTimeout ?? Duration.zero) - sw.elapsed;
       if (left.inMinutes > 0 && !_isCleanedUp && DrimeService.isRunning) {
-        await DrimeService.instance.look(left.inMinutes).catchError((_) {});
+        await DrimeService.instance.look(left.inMinutes).catchError((_) => false);
       }
       return result;
     } catch (error, stack) {
@@ -363,6 +378,8 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       var sent = 0;
       var unlinked = 0;
       Future<void>? albumSync;
+      final glance = _ref?.read(backupGlanceProvider);
+      await glance?.tell(isWorking: true);
       final isFinished = await uploadService?.uploadCandidates(
         currentUser.id,
         _cancellationToken,
@@ -384,6 +401,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       await albumSync;
       _logger.info("Background backup finished, $failed uploads failed");
       await _syncLinkedAlbums(currentUser.id);
+      await glance?.tell(isChecked: isFinished ?? true);
       // One photo that fails has its own times to be tried again. The run is repeated only if it was cut short.
       return BackupRules.afterRun(
         isFinished: isFinished ?? true,
@@ -408,7 +426,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       if (hasLinks) {
         await service?.syncLinkedAlbums(userId, cancellation: _cancellationToken);
       }
-      await _ref?.read(assetServiceProvider).sendWaitingCaptions(userId);
+      await _ref?.read(assetServiceProvider).sendWaiting(userId);
     } catch (error, stack) {
       _logger.warning("Failed to sync linked albums", error, stack);
     }

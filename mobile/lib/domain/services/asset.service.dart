@@ -16,6 +16,7 @@ import 'package:immich_mobile/infrastructure/repositories/remote_exif.repository
 import 'package:immich_mobile/infrastructure/repositories/trashed_local_asset.repository.dart';
 import 'package:immich_mobile/repositories/asset_api.repository.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
+import 'package:immich_mobile/utils/datetime_helpers.dart';
 import 'package:immich_mobile/utils/option.dart';
 import 'package:logging/logging.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -85,10 +86,16 @@ class AssetService {
     final (remoteId, localId) = (asset.remoteId, asset.localId);
     late final fromFile = localId == null ? Future.value(null) : _phoneDetails.read(localId);
     return _latestOf(
-      remoteId == null ? Stream.value(null) : _remoteRepository.watchExif(remoteId),
+      _latestOf(
+        remoteId == null ? Stream.value(null) : _remoteRepository.watchExif(remoteId),
+        _remoteRepository.watchWaitingPlace(localId),
+      ),
       _remoteRepository.watchWaitingCaption([?remoteId, ?localId]),
-    ).asyncMap((both) async {
-      final (known, caption) = both;
+    ).asyncMap((all) async {
+      final ((saved, place), caption) = all;
+      final known = place == null
+          ? saved
+          : (saved ?? const ExifInfo()).copyWith(latitude: place.latitude, longitude: place.longitude);
       final file = known?.width == null ? await fromFile : null;
       if (file == null) {
         return caption == null ? known : (known ?? const ExifInfo()).copyWith(description: caption);
@@ -171,13 +178,49 @@ class AssetService {
     }
   }
 
-  /// Captions that waited for the backup or for the connection
-  Future<void> sendWaitingCaptions(String userId) async {
+  /// Captions, dates and places that waited for the backup or for the connection
+  Future<void> sendWaiting(String userId) async {
     for (final (:assetId, :remoteId, :caption) in await _remoteRepository.getDueCaptions(userId)) {
       await _sendCaption(assetId: assetId, remoteId: remoteId, caption: caption);
     }
+    for (final (:assetId, :remoteId, :dateTime, :location) in await _remoteRepository.getDueChanges(userId)) {
+      try {
+        await update([remoteId], dateTime: .fromNullable(dateTime), location: .fromNullable(location));
+        await _remoteRepository.forgetChange(assetId);
+      } catch (error, stack) {
+        Logger('AssetService').warning('A date or place waits', error, stack);
+      }
+    }
   }
 
+  /// A date (ISO 8601 with the time zone) or a place for photos that are not in Drime yet. They show it right away, and
+  /// it is sent once they are backed up.
+  Future<void> updateHere(Iterable<LocalAsset> assets, {String? dateTime, LatLng? location}) async {
+    for (final asset in assets) {
+      await _remoteRepository.keepChange(
+        asset,
+        createdAt: dateTime == null ? null : DateTime.parse(dateTime),
+        dateTime: dateTime,
+        location: location,
+      );
+    }
+    if (location != null) {
+      await readPhone();
+    }
+  }
+
+  /// Camera and place of the photos that are only on this phone, for the map, places, trips and kinds
+  Future<void> readPhone() => _phoneDetails.readAll(_localRepository);
+
+  /// Each keeps its distance to the others.
+  Future<void> moveDatesHere(Iterable<LocalAsset> assets, int minutes) async {
+    for (final asset in assets) {
+      final to = asset.createdAt.toLocal().add(Duration(minutes: minutes));
+      await _remoteRepository.keepChange(asset, createdAt: to, dateTime: isoWithOffset(to));
+    }
+  }
+
+  /// The towns with photos, each with the name of its latest one (`photosByName`)
   Future<List<(String, String)>> getPlaces(String userId) {
     return _remoteRepository.getPlaces(userId);
   }

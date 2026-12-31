@@ -12,6 +12,7 @@ import 'hidden_local_asset.drift';
 import 'likely_same_asset.drift';
 import 'phone_only_asset.drift';
 
+-- The photos in Drime (se: the stack that one is in) and those that are only on this phone
 mergedAsset($remoteFilter = TRUE) AS MergedAssetResult:
 SELECT
 	rae.id as remote_id,
@@ -48,10 +49,6 @@ WHERE
 	AND rae.owner_id IN :user_ids
 	AND rae.group_date IS NOT NULL
 	AND $remoteFilter
-	AND (
-		rae.stack_id IS NULL
-		OR rae.id = se.primary_asset_id
-	)
 
 UNION ALL
 
@@ -114,10 +111,6 @@ FROM
 		AND rae.owner_id in :user_ids
 		AND rae.group_date IS NOT NULL
 		AND $remoteFilter
-		AND (
-			rae.stack_id IS NULL
-			OR rae.id = se.primary_asset_id
-		)
 	UNION ALL
 	SELECT
 		CASE
@@ -138,8 +131,9 @@ FROM
 GROUP BY bucket_date
 ORDER BY bucket_date DESC;
 
--- What a person is on: photos of Drime, and those that are only on this phone.
-personAsset(:person_id AS TEXT, $remoteFilter = TRUE) AS MergedAssetResult:
+-- Some photos of Drime, and some of those that are only on this phone (once each): what a person is on, what was taken
+-- somewhere, what the map shows.
+pickedAsset($remoteFilter = TRUE, $localFilter = TRUE) AS MergedAssetResult:
 SELECT
 	rae.id as remote_id,
 	(SELECT lae.id FROM local_asset_entity lae WHERE lae.checksum = rae.checksum LIMIT 1) as local_id,
@@ -168,8 +162,7 @@ SELECT
 FROM
 	remote_asset_entity rae
 WHERE
-	rae.id IN (SELECT asset_id FROM asset_face_entity WHERE person_id = :person_id AND is_visible = 1 AND deleted_at IS NULL)
-	AND $remoteFilter
+	$remoteFilter
 	AND rae.group_date IS NOT NULL
 
 UNION ALL
@@ -204,12 +197,12 @@ FROM
 INNER JOIN
 	phone_only_asset poa ON poa.asset_id = lae.id
 WHERE
-	poa.face_asset_id IN (SELECT asset_id FROM asset_face_entity WHERE person_id = :person_id AND is_visible = 1 AND deleted_at IS NULL)
+	$localFilter
 	AND lae.group_date IS NOT NULL
 ORDER BY group_date DESC, created_at DESC
 LIMIT $limit;
 
-personBucket(:group_by AS INTEGER, :person_id AS TEXT, $remoteFilter = TRUE):
+pickedBucket(:group_by AS INTEGER, $remoteFilter = TRUE, $localFilter = TRUE):
 SELECT
 	COUNT(*) as asset_count,
 	CASE
@@ -223,8 +216,7 @@ FROM
 	FROM
 		remote_asset_entity rae
 	WHERE
-		rae.id IN (SELECT asset_id FROM asset_face_entity WHERE person_id = :person_id AND is_visible = 1 AND deleted_at IS NULL)
-		AND $remoteFilter
+		$remoteFilter
 		AND rae.group_date IS NOT NULL
 	UNION ALL
 	SELECT
@@ -234,7 +226,7 @@ FROM
 	INNER JOIN
 		phone_only_asset poa ON poa.asset_id = lae.id
 	WHERE
-		poa.face_asset_id IN (SELECT asset_id FROM asset_face_entity WHERE person_id = :person_id AND is_visible = 1 AND deleted_at IS NULL)
+		$localFilter
 		AND lae.group_date IS NOT NULL
 )
 GROUP BY bucket_date

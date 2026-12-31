@@ -76,6 +76,6 @@ final photosOfDeviceProvider = FutureProvider.autoDispose.family<List<BaseAsset>
     for (var from = 0; from < ids.length; from += 10000)
       ...await database.remoteAssetRepository.getVisible(ids.skip(from).take(10000).toList()),
     if (reply['isMine'] == true && user != null)
-      for (final (:asset, folder: _) in await database.timelineRepository.getOnlyOnPhone(user)) asset,
+      for (final here in await database.timelineRepository.getOnlyOnPhone(user)) here.asset,
   ];
 });

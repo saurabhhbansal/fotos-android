@@ -69,9 +69,13 @@ class SmartReader {
   }
 
   /// [withFaces]: only with a yes of the person
-  SeenPicture look(Pixels picture, {required bool withFaces}) {
+  SeenPicture look(Pixels picture, {required bool withFaces, List<SeenFace> known = const []}) {
     final small = picture.within(1280);
-    return (vector: vectorOf(small), faces: withFaces ? facesIn(picture) : const [], lines: textIn(small));
+    return (
+      vector: vectorOf(small),
+      faces: withFaces ? facesIn(picture, known: known) : const [],
+      lines: textIn(small),
+    );
   }
 
   /// Only the text, finer than for the search
@@ -101,6 +105,7 @@ class SmartReader {
 
   static const _side = 640;
   static const _sure = 0.7;
+  static const _surer = 0.8;
 
   /// Below this length of the raw vector a face is too blurred, small or covered to say who it is (`FaceModel.swift`).
   static const _clear = 48.0;
@@ -114,11 +119,14 @@ class SmartReader {
     (x: 70.7299, y: 92.2041),
   ];
 
-  List<SeenFace> facesIn(Pixels picture) {
+  /// [known]: faces of this picture that are somebody's
+  List<SeenFace> facesIn(Pixels picture, {List<SeenFace> known = const []}) {
     final (w, h) = (picture.width.toDouble(), picture.height.toDouble());
     final found = _detect(picture, 0, 0, w, h);
-    // people at the back of a group are twice as big in a part of the picture
-    if (max(w, h) >= 1200 && (found.length >= 3 || found.any((face) => face.width < 0.06 * w))) {
+    // People at the back of a group are twice as big in a part of the picture. Where nobody was found they may all stand
+    // far away; then only what is surely a face counts.
+    final isEmpty = found.isEmpty;
+    if (max(w, h) >= 1200 && (isEmpty || found.length >= 3 || found.any((face) => face.width < 0.06 * w))) {
       const share = 0.6;
       for (final left in [0.0, (1 - share) * w]) {
         for (final top in [0.0, (1 - share) * h]) {
@@ -129,11 +137,30 @@ class SmartReader {
                 (face.y < top + 0.01 * h && top > 0) ||
                 (face.x + face.width > left + (share - 0.01) * w && left == 0) ||
                 (face.y + face.height > top + (share - 0.01) * h && top == 0);
-            if (!isCut && !found.any((other) => other.overlaps(face))) {
+            if (!isCut && (!isEmpty || face.score >= _surer) && !found.any((other) => other.overlaps(face))) {
               found.add(face);
             }
           }
         }
+      }
+    }
+    for (final face in known) {
+      final (x, y, width, height) = (face.x * w, face.y * h, face.width * w, face.height * h);
+      final there = _Face(x, y, width, height, 0, const []);
+      if (found.any((other) => other.overlaps(there))) {
+        continue;
+      }
+      final left = max(0.0, x - width);
+      final top = max(0.0, y - height);
+      final near = _detect(
+        picture,
+        left,
+        top,
+        min(w, x + 2 * width) - left,
+        min(h, y + 2 * height) - top,
+      ).where((other) => other.overlaps(there)).firstOrNull;
+      if (near != null) {
+        found.add(near);
       }
     }
     return [for (final face in found.where((face) => face.width >= 16)) _identify(picture, face)];

@@ -178,3 +178,31 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 - Text in a picture is read by the app's own model (`POST /api/drime/text`), QR codes by ZXing (`PictureCodes.kt`), both on the phone only.
   A link is never opened before its whole address was shown.
 - Videos start muted unless the sound was switched on. Slow motion videos play slowly, with slower sound of the same pitch.
+
+## Collections, memories and widgets
+
+- Memories, trips and Featured Photos are worked out by the server in the app from Drime and from photos that are only on this phone. What
+  somebody chose (favorites, hidden memories, "show less of this") stays on the phone (`memories.json` of the server). Hidden
+  people and folders excluded from All Photos stay out of all of it.
+- All Photos has filters (`TimelineFilter`). Kinds of photos (screenshots, portraits and so on) are kept in `photo_kind_entity` only while a
+  filter needs them, and can be made anew at any time.
+- A heart, a date or a place given to a photo that is not backed up yet is kept in `waiting_change_entity`, shows at once, and goes to Drime
+  after the backup. The heart also goes into the phone's gallery.
+- `phone_detail_entity` holds camera and place of photos that are only on this phone, read from their files (`PhoneDetails.readAll`), as
+  Android does not know them. It can be read again.
+- The map puts photos of a small square together in the database, so no photo is left out in a large library, and opens where most of the
+  photos are.
+- The widget "Backup" shows numbers only (`BackupGlance`): anybody can see a home screen.
+
+## Search and people
+
+- Pictures are looked at on the charger (the job "LookWorkerV1", one run after the other, also without a connection) and a few with the app open. Settings > Search and people
+  says how far it is, and holds the switches.
+- Words of a search become filters as on the iPhone (`SearchPlan`): people, albums, places, years, months (English and German) and kinds.
+  "Near" a town uses the list of towns in the app. Nothing of it leaves the phone.
+- Text on the picture counts more than text elsewhere, and that more than a picture that only looks alike.
+- QR codes count once ZXing has read one (`picture.has_code`). Pictures looked at before that go by their look.
+- Faces are looked for a second time on a smaller copy, which finds people at the back. "Group again" keeps names and everything somebody
+  corrected by hand.
+- `person.favorite`, `person.cover`, `person.not_people` and `people_group` (all in `smart-<account>.sqlite`) are made by hand: never lose them.
+- Recent searches (eight) are kept for each account and go with signing out.

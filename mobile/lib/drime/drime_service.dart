@@ -21,10 +21,13 @@ import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_server.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/gallery_hearts.dart';
+import 'package:immich_mobile/drime/memory_rules.dart';
 import 'package:immich_mobile/drime/restore_originals.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/shared_hidden.dart';
 import 'package:immich_mobile/drime/smart/analysis_copy.dart';
+import 'package:immich_mobile/drime/smart/people_more.dart';
+import 'package:immich_mobile/drime/smart/search_offer.dart';
 import 'package:immich_mobile/drime/smart/smart_brain.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_phone.dart';
@@ -230,6 +233,20 @@ typedef DrimeFileCopy = ({String id, String folder, int size});
 /// `number`: of the account at Drime, by which somebody is blocked; null: Drime did not say
 typedef AlbumMember = ({String id, int? number, String email, String name, bool? canEdit});
 
+/// How far the pictures are looked at for the search and people
+typedef LookingState = ({
+  bool isPossible,
+  bool isOn,
+  bool isOnlyCharging,
+  int all,
+  int done,
+  int failed,
+  bool isWorking,
+  SmartWait? wait,
+  Duration? perPicture,
+  int people,
+});
+
 /// Somebody else in shared albums. Without an `id` they can't be blocked, only their album hidden.
 typedef SharedWho = ({int? id, String? name, String? email});
 
@@ -315,6 +332,20 @@ class AlbumSharing {
     copying: json['copying'] as String?,
   );
 }
+
+/// A memory as the server in the app knows it, with the names of its photos
+typedef FoundMemory = ({
+  String id,
+  MemoryKind kind,
+  int? year,
+  String? name,
+  String? person,
+  String? title,
+  DateTime date,
+  bool isFavorite,
+  List<String> photos,
+  String cover,
+});
 
 /// The connection of this engine to the server.
 class DrimeService {
@@ -604,8 +635,52 @@ class DrimeService {
   Future<List<String>> fitting(List<Map<String, Object?>> filters) async =>
       filters.isEmpty ? const [] : ((await call('find', {'all': filters}))['ids'] as List).cast<String>();
 
+  /// What the library has that fits what is typed; without anything, what to begin with
+  Future<SearchOffers> searchOffers(String query, List<String> words) async =>
+      readOffers(await call('offer', {'query': query, 'words': words}));
+
+  Future<int> countText(Map<String, Object?> search) async => (await call('count-text', search))['count'] as int;
+
+  /// Which of these may be shown without anybody asking for them, such as on the Home Screen
+  Future<Set<String>> featurable(Iterable<String> ids) async => {
+    ...((await call('featured', {'of': ids.toList()}))['ids'] as List).cast<String>(),
+  };
+
   /// These don't come up there any more.
   Future<void> removeFromFeatured(List<String> ids) => call('featured', {'remove': ids});
+
+  Future<List<FoundMemory>> memories() async => [
+    for (final memory in ((await call('memories'))['memories'] as List).cast<Map<String, dynamic>>())
+      if (MemoryKind.values.asNameMap()[memory['kind']] case final kind?)
+        (
+          id: memory['id'] as String,
+          kind: kind,
+          year: memory['year'] as int?,
+          name: memory['name'] as String?,
+          person: memory['person'] as String?,
+          title: memory['title'] as String?,
+          date: DateTime.parse(memory['date'] as String),
+          isFavorite: memory['isFavorite'] == true,
+          photos: (memory['ids'] as List).cast<String>(),
+          cover: memory['cover'] as String,
+        ),
+  ];
+
+  /// `action`: favorite, delete, rename, less, remove, add, cover or make (see `drime_server_memories.dart`). None of them
+  /// touches a photo.
+  Future<void> changeMemory(String action, {String? id, Map<String, Object?> how = const {}}) =>
+      call('memories', {...how, 'action': action, 'id': ?id});
+
+  /// Newest first
+  Future<List<({String? title, List<String> photos})>> trips() async => [
+    for (final trip in ((await call('trips'))['trips'] as List).cast<Map<String, dynamic>>())
+      (title: trip['title'] as String?, photos: (trip['ids'] as List).cast<String>()),
+  ];
+
+  /// The people who don't come up in memories and Featured Photos. The photos stay everywhere else.
+  Future<Set<String>> quietPeople() async => {...((await call('quiet'))['people'] as List).cast<String>()};
+
+  Future<void> setQuiet(String person, bool isQuiet) => call('quiet', {'person': person, 'on': isQuiet});
 
   /// The kinds of photos there are, with their number: only those that have any
   Future<Map<PhotoKind, int>> photoKinds() async {
@@ -812,9 +887,56 @@ class DrimeService {
   }
 
   /// Waits while the server looks at pictures, which it does as long as the phone allows it, but at most [minutes].
-  Future<void> look(int minutes) => call('look', {'minutes': minutes});
+  /// true: there is more to look at, and it could go on right away.
+  Future<bool> look(int minutes) async => (await call('look', {'minutes': minutes}))['isMore'] == true;
+
+  /// How far that is. `choose` with `isOn` or `isOnlyCharging`, `retry` those that failed, `regroup` people without a name
+  Future<LookingState> looking([String action = 'state', Map<String, Object?> how = const {}]) async {
+    final reply = await call('looking', {...how, 'action': action});
+    return (
+      isPossible: reply['isPossible'] == true,
+      isOn: reply['isOn'] == true,
+      isOnlyCharging: reply['isOnlyCharging'] == true,
+      all: reply['all'] as int,
+      done: reply['done'] as int,
+      failed: reply['failed'] as int,
+      isWorking: reply['isWorking'] == true,
+      wait: SmartWait.values.asNameMap()[reply['wait']],
+      perPicture: switch (reply['perPicture']) {
+        final int time => Duration(milliseconds: time),
+        _ => null,
+      },
+      people: reply['people'] as int,
+    );
+  }
 
   /// Says that somebody is not on these photos, which Immich can't be told in one call.
+  /// Faces and whole groups that may be the person too, most alike first
+  Future<List<({int face, String? person, int photos})>> reviewPerson(String person) async => [
+    for (final match in ((await call('people/$person/review'))['matches'] as List).cast<Map<String, dynamic>>())
+      (face: match['face'] as int, person: match['person'] as String?, photos: match['photos'] as int),
+  ];
+
+  /// The answer to that. A no is kept, and not asked about again.
+  Future<void> answerPerson(
+    String person, {
+    required bool isThem,
+    required List<int> faces,
+    required List<String> people,
+  }) => call('people/$person/answer', {'isThem': isThem, 'faces': faces, 'people': people});
+
+  /// Everybody with a face that can be compared, most alike first
+  Future<List<String>> alikePeople(String person) async =>
+      ((await call('people/$person/alike'))['people'] as List).cast<String>();
+
+  /// People who are often together in photos. With [people], a group of them is made, named or removed before.
+  Future<List<PeopleGroup>> peopleGroups({List<String>? people, String? name, bool isRemoved = false}) async => [
+    for (final group
+        in ((await call('people/groups', {'people': ?people, 'name': ?name, 'isRemoved': isRemoved}))['groups'] as List)
+            .cast<Map<String, dynamic>>())
+      (id: group['id'] as String, people: (group['people'] as List).cast<String>(), name: group['name'] as String?),
+  ];
+
   Future<void> removePerson(String person, List<String> assets) => call('people/$person/remove', {'assetIds': assets});
 
   Future<HttpClientRequest> _post(HttpClient client, String path, Map<String, Object?> body) async {

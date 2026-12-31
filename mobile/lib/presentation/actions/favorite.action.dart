@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/drime/phone_hearts.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.dart';
@@ -10,18 +11,28 @@ import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
 
-typedef _State = ({bool shouldFavorite, List<String> assetIds});
+typedef _State = ({bool shouldFavorite, List<String> assetIds, List<LocalAsset> here, List<BaseAsset> others});
 
 final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, source) {
-  final assets = ref.watch(ownedAssetsActionProvider(source));
-  if (assets.isEmpty) {
+  final (:inDrime, :here, :others) = ref.watch(changeableAssetsActionProvider(source));
+  if (inDrime.isEmpty && here.isEmpty) {
     return null;
   }
 
-  final shouldFavorite = assets.favorite(isFavorite: false).isNotEmpty;
-  final assetIds = assets.favorite(isFavorite: !shouldFavorite).map((asset) => asset.id).toList(growable: false);
-  return (shouldFavorite: shouldFavorite, assetIds: assetIds);
-}, dependencies: [ownedAssetsActionProvider]);
+  final shouldFavorite = [...inDrime, ...here].any((asset) => !asset.isFavorite);
+  return (
+    shouldFavorite: shouldFavorite,
+    assetIds: [
+      for (final asset in inDrime)
+        if (asset.isFavorite != shouldFavorite) asset.remoteId!,
+    ],
+    here: [
+      for (final asset in here)
+        if (asset.isFavorite != shouldFavorite) asset,
+    ],
+    others: others,
+  );
+}, dependencies: [changeableAssetsActionProvider]);
 
 class FavoriteAction extends AssetActionBuilder {
   const FavoriteAction({required super.source});
@@ -46,21 +57,31 @@ class FavoriteAction extends AssetActionBuilder {
       return;
     }
 
-    final (:shouldFavorite, :assetIds) = state;
-    final message = shouldFavorite
-        ? context.t.favorite_action_prompt(count: assetIds.length)
-        : context.t.unfavorite_action_prompt(count: assetIds.length);
+    final (:shouldFavorite, :assetIds, :here, :others) = state;
+    final t = context.t;
     final assetService = ref.read(assetServiceProvider);
     final hearts = ref.read(phoneHeartsProvider);
     final toastService = ref.read(toastServiceProvider);
-    final clearSelection = ref.read(clearSelectionProvider(source));
+    final keepSelected = ref.read(keepSelectedProvider(source));
 
     try {
-      await assetService.update(assetIds, isFavorite: .some(shouldFavorite));
-      // into the phone's gallery too
-      unawaited(hearts.look());
-      toastService.success(message);
-      clearSelection();
+      if (assetIds.isNotEmpty) {
+        await assetService.update(assetIds, isFavorite: .some(shouldFavorite));
+        // into the phone's gallery too
+        unawaited(hearts.look());
+      }
+      final done = here.isEmpty ? here : await hearts.set(here, isFavorite: shouldFavorite);
+      final left = [...others, ...here.where((asset) => !done.contains(asset))];
+      final count = assetIds.length + done.length;
+      final message = shouldFavorite
+          ? t.favorite_action_prompt(count: count)
+          : t.unfavorite_action_prompt(count: count);
+      if (count == 0) {
+        toastService.error(t.changed_left_out(count: left.length));
+      } else {
+        toastService.success(left.isEmpty ? message : '$message\n${t.changed_left_out(count: left.length)}');
+      }
+      keepSelected(left);
     } catch (error, stack) {
       handleError(error, stack: stack, description: "Failed to update favorite status for assets");
     }

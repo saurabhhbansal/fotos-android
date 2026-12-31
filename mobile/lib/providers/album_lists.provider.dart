@@ -5,11 +5,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
-import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart_album.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/library_changes.dart';
+import 'package:immich_mobile/providers/infrastructure/photos_by_name.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:logging/logging.dart';
 import 'package:uuid/uuid.dart';
@@ -101,6 +101,52 @@ class SmartAlbums extends _AccountList<SmartAlbum> {
   ]);
 }
 
+/// Something that was looked for on this phone, with one of the photos that were found
+class RecentSearch {
+  final String text;
+  final String? cover;
+
+  const RecentSearch({required this.text, this.cover});
+
+  factory RecentSearch.fromJson(Map<String, dynamic> json) =>
+      RecentSearch(text: json['text'] as String, cover: json['cover'] as String?);
+
+  Map<String, Object?> toJson() => {'text': text, 'cover': cover};
+}
+
+/// The newest first. They go when somebody signs out.
+final recentSearchesProvider = NotifierProvider<RecentSearches, List<RecentSearch>>(RecentSearches.new);
+
+class RecentSearches extends _AccountList<RecentSearch> {
+  static const _most = 8;
+
+  RecentSearches() : super(StoreKey.recentSearches, RecentSearch.fromJson);
+
+  void remember(String text, {String? cover}) {
+    final said = text.trim();
+    if (said.isEmpty) {
+      return;
+    }
+    bool isSame(RecentSearch search) => search.text.toLowerCase() == said.toLowerCase();
+    final before = state.where(isSame).firstOrNull?.cover;
+    _change(
+      [
+        RecentSearch(text: said, cover: cover ?? before),
+        ...state.where((search) => !isSame(search)),
+      ].take(_most).toList(),
+    );
+  }
+
+  /// Another photo is on top now. Only of a search that is kept.
+  void cover(String text, String cover) {
+    if (state.any((search) => search.text == text && search.cover != cover)) {
+      _change([for (final search in state) search.text == text ? RecentSearch(text: text, cover: cover) : search]);
+    }
+  }
+
+  void clear() => _change(const []);
+}
+
 /// What fits a smart album now. It is looked up again when the library or the rules change.
 final smartAlbumPhotosProvider = FutureProvider.autoDispose.family<List<BaseAsset>, String>((ref, id) async {
   final db = ref.watch(driftProvider);
@@ -110,12 +156,7 @@ final smartAlbumPhotosProvider = FutureProvider.autoDispose.family<List<BaseAsse
     return const [];
   }
   final ids = await DrimeService.instance.fitting(album.filters());
-  final photos = <BaseAsset>[
-    // SQLite takes no more than 32,766 of them at once
-    for (var from = 0; from < ids.length; from += 10000)
-      ...await db.remoteAssetRepository.getVisible(ids.skip(from).take(10000).toList()),
-    ...(await db.localAssetRepository.getOnlyHere(ids.where(SmartIndex.isPhoneId))).values,
-  ];
-  follow(photos.whereType<RemoteAsset>().map((photo) => photo.id));
+  final photos = (await photosByName(db, ids)).values.toList();
+  follow(photos.map(photoName));
   return photos;
 });

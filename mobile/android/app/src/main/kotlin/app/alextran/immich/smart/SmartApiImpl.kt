@@ -1,5 +1,6 @@
 package app.alextran.immich.smart
 
+import android.app.ActivityManager
 import android.annotation.SuppressLint
 import android.content.ContentUris
 import android.content.ContentValues
@@ -68,7 +69,12 @@ class SmartApiImpl(context: Context) : SmartApi {
     val bitmap = if (decoded.config == Bitmap.Config.ARGB_8888) decoded else decoded.copy(Bitmap.Config.ARGB_8888, false)
     val buffer = ByteBuffer.allocate(4 * bitmap.width * bitmap.height)
     bitmap.copyPixelsToBuffer(buffer)
-    PixelData(bitmap.width.toLong(), bitmap.height.toLong(), buffer.array())
+    val hasCode = if (source.isVideo) null else try {
+      PictureCodes.find(buffer.array(), bitmap.width, bitmap.height).isNotEmpty()
+    } catch (_: Exception) {
+      null
+    }
+    PixelData(bitmap.width.toLong(), bitmap.height.toLong(), buffer.array(), hasCode)
   }
 
   override fun jpeg(
@@ -481,7 +487,9 @@ class SmartApiImpl(context: Context) : SmartApi {
     val power = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
     val isHot = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
       power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE
-    return PhoneState(battery.isCharging, power.isPowerSaveMode, isHot)
+    val process = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
+    val isOpen = process.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    return PhoneState(battery.isCharging, power.isPowerSaveMode, isHot, isOpen)
   }
 
   @SuppressLint("HardwareIds") // the app's own one, not that of the phone
