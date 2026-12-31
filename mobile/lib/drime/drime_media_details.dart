@@ -26,6 +26,9 @@ class DrimeDetails {
   /// Made for two eyes. null: it does not say so.
   final bool? isSpatial;
 
+  /// When it was taken, as the file says. Only for the backup, it is not kept with the others.
+  final DateTime? taken;
+
   /// Pictures a second of a video; 0 when the file does not say
   final double? frameRate;
 
@@ -45,6 +48,7 @@ class DrimeDetails {
     this.codec,
     this.isSpatial,
     this.frameRate,
+    this.taken,
   });
 
   factory DrimeDetails.fromJson(Map<String, dynamic> json) {
@@ -415,6 +419,7 @@ class _Movie {
     int? width;
     int? height;
     Duration? duration;
+    DateTime? taken;
     (double, double)? place;
     (String, bool)? picture;
     var frameRate = 0.0;
@@ -429,6 +434,7 @@ class _Movie {
           if (scale > 0) {
             duration = Duration(milliseconds: length * 1000 ~/ scale);
           }
+          taken = _since1904(long ? data.getUint64(4) : data.getUint32(4));
         case 'trak':
           for (final (type, head) in DrimeMediaReader._inside(content)) {
             if (type != 'tkhd') {
@@ -475,7 +481,17 @@ class _Movie {
       codec: picture?.$1 ?? '',
       isSpatial: (picture?.$2 ?? false) ? true : null,
       frameRate: frameRate,
+      taken: DateTime.tryParse(said['com.apple.quicktime.creationdate'] ?? '')?.toUtc() ?? taken,
     );
+  }
+
+  /// Many programs leave the date at the beginning of their time: 1904, or 1970.
+  static DateTime? _since1904(int seconds) {
+    if (seconds <= 0 || seconds > 0xFFFFFFFF) {
+      return null;
+    }
+    final date = DateTime.utc(1904).add(Duration(seconds: seconds));
+    return date.year < 1980 || date.isAfter(DateTime.now().add(const Duration(days: 1))) ? null : date;
   }
 
   /// How many pictures the track has, by how long it is
@@ -689,6 +705,39 @@ class _Exif {
       latitude: place?.$1,
       longitude: place?.$2,
       isSpatial: isSpatial,
+      taken: _taken,
     );
+  }
+
+  /// Without a time zone in the file it is the one of this phone.
+  DateTime? get _taken {
+    final written = RegExp(r'^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)').firstMatch(switch (_photo[0x9003] ??
+        _photo[0x9004]) {
+      final String text => text,
+      _ => '',
+    });
+    if (written == null) {
+      return null;
+    }
+    final parts = [for (var i = 1; i <= 6; i++) int.parse(written[i]!)];
+    final [year, month, day, hour, minute, second] = parts;
+    if (year < 1800 || month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) {
+      return null;
+    }
+    final zone = switch (_photo[0x9011]) {
+      final String text => RegExp(r'^([+-])(\d\d):(\d\d)$').firstMatch(text),
+      _ => null,
+    };
+    final date = zone == null
+        ? DateTime(year, month, day, hour, minute, second)
+        : DateTime.utc(
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+          ).subtract(Duration(hours: int.parse(zone[2]!), minutes: int.parse(zone[3]!)) * (zone[1] == '-' ? -1 : 1));
+    return date.isAfter(DateTime.now().add(const Duration(days: 1))) ? null : date;
   }
 }

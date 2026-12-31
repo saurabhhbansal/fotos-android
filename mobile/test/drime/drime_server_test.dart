@@ -14,6 +14,7 @@ import 'package:immich_mobile/domain/services/remote_album.service.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/domain/services/sync_stream.service.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
+import 'package:immich_mobile/drime/drime_details.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_place_names.dart';
@@ -3894,6 +3895,33 @@ void main() {
       await backUp(phoneFile('IMG_2.jpg', [3]));
       expect(other.data, [2]);
       expect(drime.named('IMG_2 (1).jpg').single.data, [3]);
+    });
+
+    test('a shared file: the day and the place are from the file, and without them nothing is made up', () async {
+      Future<FakeFile> share(String fixture) async {
+        final file = File('test/drime/fixtures/$fixture').copySync('${directory.path}/shared-$fixture');
+        final modified = DateTime.utc(2026, 7, 4).millisecondsSinceEpoch;
+        final body = jsonEncode({
+          'path': file.path,
+          'name': fixture,
+          'album': 'Shared',
+          'modified': modified,
+          'job': '1',
+        });
+        final answer = await client.post(uri('/api/drime/backup'), body: body);
+        expect(answer.body, contains('"id"'));
+        return drime.named(fixture).single;
+      }
+
+      final plain = await share('plain.jpg');
+      expect(drime.path(plain), endsWith('/Shared/plain.jpg'));
+      expect(plain.metadata?['exifData'], {'ImageWidth': 120, 'ImageHeight': 80});
+      expect(plain.metadata?['lastModified'], DateTime.utc(2026, 7, 4).millisecondsSinceEpoch);
+      final photo = await share('photo.jpg');
+      final exif = photo.metadata?['exifData'] as Map;
+      expect(exif['latitude'], closeTo(30.7046, 0.001));
+      final taken = (await DrimeDetailsStore.readFile(File('test/drime/fixtures/photo.jpg'))).taken;
+      expect(exif['DateTimeOriginal'], taken?.toUtc().toIso8601String());
     });
 
     test('a run does not wait for all of Drime to be listed again', () async {

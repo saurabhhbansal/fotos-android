@@ -25,6 +25,7 @@ import 'package:immich_mobile/providers/sync_status.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/services/keep_awake.dart';
+import 'package:immich_mobile/services/share_inbox.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:immich_mobile/widgets/backup/backup_info_card.dart';
 import 'package:immich_mobile/widgets/backup/backup_status_card.dart';
@@ -143,6 +144,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                 const ReconnectCard(),
                 const PhotoAccessCard(),
                 BackupStatusCard(onStart: startBackup),
+                const _WaitingSharesCard(),
                 const _BackupAlbumSelectionCard(),
                 const _FolderCard(),
                 // without access all of them would say 0, as if everything was done
@@ -401,6 +403,26 @@ class _FolderCard extends ConsumerWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _WaitingSharesCard extends ConsumerWidget {
+  const _WaitingSharesCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final waiting = ref.watch(waitingSharesProvider);
+    if (waiting == 0) {
+      return const SizedBox.shrink();
+    }
+    return Card.filled(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      child: ListTile(
+        leading: const Icon(Icons.move_to_inbox_outlined),
+        title: Text(context.t.shared_files_waiting(count: waiting)),
+        subtitle: Text(context.t.shared_files_waiting_description),
       ),
     );
   }

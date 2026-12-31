@@ -147,6 +147,7 @@ extension _Edits on DrimeServer {
             name: DrimeLibrary.editedName(entry.name),
             album: null,
             taken: library.takenOf(item),
+            isDated: true,
             latitude: place?.latitude,
             longitude: place?.longitude,
             width: size?.width,

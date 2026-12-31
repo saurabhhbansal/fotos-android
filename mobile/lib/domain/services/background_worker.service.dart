@@ -35,6 +35,7 @@ import 'package:immich_mobile/services/backup_glance.dart';
 import 'package:immich_mobile/services/backup_notices.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:immich_mobile/services/localization.service.dart';
+import 'package:immich_mobile/services/share_inbox.dart';
 import 'package:immich_mobile/services/widget.service.dart';
 import 'package:immich_mobile/utils/bootstrap.dart';
 import 'package:immich_mobile/utils/debug_print.dart';
@@ -355,6 +356,10 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     final result = await runZonedGuarded<Future<BackgroundRun>>(() async {
       if (_isCleanedUp) {
         return .done;
+      }
+
+      if (CurrentPlatform.isAndroid && !_cancellationToken.isCompleted) {
+        await _ref?.read(waitingSharesProvider.notifier).send();
       }
 
       if (!_isBackupEnabled) {

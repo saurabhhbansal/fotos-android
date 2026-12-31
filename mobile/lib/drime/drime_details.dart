@@ -219,18 +219,18 @@ class DrimeDetailsStore {
 
   /// From the file on this phone that was just sent
   Future<void> readFrom(File file, DrimeEntry entry) async {
-    if (of(entry) != null) {
-      return;
+    if (of(entry) == null) {
+      _set(entry, await readFile(file));
     }
+  }
+
+  static Future<DrimeDetails> readFile(File file) async {
     final open = await file.open();
     try {
-      _set(
-        entry,
-        await DrimeMediaReader(await open.length(), (from, length) async {
-          await open.setPosition(from);
-          return open.read(length);
-        }).read(),
-      );
+      return await DrimeMediaReader(await open.length(), (from, length) async {
+        await open.setPosition(from);
+        return open.read(length);
+      }).read();
     } finally {
       await open.close();
     }

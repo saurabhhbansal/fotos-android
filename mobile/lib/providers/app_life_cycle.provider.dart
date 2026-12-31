@@ -17,6 +17,7 @@ import 'package:immich_mobile/providers/permission.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/providers/websocket.provider.dart';
 import 'package:immich_mobile/services/backup_notices.dart';
+import 'package:immich_mobile/services/share_inbox.dart';
 import 'package:immich_mobile/services/widget.service.dart';
 import 'package:logging/logging.dart';
 
@@ -157,6 +158,7 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
       ]);
       _ref.invalidate(memoriesProvider);
       if (syncSuccess) {
+        unawaited(_ref.read(waitingSharesProvider.notifier).send());
         await Future.wait([
           _safeRun(backgroundManager.hashAssets, "hashAssets").then((_) {
             unawaited(_resumeBackup());

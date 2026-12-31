@@ -1548,16 +1548,25 @@ class DrimeServer {
     line(const {});
     final waiting = Timer.periodic(heartbeat, (_) => line(const {}));
     try {
+      final taken = body['taken'] as int?;
+      // a file that another app shared: what is known about it is in the file
+      final read = taken == null ? await DrimeDetailsStore.readFile(file) : null;
       final entry = await library.backUp(
         (
           file: file,
           name: body['name'] as String,
           album: body['album'] as String?,
-          taken: DateTime.fromMillisecondsSinceEpoch(body['taken'] as int, isUtc: true),
-          latitude: (body['latitude'] as num?)?.toDouble(),
-          longitude: (body['longitude'] as num?)?.toDouble(),
-          width: body['width'] as int?,
-          height: body['height'] as int?,
+          taken:
+              read?.taken ??
+              DateTime.fromMillisecondsSinceEpoch(
+                taken ?? body['modified'] as int? ?? file.lastModifiedSync().millisecondsSinceEpoch,
+                isUtc: true,
+              ),
+          isDated: taken != null || read?.taken != null,
+          latitude: (body['latitude'] as num?)?.toDouble() ?? read?.latitude,
+          longitude: (body['longitude'] as num?)?.toDouble() ?? read?.longitude,
+          width: body['width'] as int? ?? read?.width,
+          height: body['height'] as int? ?? read?.height,
           checksum: body['checksum'] as String?,
         ),
         progress: (sent, total) {

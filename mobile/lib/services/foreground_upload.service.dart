@@ -347,41 +347,6 @@ class ForegroundUploadService {
     );
   }
 
-  /// Upload files from shared intent
-  Future<void> uploadShareIntent(
-    List<File> files, {
-    Completer<void>? cancelToken,
-    void Function(String fileId, int bytes, int totalBytes)? onProgress,
-    void Function(String fileId, String remoteAssetId)? onSuccess,
-    void Function(String fileId, String errorMessage)? onError,
-  }) async {
-    if (files.isEmpty) {
-      return;
-    }
-    await _storageRepository.clearCache();
-    await _executeWithWorkerPool<File>(
-      items: files,
-      shouldStop: () => cancelToken?.isCompleted ?? false,
-      processItem: (file) async {
-        final fileId = p.hash(file.path).toString();
-
-        final result = await _uploadSingleFile(
-          file,
-          fileId: fileId,
-          cancelToken: cancelToken,
-          onProgress: (bytes, totalBytes) => onProgress?.call(fileId, bytes, totalBytes),
-        );
-
-        if (result.isSuccess) {
-          onSuccess?.call(fileId, result.remoteAssetId!);
-        } else if (!result.isCancelled && result.errorMessage != null) {
-          _logger.warning("Error(${result.statusCode}) uploading $fileId", result.error ?? result.errorMessage);
-          onError?.call(fileId, result.errorMessage!);
-        }
-      },
-    );
-  }
-
   /// Generic worker pool for concurrent uploads
   ///
   /// [items] - List of items to process
@@ -631,39 +596,6 @@ class ForegroundUploadService {
       await _assetService.stackEditedUpload(asset.localId!, remoteId, asset.checksum);
     } catch (error) {
       _logger.warning("Failed to stack the upload of ${asset.localId}: $error");
-    }
-  }
-
-  Future<UploadResult> _uploadSingleFile(
-    File file, {
-    required String fileId,
-    required Completer<void>? cancelToken,
-    void Function(int bytes, int totalBytes)? onProgress,
-  }) async {
-    try {
-      // ignore: avoid_slow_async_io
-      final stats = await file.stat();
-      final fileCreatedAt = stats.changed;
-      final fileModifiedAt = stats.modified;
-      final filename = p.basename(file.path);
-
-      final fields = {
-        'fileCreatedAt': fileCreatedAt.toUtc().toIso8601String(),
-        'fileModifiedAt': fileModifiedAt.toUtc().toIso8601String(),
-        'isFavorite': 'false',
-        'duration': '0',
-      };
-
-      return await _uploadRepository.uploadFile(
-        file: file,
-        originalFileName: filename,
-        fields: fields,
-        cancelToken: cancelToken,
-        onProgress: onProgress,
-        logContext: 'shareIntent[$fileId]',
-      );
-    } catch (e) {
-      return UploadResult.error(errorMessage: e.toString());
     }
   }
 }

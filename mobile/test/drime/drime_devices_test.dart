@@ -30,6 +30,7 @@ class _Phone {
     width: null,
     height: null,
     checksum: null,
+    isDated: true,
   ));
 
   Future<void> refresh() => library.refresh(force: true);

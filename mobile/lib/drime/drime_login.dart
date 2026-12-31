@@ -27,6 +27,7 @@ import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/providers/view_intent/view_intent_handler.provider.dart';
 import 'package:immich_mobile/providers/websocket.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
+import 'package:immich_mobile/services/share_inbox.dart';
 import 'package:immich_mobile/utils/provider_utils.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_mobile/widgets/common/immich_logo.dart';
@@ -220,6 +221,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     final upkeep = ref.read(phoneUpkeepProvider);
     final syncAlbums = ref.read(syncAlbumsProvider);
     final backup = ref.read(backupProvider.notifier);
+    final shared = ref.read(waitingSharesProvider.notifier);
     if (isFirst) {
       await manager.syncLocal(full: true);
     }
@@ -227,6 +229,9 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     await viewIntent.flushDeferredViewIntent();
     // with the same account again the switch is as it was. The backup reads what it sends by itself.
     final user = Store.tryGet(StoreKey.currentUser);
+    if (isSynced) {
+      unawaited(shared.send());
+    }
     if (isSynced && user != null && SettingsRepository.instance.appConfig.backup.enabled) {
       unawaited(backup.startForegroundBackup(user.id));
     }
@@ -324,6 +329,12 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
       child: Text(_byToken ? 'Sign in with Drime instead' : 'Use an access token'),
     ),
     if (!widget.isReconnect) ...[
+      if (ref.watch(waitingSharesProvider) case final waiting when waiting > 0)
+        Text(
+          context.t.shared_files_for_sign_in(count: waiting),
+          textAlign: TextAlign.center,
+          style: context.textTheme.bodyMedium,
+        ),
       Text(
         context.t.login_terms,
         textAlign: TextAlign.center,

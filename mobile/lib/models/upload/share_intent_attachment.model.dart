@@ -20,13 +20,16 @@ abstract class ShareIntentAttachment with _$ShareIntentAttachment {
     required UploadStatus status,
     @Default(0.0) double uploadProgress,
     @Default(0) int fileLength,
+
+    /// Where the app keeps it until Drime has it
+    String? keptAt,
   }) = _ShareIntentAttachment;
 
   int get id => hash(path);
 
-  File get file => File(path);
+  File get file => File(keptAt ?? path);
 
-  String get fileName => basename(file.path);
+  String get fileName => basename(path);
 
   bool get isImage => type == ShareIntentAttachmentType.image;
 

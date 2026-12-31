@@ -11,6 +11,7 @@ import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/backup_gate.dart';
+import 'package:immich_mobile/services/share_inbox.dart';
 import 'package:logging/logging.dart';
 
 final phoneWatchProvider = Provider<PhoneWatch>((ref) {
@@ -52,6 +53,7 @@ class PhoneWatch implements PhoneEvents {
       }),
     );
     _ref.listen(currentUserProvider.select((user) => user?.id), (_, _) => _plan());
+    _ref.listen(reconnectProvider, (_, _) => _sendShared());
     _ref.listen(appConfigProvider.select((config) => config.backup), (before, now) {
       if (before?.enabled != now.enabled) {
         _plan();
@@ -64,6 +66,13 @@ class PhoneWatch implements PhoneEvents {
       }
     });
     _waitForPause(_ref.read(appConfigProvider).backup);
+  }
+
+  /// What other apps shared goes also with the backup off or paused, as in the iPhone app.
+  void _sendShared() {
+    if (_ref.read(currentUserProvider) != null && !_ref.read(reconnectProvider)) {
+      unawaited(_ref.read(waitingSharesProvider.notifier).send());
+    }
   }
 
   static bool _letsMore(BackupConfig? before, BackupConfig now) =>
@@ -105,6 +114,7 @@ class PhoneWatch implements PhoneEvents {
       return;
     }
     if (change != .photos) {
+      _sendShared();
       goOn();
     } else {
       _reading?.cancel();

@@ -222,6 +222,9 @@ typedef DrimeBackupRequest = ({
   String name,
   String? album,
   DateTime taken,
+
+  /// false: [taken] is only when the file was last changed. Drime is not told that it was taken then.
+  bool isDated,
   double? latitude,
   double? longitude,
   int? width,
@@ -1462,7 +1465,7 @@ class DrimeLibrary {
       size: size,
       fileHash: hash,
       mime: entry.mime ?? DrimeMedia.mime(name),
-      capturedAt: request.taken.toUtc(),
+      capturedAt: request.isDated ? request.taken.toUtc() : null,
       lastModified: request.taken.toUtc(),
       createdAt: entry.createdAt,
       thumbnail: entry.thumbnail,
@@ -1475,7 +1478,7 @@ class DrimeLibrary {
         entry.id,
         lastModified: request.taken,
         exif: {
-          'DateTimeOriginal': request.taken.toUtc().toIso8601String(),
+          if (request.isDated) 'DateTimeOriginal': request.taken.toUtc().toIso8601String(),
           if (request.latitude != null && request.longitude != null) ...{
             'latitude': request.latitude,
             'longitude': request.longitude,
