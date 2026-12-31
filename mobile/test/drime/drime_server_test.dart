@@ -1896,6 +1896,25 @@ void main() {
       expect(await groups(), isEmpty);
     });
 
+    test('the one that stays takes the place of the others in their stack', () async {
+      await api.stacksApi.createStack(StackCreateDto(assetIds: [id(first), id(other)]));
+      await syncNow();
+      expect(
+        (await call({
+          'keep': id(second),
+          'remove': [id(first)],
+        })).statusCode,
+        200,
+      );
+      expect((first.trashed, second.trashed), (true, false));
+      await syncNow();
+      final assets = await appAssets();
+      final stack = await ctx.db.select(ctx.db.stackEntity).getSingle();
+      expect(stack.primaryAssetId, id(second));
+      expect((assets['IMG_1 copy.JPG'].stackId, assets['IMG_2.JPG'].stackId), (stack.id, stack.id));
+      expect(assets['IMG_1 copy.JPG'].visibility, AssetVisibility.timeline);
+    });
+
     test('nothing goes when it is not the same, or Drime can’t confirm the copy that stays', () async {
       expect(
         (await call({

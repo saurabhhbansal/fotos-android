@@ -71,16 +71,32 @@ class _CopiesState extends ConsumerState<_Copies> with AutomaticKeepAliveClientM
               ],
             ),
       ];
+      if (!widget.isInDrime) {
+        final outside = await ref.read(phoneCopiesProvider).outsideBackup(work);
+        if (outside.isNotEmpty && !await _maySkipBackup(outside.length)) {
+          return;
+        }
+      }
       var gone = 0;
+      var hint = '';
       if (widget.isInDrime) {
         for (final (:keep, :remove) in work) {
           await DrimeService.instance.merge(keep, remove);
           gone += remove.length;
         }
       } else {
-        gone = await ref.read(phoneCopiesProvider).merge(work);
+        final (gone: count, :changed, :unread) = await ref.read(phoneCopiesProvider).merge(work);
+        gone = count;
+        if (mounted) {
+          hint = [
+            if (changed > 0) context.t.duplicates_changed(count: changed),
+            if (unread > 0) context.t.duplicates_unread(count: unread),
+          ].join(' ');
+        }
       }
-      if (mounted && gone > 0) {
+      if (mounted && hint.isNotEmpty) {
+        snackbar.info([if (gone > 0) '${context.t.duplicates_merged(count: gone)}.', hint].join(' '));
+      } else if (mounted && gone > 0) {
         snackbar.success(context.t.duplicates_merged(count: gone));
       }
     } catch (error, stack) {
@@ -97,6 +113,22 @@ class _CopiesState extends ConsumerState<_Copies> with AutomaticKeepAliveClientM
       }
     }
   }
+
+  /// The copy to keep lies outside the backup, and Drime does not have the photo yet.
+  Future<bool> _maySkipBackup(int count) async =>
+      mounted &&
+      await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: Text(context.t.duplicates_outside_backup_title),
+              content: Text(context.t.duplicates_outside_backup(count: count)),
+              actions: [
+                TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(context.t.cancel)),
+                TextButton(onPressed: () => Navigator.of(context).pop(true), child: Text(context.t.merge)),
+              ],
+            ),
+          ) ==
+          true;
 
   Future<void> _mergeAll(List<List<DuplicateCopy>> groups) async {
     final count = groups.fold(0, (sum, group) => sum + group.length - 1);
