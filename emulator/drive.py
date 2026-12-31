@@ -106,6 +106,12 @@ def scroll():
     time.sleep(1)
 
 
+def to_top():
+    for _ in range(3):
+        shell('input swipe 540 700 540 1700 300')
+    time.sleep(1)
+
+
 def still(pattern, node):
     """Where it is once the page no longer moves, as it does while parts of it are being read"""
     for _ in range(8):
@@ -390,6 +396,7 @@ def edit():
 def collections():
     tap('^Library')
     for page in ('Trips', 'Duplicates', 'People', 'Places'):
+        to_top()  # the one before may have been further down, and this one is above it
         node = seek(f'^{page}$', 3)
         if not check(f'{page} is in the library', node is not None):
             continue
