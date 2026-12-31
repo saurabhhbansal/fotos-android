@@ -61,9 +61,10 @@ no names of other companies' products beyond Drime, which people need.
 |---|---|---|
 | Icon | [graphics/icon-512.png](graphics/icon-512.png) | 512 × 512, PNG, no rounded corners |
 | Feature graphic | [graphics/feature-1024x500.png](graphics/feature-1024x500.png) | 1024 × 500, no transparency |
-| Phone screenshots | `graphics/phone-*.png` | 2 to 8, at most twice as high as wide |
+| Phone screenshots | [graphics](graphics), `phone-1` to `phone-5` in this order: timeline, search, a photo, the editor, Free Up Space | 2 to 8, at most twice as high as wide |
 
 The screenshots are real pictures of the app with [free photos](https://unsplash.com/license) without people. Workflow "Emulator", Run workflow, tick "Take the pictures for Google Play instead"; they are in the run's file.
+The run also takes the backup page and the library; they are left out because they show the emulator's name and empty tiles.
 Make them again with the version that is submitted. No screenshots for tablets: they are optional.
 
 ## Content of the app (Play Console, App content)
