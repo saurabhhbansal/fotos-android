@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
-import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
@@ -50,13 +49,9 @@ class _RemoteAlbumBottomSheetState extends ConsumerState<RemoteAlbumBottomSheet>
 
   @override
   Widget build(BuildContext context) {
-    final isViewOnly = ref.watch(viewOnlyProvider);
     // (a shared album holds copies, which are only taken out of it)
-    final ownsAlbum =
-        ref.watch(currentUserProvider)?.id == widget.album.ownerId &&
-        !SharedAlbums.isId(widget.album.id) &&
-        !isViewOnly;
-    final canEdit = (ref.watch(canEditAlbumProvider(widget.album.id)).valueOrNull ?? false) && !isViewOnly;
+    final ownsAlbum = ref.watch(currentUserProvider)?.id == widget.album.ownerId && !SharedAlbums.isId(widget.album.id);
+    final canEdit = ref.watch(canEditAlbumProvider(widget.album.id)).valueOrNull ?? false;
 
     Future<void> addToAlbum(RemoteAlbum album) async {
       final result = await ref.read(actionProvider.notifier).addToAlbum(ActionSource.timeline, album);

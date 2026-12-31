@@ -33,9 +33,6 @@ class _AgentSide implements AgentHost {
   Iterable<DrimeItem> get _open => server.library.items.where(server._isOpen);
 
   @override
-  bool get isReadOnly => server._viewOnly;
-
-  @override
   Set<String> get visible => {for (final item in _open) idOf(item.entry.id)};
 
   @override

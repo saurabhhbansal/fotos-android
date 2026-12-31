@@ -441,6 +441,12 @@ Future<void> main() async {
       root: root,
     );
     await other.refresh();
+    check(
+      'another device sees this one and its folder, and claims nothing',
+      other.devices.others.length == 1 &&
+          other.devices.others.single.hasFolder &&
+          !other.devices.isClaimed,
+    );
     DrimeItem? there(Object? id) => other.item(entryId(id));
     check(
       'a hidden photo is hidden on another phone',

@@ -11,7 +11,6 @@ import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
-import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -33,8 +32,8 @@ import 'package:immich_mobile/widgets/common/immich_logo.dart';
 import 'package:immich_mobile/widgets/common/immich_title_text.dart';
 import 'package:logging/logging.dart';
 
-/// The way in: Drime's own page in the browser, or an access token. Then, if other phones back up to the same Drime, how
-/// this one goes along with them.
+/// The way in: Drime's own page in the browser, or an access token. Then, if there are workspaces, which of them is the
+/// library.
 class DrimeLogin extends ConsumerStatefulWidget {
   /// Drime ended the sign-in: with the same account everything goes on as it was
   final bool isReconnect;
@@ -53,14 +52,12 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
   bool _byToken = false;
   String? _problem;
 
-  /// The other phones were just disconnected: nothing to ask any more
-  bool _alone = false;
-
   /// The person signed in with another account than the one this phone has the library of
   bool _isOther = false;
 
-  /// Set once signed in while other phones use the same Drime
-  ({List<String> others, bool canDisconnect})? _shared;
+  /// Set once signed in while there is a choice
+  List<DrimeWorkspace>? _libraries;
+  int _library = 0;
 
   DrimeService get _drime => DrimeService.instance;
 
@@ -80,9 +77,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
       _isOther = false;
     });
     // the person who was signed in before, if somebody was
-    ref
-      ..invalidate(currentUserProvider)
-      ..invalidate(viewOnlyProvider);
+    ref.invalidate(currentUserProvider);
     String? problem;
     var isOther = false;
     try {
@@ -137,7 +132,6 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
       await SettingsRepository.instance.write(SettingsKey.backupDecided, false);
       return _look();
     }
-    await ref.read(viewOnlyProvider.notifier).refresh();
     await ref.read(reconnectProvider.notifier).refresh();
     if (!widget.isReconnect) {
       return _enter();
@@ -177,26 +171,18 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
   }
 
   Future<void> _look() async {
-    final answer = await _drime.call('devices');
-    final others = (answer['others'] as List).cast<String>();
-    if (others.isEmpty || _alone) {
-      return _choose(viewOnly: false);
+    final answer = await _drime.device('libraries');
+    final libraries = [
+      for (final library in answer['libraries'] as List) (id: library['id'] as int, name: library['name'] as String),
+    ];
+    if (libraries.isEmpty) {
+      return _enter();
     }
-    setState(() => _shared = (others: others, canDisconnect: answer['canDisconnect'] == true));
+    setState(() => _libraries = libraries);
   }
 
-  Future<void> _disconnectOthers() async {
-    await _drime.call('disconnect');
-    setState(() {
-      _shared = null;
-      _alone = true;
-    });
-    // that ended this phone's sign-in as well
-    await _browser();
-  }
-
-  Future<void> _choose({required bool viewOnly}) async {
-    await ref.read(viewOnlyProvider.notifier).set(viewOnly);
+  Future<void> _choose() async {
+    await _drime.device('library', {'id': _library});
     await _enter();
   }
 
@@ -213,8 +199,8 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     }
     ref.read(websocketProvider.notifier).connect();
     unawaited(ref.read(featureMessageServiceProvider).markSeen());
-    // asked once, and not where another phone does the backup
-    final needsConsent = !ref.read(viewOnlyProvider) && !SettingsRepository.instance.appConfig.backup.decided;
+    // asked once
+    final needsConsent = !SettingsRepository.instance.appConfig.backup.decided;
     unawaited(context.router.replaceAll([const TabShellRoute(), if (needsConsent) const BackupConsentRoute()]));
   }
 
@@ -242,7 +228,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
 
   @override
   Widget build(BuildContext context) {
-    final shared = _shared;
+    final libraries = _libraries;
     final problem = _problem;
     return SafeArea(
       child: LayoutBuilder(
@@ -260,7 +246,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
                   children: [
                     const Center(child: ImmichLogo(size: 112)),
                     const ImmichTitleText(),
-                    ...shared == null ? _signIn(context) : _sharing(context, shared),
+                    ...libraries == null ? _signIn(context) : _choice(context, libraries),
                     if (problem != null)
                       Semantics(
                         liveRegion: true,
@@ -330,39 +316,27 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     ),
   ];
 
-  List<Widget> _sharing(BuildContext context, ({List<String> others, bool canDisconnect}) shared) {
-    final names = shared.others.length > 3
-        ? '${shared.others.take(2).join(', ')} and ${shared.others.length - 2} more'
-        : shared.others.join(', ');
-    return [
-      Text('Another phone uses this Drime', textAlign: TextAlign.center, style: context.textTheme.titleLarge),
-      Text(
-        'There are backups of $names. Changing the same library from two phones is not supported yet, so choose how to '
-        'go on. No photo is removed either way.',
-        textAlign: TextAlign.center,
-        style: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.onSurfaceVariant),
+  List<Widget> _choice(BuildContext context, List<DrimeWorkspace> libraries) => [
+    Text(context.t.library_choose_title, textAlign: TextAlign.center, style: context.textTheme.titleLarge),
+    RadioGroup<int>(
+      groupValue: _library,
+      onChanged: (id) => setState(() => _library = id ?? 0),
+      child: Column(
+        children: [
+          for (final (:id, :name) in [(id: 0, name: context.t.library_choose_personal), ...libraries])
+            RadioListTile(value: id, enabled: !_busy, title: Text(name)),
+        ],
       ),
-      const SizedBox(height: 12),
-      FilledButton(
-        onPressed: _busy ? null : () => unawaited(_run(() => _choose(viewOnly: true))),
-        child: const Text('Only view photos here'),
-      ),
-      if (shared.canDisconnect)
-        FilledButton.tonal(
-          onPressed: _busy ? null : () => unawaited(_run(_disconnectOthers)),
-          child: const Text('Disconnect the other phones'),
-        ),
-      TextButton(
-        onPressed: _busy ? null : () => unawaited(_run(() => _choose(viewOnly: false))),
-        child: const Text('I no longer use the other phones'),
-      ),
-      Text(
-        shared.canDisconnect
-            ? 'Disconnecting signs Fotos out on all phones, this one included. You then sign in here once more.'
-            : 'You use an access token here. To end the connection of another phone, delete its token on Drime’s website.',
-        textAlign: TextAlign.center,
-        style: context.textTheme.bodySmall?.copyWith(color: context.colorScheme.onSurfaceVariant),
-      ),
-    ];
-  }
+    ),
+    Text(
+      _library == 0 ? context.t.library_choose_description : context.t.library_choose_shared_description,
+      textAlign: TextAlign.center,
+      style: context.textTheme.bodySmall?.copyWith(color: context.colorScheme.onSurfaceVariant),
+    ),
+    FilledButton(
+      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+      onPressed: _busy ? null : () => unawaited(_run(_choose)),
+      child: Text(context.t.continue$),
+    ),
+  ];
 }

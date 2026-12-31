@@ -95,6 +95,11 @@ class AndroidSmartPhone implements SmartPhone {
     return (isCharging: state.isCharging, isSaving: state.isSaving, isHot: state.isHot);
   }
 
+  /// Whether photos are sent by themselves
+  bool isBackupOn() =>
+      _read((db) => db.select("SELECT 1 FROM settings WHERE key = 'backupEnabled' AND value = 'true'").isNotEmpty) ??
+      false;
+
   @override
   Map<String, String> localIds() =>
       _read(

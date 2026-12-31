@@ -113,6 +113,9 @@ class DrimeException implements Exception {
   /// Status of an upload for which this phone has no space left
   static const phoneIsFull = 460;
 
+  /// Status of an upload that can't go anywhere: the folder the person chose for it is no longer there
+  static const folderIsGone = 461;
+
   const DrimeException(this.status, this.message);
   const DrimeException.unexpected() : this(0, 'Drime sent an unexpected reply.');
   const DrimeException.offline() : this(0, 'Drime could not be reached.');
@@ -160,7 +163,10 @@ typedef DrimeUpload = ({
   DateTime lastModified,
 });
 
-/// Drime Cloud REST API (https://docs.drime.cloud), personal workspace 0 only. The same calls as the iPhone app
+/// A shared space in Drime, with a trash and folders of its own
+typedef DrimeWorkspace = ({int id, String name});
+
+/// Drime Cloud REST API (https://docs.drime.cloud), all of it in one [workspace]. The same calls as the iPhone app
 /// (`App/Drime/DrimeAPI.swift`).
 class DrimeApi {
   /// Files from 5 MB use multipart uploads, smaller ones a single request.
@@ -173,6 +179,16 @@ class DrimeApi {
 
   /// Holds the access token of a sign-out until Drime has heard of it
   final DrimeTokenStore? _ending;
+
+  /// The one the library is in; 0: the personal one
+  int workspace = 0;
+
+  /// The same account, always in its personal workspace: shared albums and the assistants are there.
+  late final DrimeApi personal = DrimeApi._personal(this);
+
+  DrimeApi._personal(DrimeApi api) : site = api.site, _http = api._http, _backoff = api._backoff, _ending = null {
+    tokens = api.tokens;
+  }
 
   DrimeApi(
     DrimeTokenStore store, {
@@ -424,6 +440,23 @@ class DrimeApi {
     return used == null || total == null ? null : (used: used.toInt(), total: total.toInt());
   }
 
+  /// The workspaces besides the personal one. None without the permission, which sign-ins of earlier versions lack.
+  Future<List<DrimeWorkspace>> workspaces() async {
+    final current = await tokens.current();
+    if (current == null || !current.mayReadWorkspaces) {
+      return const [];
+    }
+    final found = (await json('GET', 'me/workspaces', retries: 1))['workspaces'];
+    if (found is! List) {
+      throw const DrimeException.unexpected();
+    }
+    return [
+      for (final space in found)
+        if (space case {'id': final Object id, 'name': final String name})
+          if (int.tryParse('$id') case final id? when id > 0) (id: id, name: name),
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  }
+
   // Folders and listings
 
   /// Direct children of a folder (null = the top), all pages.
@@ -439,7 +472,7 @@ class DrimeApi {
     return found.values.toList()..sort((a, b) => a.id.compareTo(b.id));
   }
 
-  /// Everything in the trash of the personal workspace, also what never was in "Camera uploads"
+  /// Everything in the trash of the workspace, also what never was in "Camera uploads"
   Future<Map<int, DrimeEntry>> trashed() async {
     final found = <int, DrimeEntry>{};
     await _pages({'perPage': '250', 'deletedOnly': 'true'}, (entry) => found[entry.id] = entry);
@@ -473,7 +506,11 @@ class DrimeApi {
 
   Future<void> _pages(Map<String, String> query, void Function(DrimeEntry entry) each) async {
     for (var page = 1; ; page++) {
-      final reply = await json('GET', 'drive/file-entries', query: {'workspaceId': '0', ...query, 'page': '$page'});
+      final reply = await json(
+        'GET',
+        'drive/file-entries',
+        query: {'workspaceId': '$workspace', ...query, 'page': '$page'},
+      );
       final data = reply['data'];
       if (data is! List) {
         throw const DrimeException.unexpected();
@@ -492,16 +529,28 @@ class DrimeApi {
   }
 
   Future<DrimeEntry> folder(String name, DrimeEntry? parent) async =>
-      await findFolder(name, parent) ??
-      _entry((await json('POST', 'folders', body: {'name': name, 'workspaceId': 0, 'parentId': parent?.id}))['folder']);
+      await findFolder(name, parent) ?? await createFolder(name, parent);
 
-  Future<DrimeEntry> entry(int id) async => _entry((await json('GET', 'file-entries/$id/model'))['fileEntry']);
+  Future<DrimeEntry> createFolder(String name, DrimeEntry? parent) async => _entry(
+    (await json(
+      'POST',
+      'folders',
+      query: _inWorkspace,
+      body: {'name': name, 'workspaceId': workspace, 'parentId': parent?.id},
+    ))['folder'],
+  );
+
+  /// Drime looks for a file or folder in the personal workspace, unless it is told another one.
+  Map<String, String>? get _inWorkspace => workspace == 0 ? null : {'workspaceId': '$workspace'};
+
+  Future<DrimeEntry> entry(int id) async =>
+      _entry((await json('GET', 'file-entries/$id/model', query: _inWorkspace))['fileEntry']);
 
   // Content
 
-  /// File with this SHA-256 anywhere in the personal workspace. May name one that lies in the trash.
+  /// File with this SHA-256 anywhere in the workspace. May name one that lies in the trash.
   Future<DrimeEntry?> existing(String sha256) async {
-    final reply = await json('POST', 'file-entries/hash/check', body: {'fileHash': sha256, 'workspaceId': 0});
+    final reply = await json('POST', 'file-entries/hash/check', body: {'fileHash': sha256, 'workspaceId': workspace});
     return reply['exists'] == true && reply['entry'] != null ? _entry(reply['entry']) : null;
   }
 
@@ -591,7 +640,7 @@ class DrimeApi {
         'size': upload.size,
         'extension': extension(upload.name),
         'parentId': upload.parentId,
-        'workspaceId': 0,
+        'workspaceId': workspace,
       },
     );
     final key = signed['key'];
@@ -618,7 +667,7 @@ class DrimeApi {
         'extension': extension(upload.name),
         'parentId': upload.parentId,
         'relativePath': upload.name,
-        'workspaceId': 0,
+        'workspaceId': workspace,
       },
     );
     final key = created['key'];
@@ -747,7 +796,7 @@ class DrimeApi {
         'clientName': upload.name,
         'clientMime': upload.mime,
         'clientExtension': extension(upload.name),
-        'workspaceId': 0,
+        'workspaceId': workspace,
         'parentId': upload.parentId,
         'lastModified': upload.lastModified.millisecondsSinceEpoch,
         'fileHash': upload.sha256,

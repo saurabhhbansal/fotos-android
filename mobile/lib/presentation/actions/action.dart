@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
-import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/timeline/multiselect.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
@@ -46,10 +45,7 @@ final clearSelectionProvider = Provider.family.autoDispose<VoidCallback, ActionS
 }, dependencies: [multiSelectProvider]);
 
 final ownedAssetsActionProvider = Provider.family.autoDispose<AssetFilter<RemoteAsset>, ActionSource>(
-  // On a phone that only shows the photos nothing in Drime can be changed
-  (ref, source) => ref.watch(viewOnlyProvider)
-      ? const AssetFilter(<RemoteAsset>{})
-      : ref.watch(assetsActionProvider(source)).owned(ref.watch(authUserProvider).id),
+  (ref, source) => ref.watch(assetsActionProvider(source)).owned(ref.watch(authUserProvider).id),
   dependencies: [assetsActionProvider],
 );
 

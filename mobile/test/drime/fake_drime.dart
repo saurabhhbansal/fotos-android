@@ -23,6 +23,9 @@ class FakeFile {
   Uint8List? picture;
   Map<String, dynamic>? metadata;
 
+  /// The workspace it lies in
+  int space = 0;
+
   FakeFile(
     this.id,
     this.name,
@@ -74,6 +77,9 @@ class FakeDrime {
   /// Tokens that were ended
   final givenBack = <String>[];
   int account = 7;
+
+  /// Besides the personal one: ID → name
+  final workspaces = <int, String>{};
   var scope = 'files.write folders.write analytics.read';
 
   /// Deleted for good
@@ -149,7 +155,8 @@ class FakeDrime {
 
   int asked(String call) => calls.where((c) => c.contains(call)).length;
 
-  FakeFile folder(String name, [FakeFile? parent]) => _put(FakeFile(_next++, name, parent?.id, folder: true));
+  FakeFile folder(String name, [FakeFile? parent, int space = 0]) =>
+      _put(FakeFile(_next++, name, parent?.id, folder: true)..space = parent?.space ?? space);
 
   FakeFile file(
     String name,
@@ -173,7 +180,10 @@ class FakeDrime {
     ),
   );
 
-  FakeFile _put(FakeFile file) => files[file.id] = file;
+  FakeFile _put(FakeFile file) {
+    file.space = files[file.parent]?.space ?? file.space;
+    return files[file.id] = file;
+  }
 
   Iterable<FakeFile> named(String name) => files.values.where((file) => file.name == name);
 
@@ -264,8 +274,17 @@ class FakeDrime {
         });
       case 'GET user/space-usage':
         return _ok({'used': 1024, 'available': 1 << 40});
+      case 'GET me/workspaces':
+        return _ok({
+          'workspaces': [
+            for (final MapEntry(key: id, value: name) in workspaces.entries) {'id': id, 'name': name},
+          ],
+        });
       case 'GET drive/file-entries':
         final all = files.values.where((file) {
+          if ('${file.space}' != query['workspaceId']) {
+            return false;
+          }
           if (query['deletedOnly'] == 'true') {
             return file.trashed;
           }
@@ -327,7 +346,13 @@ class FakeDrime {
         });
       case 'POST folders':
         final parent = json['parentId'];
-        return _ok({'folder': folder(json['name'] as String, parent == null ? null : files[parent]).json});
+        return _ok({
+          'folder': folder(
+            json['name'] as String,
+            parent == null ? null : files[parent],
+            json['workspaceId'] as int,
+          ).json,
+        });
       case 'POST uploads':
         // as the server for assistants sends it, taken out of its form by test/drime/agent_worker.mjs
         final stored = _put(
@@ -340,7 +365,9 @@ class FakeDrime {
         );
         return _ok({'status': 'success', 'fileEntry': stored.json});
       case 'POST file-entries/hash/check':
-        final file = files.values.where((f) => !f.folder && f.hashed && f.sha == json['fileHash']).firstOrNull;
+        final file = files.values
+            .where((f) => !f.folder && f.hashed && f.space == json['workspaceId'] && f.sha == json['fileHash'])
+            .firstOrNull;
         return _ok({'exists': file != null, 'entry': file?.json});
       case 'POST s3/simple/presign':
         final key = 'uploads/${_next++}/${json['filename']}';
@@ -442,6 +469,8 @@ class FakeDrime {
           return _ok({'status': 'success'});
       }
       switch (parts[2]) {
+        case 'model' when '${file.space}' != (query['workspaceId'] ?? '0'):
+          return _missing;
         case 'model':
           return _ok({'fileEntry': _json(file)});
         case 'metadata':

@@ -13,6 +13,7 @@ import 'package:immich_mobile/presentation/widgets/images/remote_image_provider.
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/categories.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/device.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/featured.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/trips.provider.dart';
@@ -37,6 +38,7 @@ class LibraryPage extends StatelessWidget {
           _CollectionCards(),
           _KindList(isUtility: false),
           _KindList(isUtility: true),
+          _DeviceList(),
           _QuickAccessButtonList(),
         ],
       ),
@@ -543,6 +545,41 @@ class _KindList extends ConsumerWidget {
             },
           ),
     ];
+    return _TitledList(title: isUtility ? context.t.utilities : context.t.media_types, items: items);
+  }
+}
+
+/// The devices in this library. With one alone there is nothing to choose.
+class _DeviceList extends ConsumerWidget {
+  const _DeviceList();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final devices = ref.watch(thisDeviceProvider).valueOrNull?.choices ?? const <DeviceOfPhotos>[];
+    return _TitledList(
+      title: context.t.devices,
+      items: [
+        if (devices.length > 1)
+          for (final device in devices)
+            _QuickAccessItem(
+              leading: Icon(device.isMine ? Icons.smartphone_rounded : Icons.devices_rounded, size: 26),
+              title: device.name,
+              onTap: () => context.pushRoute(DevicePhotosRoute(id: device.id, name: device.name)),
+            ),
+      ],
+    );
+  }
+}
+
+/// Takes no space while there is nothing in it
+class _TitledList extends StatelessWidget {
+  final String title;
+  final List<_QuickAccessItem> items;
+
+  const _TitledList({required this.title, required this.items});
+
+  @override
+  Widget build(BuildContext context) {
     if (items.isEmpty) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
@@ -552,7 +589,7 @@ class _KindList extends ConsumerWidget {
           padding: const EdgeInsets.only(left: 24, top: 20, right: 24),
           sliver: SliverToBoxAdapter(
             child: Text(
-              isUtility ? context.t.utilities : context.t.media_types,
+              title,
               style: context.textTheme.titleSmall?.copyWith(
                 color: context.colorScheme.onSurface,
                 fontWeight: FontWeight.w500,

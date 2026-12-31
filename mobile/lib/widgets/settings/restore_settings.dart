@@ -100,14 +100,11 @@ class _RestoreSettingsState extends ConsumerState<RestoreSettings> {
               ),
         if (found.hasError)
           Center(
-            child: TextButton(
-              onPressed: () => ref.invalidate(restoreOverviewProvider),
-              child: Text(context.t.refresh),
-            ),
+            child: TextButton(onPressed: () => ref.invalidate(restoreOverviewProvider), child: Text(context.t.refresh)),
           ),
       ];
     }
-    final devices = _devices ?? {overview.own};
+    final devices = _devices ?? {if (overview.own.isNotEmpty) overview.own};
     final count = overview.devices.entries
         .where((device) => devices.contains(device.key))
         .fold(0, (sum, device) => sum + device.value.count);
@@ -118,13 +115,14 @@ class _RestoreSettingsState extends ConsumerState<RestoreSettings> {
       for (final MapEntry(key: name, :value) in overview.devices.entries)
         CheckboxListTile(
           title: Text(
-            name == overview.own
-                ? context.t.restore_this_phone(name: name)
-                : (name.isEmpty ? context.t.restore_no_folder : name),
+            name == overview.own && name.isNotEmpty
+                ? context.t.restore_this_phone(name: overview.names[name] ?? name)
+                : (name.isEmpty ? context.t.restore_no_folder : overview.names[name] ?? name),
           ),
           subtitle: Text('${context.t.items_count(count: value.count)} • ${formatBytes(value.bytes)}'),
           value: devices.contains(name),
-          onChanged: (isIn) => setState(() => _devices = isIn == true ? {...devices, name} : ({...devices}..remove(name))),
+          onChanged: (isIn) =>
+              setState(() => _devices = isIn == true ? {...devices, name} : ({...devices}..remove(name))),
         ),
       if (overview.hidden > 0) _Text(context.t.restore_hidden(count: overview.hidden)),
       Padding(

@@ -5,7 +5,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
-import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/drime/hide_finisher.dart';
 import 'package:immich_mobile/drime/phone_files.dart';
 import 'package:immich_mobile/infrastructure/repositories/freed_asset.repository.dart';
@@ -29,7 +28,7 @@ class HideFinisherNotifier extends AsyncNotifier<HideFinisher?> {
   @override
   Future<HideFinisher?> build() async {
     final account = ref.watch(currentUserProvider.select((user) => user?.id));
-    if (account == null || ref.watch(viewOnlyProvider)) {
+    if (account == null) {
       return null;
     }
     final place = _Phone(

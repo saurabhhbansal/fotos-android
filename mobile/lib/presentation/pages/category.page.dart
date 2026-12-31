@@ -1,14 +1,10 @@
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/drime/category_rules.dart';
-import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
-import 'package:immich_mobile/presentation/widgets/timeline/timeline.widget.dart';
+import 'package:immich_mobile/presentation/widgets/timeline/asset_list_timeline.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/categories.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
-import 'package:immich_mobile/widgets/common/mesmerizing_sliver_app_bar.dart';
 
 extension PhotoKindLook on PhotoKind {
   String title(BuildContext context) => switch (this) {
@@ -82,33 +78,9 @@ class CategoryPage extends ConsumerWidget {
   const CategoryPage({super.key, required this.kind});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final photos = ref.watch(photosOfKindProvider(kind));
-    return switch (photos) {
-      AsyncData(:final value) when value.isNotEmpty => ProviderScope(
-        // other photos, another timeline
-        key: ObjectKey(value),
-        overrides: [
-          timelineServiceProvider.overrideWith((ref) {
-            final service = ref.watch(timelineFactoryProvider).fromAssetsWithBuckets(value, TimelineOrigin.category);
-            ref.onDispose(service.dispose);
-            return service;
-          }),
-        ],
-        child: Timeline(appBar: MesmerizingSliverAppBar(title: kind.title(context))),
-      ),
-      _ => Scaffold(
-        appBar: AppBar(title: Text(kind.title(context))),
-        body: Center(
-          child: photos.isLoading
-              ? const CircularProgressIndicator()
-              : Text(
-                  photos.hasError ? context.t.scaffold_body_error_occurred : context.t.kind_empty,
-                  textAlign: TextAlign.center,
-                  style: context.textTheme.bodyLarge,
-                ),
-        ),
-      ),
-    };
-  }
+  Widget build(BuildContext context, WidgetRef ref) => AssetListTimeline(
+    photos: ref.watch(photosOfKindProvider(kind)),
+    title: kind.title(context),
+    empty: context.t.kind_empty,
+  );
 }
