@@ -479,7 +479,8 @@ Future<void> main() async {
         for (final entry in await api.children(top))
           if (!entry.isFolder) entry.name,
       ];
-      return names.where((name) => name.endsWith('.json')).length == 2;
+      // the hidden photos, the notes and the devices, one file each
+      return names.where((name) => name.endsWith('.json')).length == 3;
     }());
 
     check(
