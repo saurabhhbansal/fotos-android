@@ -65,7 +65,7 @@ void main() {
       ..merge(person, const [], now)
       ..assign([store.faces(entry: numbers['one']).single.id], person, now)
       ..move({numbers['one']!: (entry: 40, size: 77)});
-    expect(store.done()[40], (size: 77, edge: 1920));
+    expect(store.done()[40], (size: 77, edge: 1920, withFaces: true));
     expect(store.texts, {40: 'hello'});
     expect(store.vector(40), isNotNull);
     expect(store.faces(entry: 40).single.person, person);

@@ -27,6 +27,7 @@ import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/featured_rules.dart';
 import 'package:immich_mobile/drime/gallery_hearts.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
+import 'package:immich_mobile/drime/shared_hidden.dart';
 import 'package:immich_mobile/drime/shared_notes.dart';
 import 'package:immich_mobile/drime/smart/face_groups.dart';
 import 'package:immich_mobile/drime/smart/people.dart';
@@ -181,6 +182,7 @@ class DrimeServer {
     await _server?.close(force: true);
     _reading?.cancel();
     await _agents?.close();
+    await shared.close();
     await _smart?.close();
     await details.close();
     // (what is cut off goes on with the next start)
@@ -397,6 +399,8 @@ class DrimeServer {
         return _featured(request);
       case 'POST /api/drime/categories':
         return _categories(request);
+      case 'POST /api/drime/shared-hidden':
+        return _sharedHidden(request);
       case 'POST /api/drime/share':
         return _share(request);
       case 'POST /api/drime/agents' when _agents != null:

@@ -18,6 +18,7 @@ import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/backup/photo_access_card.dart';
+import 'package:immich_mobile/widgets/common/people_consent.dart';
 import 'package:logging/logging.dart';
 
 /// Asked once after the first sign-in instead of sending photos unasked, or leaving somebody to believe that they are
@@ -143,7 +144,8 @@ class _BackupConsentPageState extends ConsumerState<BackupConsentPage> {
       }),
     );
     if (mounted) {
-      Navigator.of(context).pop();
+      final navigator = Navigator.of(context)..pop();
+      unawaited(askAboutPeopleOnce(navigator));
     }
   }
 

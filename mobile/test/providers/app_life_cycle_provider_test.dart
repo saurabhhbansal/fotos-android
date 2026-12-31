@@ -50,7 +50,6 @@ class TestAuthNotifier extends AuthNotifier {
       isAuthenticated: true,
     );
   }
-
 }
 
 class TestWebsocketNotifier extends WebsocketNotifier {

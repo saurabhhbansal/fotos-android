@@ -24,7 +24,6 @@ import 'package:mocktail/mocktail.dart';
 
 class MockApiService extends Mock implements ApiService {}
 
-
 class MockAppSettingService extends Mock implements AppSettingsService {}
 
 class MockStoreService extends Mock implements StoreService {}
@@ -40,7 +39,6 @@ class MockAssetService extends Mock implements AssetService {}
 class MockUserService extends Mock implements UserService {}
 
 class MockRemoteAlbumService extends Mock implements RemoteAlbumService {}
-
 
 class MockForegroundUploadService extends Mock implements ForegroundUploadService {}
 

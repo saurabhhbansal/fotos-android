@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
+import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/device_permission.service.dart';
+import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/repositories/permission.repository.dart';
 
 final galleryPermissionServiceProvider = Provider((ref) {
@@ -25,9 +27,11 @@ class GalleryPermissionNotifier extends StateNotifier<DevicePermissionStatus> {
   bool _hasAsked = false;
 
   /// Asks once more at the start when access is missing: Android takes it away from apps that are not used for a while. It
-  /// shows nothing to somebody who said no for good.
+  /// shows nothing to somebody who said no for good, and the app does not ask who wants to be left alone.
   Future<void> askAgain() async {
-    if (!_hasAsked && !(await getGalleryPermissionStatus()).hasAccess) {
+    if (!_hasAsked &&
+        !(Store.tryGet(StoreKey.photosNotNow) ?? false) &&
+        !(await getGalleryPermissionStatus()).hasAccess) {
       await requestGalleryPermission();
     }
     _hasAsked = true;

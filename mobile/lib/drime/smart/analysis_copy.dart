@@ -60,6 +60,10 @@ class AnalysisCopy {
   Future<void> Function()? onRead;
 
   bool _isKept = false;
+
+  /// Both were allowed: finding people, and keeping them in Drime
+  bool get _keepsPeople => _isKept && (store.mayFindPeople ?? false);
+
   bool _isErasing = false;
   bool _hasPeople = false;
   bool _hasOlder = false;
@@ -261,7 +265,7 @@ class AnalysisCopy {
   }
 
   Future<bool> _readAll({required bool isAgain}) async {
-    final withPeople = _isKept;
+    final withPeople = _keepsPeople;
     final home = await folder(create: false);
     final files = home == null ? const <_File>[] : await _files(home);
     final mine = await device();
@@ -451,7 +455,7 @@ class AnalysisCopy {
     final known = isFull ? const <String, String>{} : sent!.items;
     final last = [if (sent?.device == device) sent!.part, ...own.map((file) => file.part)];
     final part = last.fold(0, (top, part) => part > top ? part : top) + 1;
-    final withPeople = _isKept;
+    final withPeople = _keepsPeople;
     _isAsked = false;
     final made = await _makeAside((
       store: store.path,
@@ -468,7 +472,7 @@ class AnalysisCopy {
       return true;
     }
     // what was said meanwhile counts
-    if (_isClosed || _isErasing || _isUnread || withPeople != _isKept) {
+    if (_isClosed || _isErasing || _isUnread || withPeople != _keepsPeople) {
       return false;
     }
     final entry = await _upload(home, AnalysisParts.name(device, part), made.bytes);

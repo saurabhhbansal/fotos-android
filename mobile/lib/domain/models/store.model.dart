@@ -18,6 +18,8 @@ enum StoreKey<T> {
   // missing in Drime must not take the copy on the phone along.
   manageLocalMediaAndroid<bool>._(137),
   deleteWithoutAsking<bool>._(2001),
+  // somebody did not want to be asked about the photos yet
+  photosNotNow<bool>._(2002),
   // Read-only Mode settings
   readonlyModeEnabled<bool>._(138),
 

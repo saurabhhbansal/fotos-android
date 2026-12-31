@@ -13,7 +13,6 @@ import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/extensions/scroll_extensions.dart';
-import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/action_buttons/download_status_floating_button.widget.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/asset_page.widget.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/asset_preloader.dart';
@@ -164,7 +163,9 @@ class _AssetViewerState extends ConsumerState<AssetViewer> {
   void _noteViewed(BaseAsset? asset) {
     _viewing?.cancel();
     final id = asset?.remoteId;
-    if (id == null || !DrimeService.isRunning || ref.read(timelineServiceProvider).origin == TimelineOrigin.lockedFolder) {
+    if (id == null ||
+        !DrimeService.isRunning ||
+        ref.read(timelineServiceProvider).origin == TimelineOrigin.lockedFolder) {
       return;
     }
     _viewing = Timer(const Duration(seconds: 1), () => unawaited(DrimeService.instance.noteViewed(id)));

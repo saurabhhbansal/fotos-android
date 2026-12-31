@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/models/store.model.dart';
+import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
@@ -12,13 +14,15 @@ import 'package:immich_mobile/providers/gallery_permission.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/repositories/permission.repository.dart';
+import 'package:immich_mobile/widgets/common/photos_consent.dart';
 
 /// Says when Android lets the app see no photos of the phone, or only some, with the way to change that. Takes no space
 /// otherwise.
 class PhotoAccessCard extends ConsumerWidget {
   const PhotoAccessCard({super.key});
 
-  Future<void> _allow(WidgetRef ref) async {
+  Future<void> _allow(BuildContext context, WidgetRef ref) async {
+    final navigator = Navigator.of(context);
     final permission = ref.read(galleryPermissionNotifier.notifier);
     final settings = ref.read(permissionRepositoryProvider);
     final sync = ref.read(backgroundSyncProvider);
@@ -27,9 +31,15 @@ class PhotoAccessCard extends ConsumerWidget {
     final isEnabled = ref.read(appConfigProvider).backup.enabled;
     final user = ref.read(currentUserProvider);
 
-    // Android shows its question only a few times, then nothing comes of asking
-    if (!(await permission.requestGalleryPermission()).hasAccess) {
-      await settings.openSettings();
+    final access = ref.read(galleryPermissionNotifier);
+    if (access.hasAccess) {
+      // (some photos, to choose more)
+      await permission.requestGalleryPermission();
+    } else if (!(await askForPhotos(navigator, permission)).hasAccess) {
+      // Android shows its question only a few times, then nothing comes of asking
+      if (!(Store.tryGet(StoreKey.photosNotNow) ?? false)) {
+        await settings.openSettings();
+      }
       return;
     }
     // (coming back from the settings, the app reads the photos anyway)
@@ -77,10 +87,11 @@ class PhotoAccessCard extends ConsumerWidget {
               spacing: 8,
               children: [
                 if (access.hasAccess)
-                  TextButton(onPressed: () => unawaited(_allow(ref)), child: Text(t.photo_access_choose)),
+                  TextButton(onPressed: () => unawaited(_allow(context, ref)), child: Text(t.photo_access_choose)),
                 FilledButton(
-                  onPressed: () =>
-                      unawaited(access.hasAccess ? ref.read(permissionRepositoryProvider).openSettings() : _allow(ref)),
+                  onPressed: () => unawaited(
+                    access.hasAccess ? ref.read(permissionRepositoryProvider).openSettings() : _allow(context, ref),
+                  ),
                   child: Text(t.photo_access_allow),
                 ),
               ],
