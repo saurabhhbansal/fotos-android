@@ -294,7 +294,7 @@ def leave_by_itself():
 
 
 def stop_in_notification():
-    drime('slow', ms=4000)
+    drime('slow', ms=9000)
     count = later(2)
     fresh()
     leave('to be stopped', count)
@@ -302,9 +302,10 @@ def stop_in_notification():
     shell('cmd statusbar expand-notifications')
     time.sleep(2)
     shot('notification')
-    tap('^Stop$', 10)
+    tap('^Stop\\b', 10)
     shell('cmd statusbar collapse')
-    time.sleep(8)
+    # (Drime may still finish what it had received)
+    time.sleep(12)
     before = count()
     time.sleep(12)
     check('Stop in the notification ends the backup', count() == before < 14, f'{before}, {count()}')
