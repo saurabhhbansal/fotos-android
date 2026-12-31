@@ -43,7 +43,9 @@ class CustomSourceProperties implements SourceProperties {
 class MapView extends ConsumerStatefulWidget {
   final LatLng? initialLocation;
 
-  const MapView({super.key, this.initialLocation});
+  final LatLngBounds? initialBounds;
+
+  const MapView({super.key, this.initialLocation, this.initialBounds});
 
   @override
   ConsumerState<MapView> createState() => _MapViewState();
@@ -113,6 +115,21 @@ class _MapViewState extends ConsumerState<MapView> {
         MapUtils.defaultSourceId,
         MapUtils.defaultHeatMapLayerId,
         MapUtils.defaultHeatmapLayerProperties,
+      );
+    }
+
+    if (widget.initialBounds case final bounds?) {
+      await controller.moveCamera(
+        bounds.southwest == bounds.northeast
+            ? CameraUpdate.newLatLngZoom(bounds.southwest, MapUtils.mapZoomToAssetLevel)
+            // the sheet with the photos lies over the lower part
+            : CameraUpdate.newLatLngBounds(
+                bounds,
+                left: 48,
+                right: 48,
+                top: 120,
+                bottom: mounted ? context.height * 0.25 + 48 : 48,
+              ),
       );
     }
 

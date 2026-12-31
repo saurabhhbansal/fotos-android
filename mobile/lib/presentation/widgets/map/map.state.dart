@@ -25,24 +25,28 @@ abstract class MapState with _$MapState {
     @Default(false) bool withPartners,
     @Default(0) int relativeDays,
     @Default(TimeRange()) TimeRange timeRange,
+    String? albumId,
   }) = _MapState;
 
   // We only care about bounds changes, overriding Freezed
   @override
   bool operator ==(covariant MapState other) {
-    return bounds == other.bounds;
+    return bounds == other.bounds && albumId == other.albumId;
   }
 
   @override
-  int get hashCode => bounds.hashCode;
+  int get hashCode => Object.hash(bounds, albumId);
 
-  TimelineMapOptions toOptions() => TimelineMapOptions(
-    bounds: bounds,
-    onlyFavorites: onlyFavorites,
-    withPartners: withPartners,
-    relativeDays: relativeDays,
-    timeRange: timeRange,
-  );
+  // (the filters are for the map of the library)
+  TimelineMapOptions toOptions() => albumId != null
+      ? TimelineMapOptions(bounds: bounds, albumId: albumId)
+      : TimelineMapOptions(
+          bounds: bounds,
+          onlyFavorites: onlyFavorites,
+          withPartners: withPartners,
+          relativeDays: relativeDays,
+          timeRange: timeRange,
+        );
 }
 
 class MapStateNotifier extends Notifier<MapState> {
@@ -54,6 +58,13 @@ class MapStateNotifier extends Notifier<MapState> {
     }
     state = state.copyWith(bounds: bounds);
     return true;
+  }
+
+  /// Shows only one album, or with null the library. Returns what was shown before.
+  String? showAlbum(String? albumId) {
+    final before = state.albumId;
+    state = state.copyWith(albumId: albumId);
+    return before;
   }
 
   void switchTheme(ThemeMode mode) {

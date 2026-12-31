@@ -584,7 +584,7 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
         ),
       ])
       ..where(
-        _db.remoteAssetEntity.ownerId.isIn(userId) &
+        _db.isOnMap(userId, options.albumId) &
             _db.remoteExifEntity.inBounds(options.bounds) &
             _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline) &
             _db.remoteAssetEntity.deletedAt.isNull(),
@@ -636,7 +636,7 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
             ),
           ])
           ..where(
-            _db.remoteAssetEntity.ownerId.isIn(userId) &
+            _db.isOnMap(userId, options.albumId) &
                 _db.remoteExifEntity.inBounds(options.bounds) &
                 _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline) &
                 _db.remoteAssetEntity.deletedAt.isNull(),

@@ -59,7 +59,8 @@ extension AlbumComments on List<AlbumComment> {
 }
 
 /// Whether photos of this album can be liked and commented on
-bool canTalk(RemoteAlbum? album) => album != null && SharedAlbums.isId(album.id);
+bool canTalk(RemoteAlbum? album) =>
+    album != null && SharedAlbums.isId(album.id) && album.ownerId != SharedAlbums.icloudId;
 
 /// Likes and comments of a shared album, kept in Drime
 final albumTalkProvider = AsyncNotifierProvider.autoDispose.family<AlbumTalkNotifier, List<AlbumComment>, String>(

@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/presentation/widgets/album/album_folders.widget.dart';
 import 'package:immich_mobile/presentation/widgets/album/album_selector.widget.dart';
 import 'package:immich_mobile/providers/album_talk.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
@@ -66,13 +67,29 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
                 onPressed: () => context.pushRoute(ActivitiesRoute()),
                 icon: const Icon(Icons.notifications_none_rounded),
               ),
-            PopupMenuButton<bool>(
-              tooltip: context.t.create_album,
+            PopupMenuButton<VoidCallback>(
+              tooltip: context.t.create,
               icon: const Icon(Icons.add_rounded),
-              onSelected: (isShared) => context.pushRoute(CreateAlbumRoute(isShared: isShared)),
+              onSelected: (action) => action(),
               itemBuilder: (_) => [
-                PopupMenuItem(value: false, child: Text(context.t.new_album)),
-                if (DrimeService.isRunning) PopupMenuItem(value: true, child: Text(context.t.new_shared_album)),
+                PopupMenuItem(
+                  value: () => unawaited(context.pushRoute(CreateAlbumRoute())),
+                  child: Text(context.t.new_album),
+                ),
+                if (DrimeService.isRunning) ...[
+                  PopupMenuItem(
+                    value: () => unawaited(context.pushRoute(CreateAlbumRoute(isShared: true))),
+                    child: Text(context.t.new_shared_album),
+                  ),
+                  PopupMenuItem(
+                    value: () => unawaited(context.pushRoute(SmartAlbumEditRoute())),
+                    child: Text(context.t.new_smart_album),
+                  ),
+                ],
+                PopupMenuItem(
+                  value: () => unawaited(newAlbumFolder(context, ref)),
+                  child: Text(context.t.new_album_folder),
+                ),
               ],
             ),
           ],

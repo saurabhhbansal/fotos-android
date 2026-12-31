@@ -10,9 +10,11 @@ import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/album/add_to_album.dart';
+import 'package:immich_mobile/presentation/widgets/album/album_folders.widget.dart';
 import 'package:immich_mobile/presentation/widgets/album/pending_uploads_banner.widget.dart';
 import 'package:immich_mobile/presentation/widgets/album/save_shared.dart';
 import 'package:immich_mobile/presentation/widgets/bottom_sheet/remote_album_bottom_sheet.widget.dart';
+import 'package:immich_mobile/presentation/widgets/map/album_map.dart';
 import 'package:immich_mobile/presentation/widgets/remote_album/album_option.widget.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
@@ -251,7 +253,11 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
               onTogglePinned: isOwner ? () => togglePinned() : null,
               // what is shared is never in All Photos
               onToggleExcludedFromTimeline: isShared ? null : () => toggleExcludedFromTimeline(),
-              onShowOptions: () => context.pushRoute(AlbumOptionsRoute(album: _album)),
+              onShowOptions: _album.ownerId == SharedAlbums.icloudId
+                  ? null
+                  : () => context.pushRoute(AlbumOptionsRoute(album: _album)),
+              onMoveToFolder: () => unawaited(moveAlbumToFolder(context, ref, _album)),
+              onShowMap: () => unawaited(showAlbumOnMap(context, ref, _album)),
             ),
             onEditTitle: isOwner ? () => showEditTitleAndDescription(context) : null,
             onActivity: () => showActivity(context),
@@ -429,6 +435,8 @@ class _AlbumKebabMenu extends ConsumerWidget {
   final VoidCallback? onTogglePinned;
   final VoidCallback? onToggleExcludedFromTimeline;
   final VoidCallback? onShowOptions;
+  final VoidCallback? onMoveToFolder;
+  final VoidCallback? onShowMap;
 
   const _AlbumKebabMenu({
     required this.album,
@@ -440,6 +448,8 @@ class _AlbumKebabMenu extends ConsumerWidget {
     this.onTogglePinned,
     this.onToggleExcludedFromTimeline,
     this.onShowOptions,
+    this.onMoveToFolder,
+    this.onShowMap,
   });
 
   double _calculateScrollProgress(FlexibleSpaceBarSettings? settings) {
@@ -487,6 +497,8 @@ class _AlbumKebabMenu extends ConsumerWidget {
       onToggleExcludedFromTimeline: onToggleExcludedFromTimeline,
       isExcludedFromTimeline: album.isExcludedFromTimeline,
       onShowOptions: onShowOptions,
+      onMoveToFolder: onMoveToFolder,
+      onShowMap: onShowMap,
     );
   }
 }

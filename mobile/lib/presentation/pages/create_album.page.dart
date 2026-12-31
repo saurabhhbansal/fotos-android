@@ -8,6 +8,7 @@ import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/album/add_to_album.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
+import 'package:immich_mobile/providers/album_lists.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
@@ -19,7 +20,10 @@ class CreateAlbumPage extends ConsumerStatefulWidget {
   /// One that is shared through Drime, without an album in the library
   final bool isShared;
 
-  const CreateAlbumPage({super.key, this.isShared = false});
+  /// Where it goes
+  final String? folderId;
+
+  const CreateAlbumPage({super.key, this.isShared = false, this.folderId});
 
   @override
   ConsumerState<CreateAlbumPage> createState() => _CreateAlbumPageState();
@@ -202,6 +206,9 @@ class _CreateAlbumPageState extends ConsumerState<CreateAlbumPage> {
         return;
       }
 
+      if (widget.folderId case final folder?) {
+        ref.read(albumFoldersProvider.notifier).move(album.id, to: folder);
+      }
       unawaited(context.replaceRoute(RemoteAlbumRoute(album: album)));
     } catch (error) {
       if (!mounted) {

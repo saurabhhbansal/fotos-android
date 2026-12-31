@@ -74,7 +74,7 @@ extension _Talk on DrimeServer {
   /// note it was the owner of the album.
   List<Map<String, Object?>> _events(String? only) {
     final events = <(DateTime, Map<String, Object?>)>[];
-    for (final album in shared.albums) {
+    for (final album in shared.albums.where((album) => !album.isSynced)) {
       final id = _Shared.sharedId(album);
       if (only != null && only != id) {
         continue;

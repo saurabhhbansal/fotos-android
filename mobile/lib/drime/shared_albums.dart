@@ -8,6 +8,7 @@ import 'package:immich_mobile/drime/drime_library.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_sharing.dart';
 import 'package:immich_mobile/drime/shared_notes.dart';
+import 'package:immich_mobile/drime/synced_album.dart';
 
 /// Somebody a shared album is shared with. `canEdit` null: Drime did not say
 typedef SharedPerson = ({int? id, String email, String? name, bool? canEdit});
@@ -16,6 +17,9 @@ class SharedAlbum {
   final int folder;
   final String hash;
   final bool isMine;
+
+  /// The copy of an iCloud Shared Album that the iPhone app keeps in Drime. Here it is only shown.
+  final bool isSynced;
   String name;
 
   /// null: Drime did not say; it decides when adding is tried
@@ -48,6 +52,7 @@ class SharedAlbum {
     required this.isMine,
     required this.name,
     required this.changed,
+    this.isSynced = false,
     this.canAdd,
     this.owner,
     this.people = const [],
@@ -69,6 +74,7 @@ class SharedAlbum {
     'folder': folder,
     'hash': hash,
     'mine': isMine,
+    'synced': isSynced,
     'name': name,
     'canAdd': canAdd,
     'owner': owner == null ? null : {'id': owner!.id, 'email': owner!.email, 'name': owner!.name},
@@ -91,6 +97,7 @@ class SharedAlbum {
     folder: json['folder'] as int,
     hash: json['hash'] as String,
     isMine: json['mine'] == true,
+    isSynced: json['synced'] == true,
     name: json['name'] as String,
     canAdd: json['canAdd'] as bool?,
     owner: switch (json['owner']) {
@@ -162,6 +169,9 @@ class SharedAlbums {
   /// Whether this is the ID of a shared album in the app
   static bool isId(String id) => id.startsWith('00000000-0000-4000-8005-');
 
+  /// Whom the copies of iCloud Shared Albums belong to in the app
+  static const icloudId = '00000000-0000-4000-8006-000000000001';
+
   /// The checksums of what is in shared albums begin with this in the app: it is no photo of the library.
   static const copyMark = 'drime:';
 
@@ -172,6 +182,7 @@ class SharedAlbums {
   /// Every folder ever seen as a shared album
   Set<int> _folders = {};
   final Map<int, SharedNotes?> _notes = {};
+  final Map<int, SyncedAlbum?> _syncedNotes = {};
   final Set<int> _withNotes = {};
   DateTime? _refreshed;
   Future<void>? _running;
@@ -264,6 +275,7 @@ class SharedAlbums {
     _albums = [];
     _folders = {};
     _notes.clear();
+    _syncedNotes.clear();
     _withNotes.clear();
     _byId = null;
     _refreshed = null;
@@ -309,13 +321,20 @@ class SharedAlbums {
     String? trouble;
     try {
       final known = {for (final album in _albums) album.folder};
-      final own = await _ownFolders();
+      final home = await _home(create: false);
+      final own = home == null ? const <DrimeEntry>[] : await _ownFolders(home);
       final list = <SharedAlbum>[for (final folder in own) await _read(folder, isMine: true)];
       try {
         list.addAll(await _others({for (final folder in own) folder.id}));
       } on DrimeException catch (error) {
         trouble = explain(error);
-        list.addAll(_albums.where((album) => !album.isMine));
+        list.addAll(_albums.where((album) => !album.isMine && !album.isSynced));
+      }
+      try {
+        list.addAll(home == null ? const [] : await _syncedAlbums(home));
+      } on DrimeException catch (error) {
+        trouble ??= explain(error);
+        list.addAll(_albums.where((album) => album.isSynced));
       }
       if (generation != _generation) {
         return;
@@ -345,6 +364,53 @@ class SharedAlbums {
       _refreshed = _now();
     }
     problem = trouble;
+  }
+
+  /// iCloud Shared Albums, as the iPhone app copied them to Drime (`AlbumSync.swift`). What isn't in its notes is no
+  /// photo of the album.
+  Future<List<SharedAlbum>> _syncedAlbums(DrimeEntry home) async {
+    final root = await api.findFolder(SyncedAlbum.folderName, home);
+    if (root == null) {
+      return const [];
+    }
+    final albums = <SharedAlbum>[];
+    for (final folder in (await api.children(root, type: 'folder')).where((entry) => entry.isFolder)) {
+      // never a backup, also when nothing is known about it
+      _folders.add(folder.id);
+      final files = await api.children(folder);
+      final file = files
+          .where((file) => SyncedAlbum.isFile(file))
+          .fold<DrimeEntry?>(null, (newest, file) => newest == null || newest.id < file.id ? file : newest);
+      if (file == null) {
+        continue;
+      }
+      if (!_syncedNotes.containsKey(file.id)) {
+        _syncedNotes[file.id] = SyncedAlbum.read(await _content(file, SyncedAlbum.maxBytes));
+      }
+      final notes = _syncedNotes[file.id];
+      final photos = notes?.photos(files) ?? const [];
+      if (notes == null || photos.isEmpty) {
+        continue;
+      }
+      final before = album(folder.id);
+      albums.add(
+        SharedAlbum(
+          folder: folder.id,
+          hash: folder.hash,
+          isMine: false,
+          isSynced: true,
+          name: SharedText.title(notes.title, 'Shared Album'),
+          canAdd: false,
+          owner: (id: null, email: '', name: 'iCloud'),
+          arePeopleKnown: true,
+          photos: photos,
+          isPinned: before?.isPinned ?? false,
+          order: before?.order,
+          changed: _changed(folder, [for (final photo in photos) photo.entry], before),
+        ),
+      );
+    }
+    return albums;
   }
 
   Future<List<SharedAlbum>> _others(Set<int> own) async {
@@ -397,7 +463,7 @@ class SharedAlbums {
           if (!foreign.contains(entry.id)) (entry: entry, content: await api.children(entry)),
       ];
       bool isOurs(DrimeEntry entry) =>
-          const {folderName, 'Synced Albums', 'AI Assistants', 'AI Assistants (Android)'}.contains(entry.name) ||
+          const {folderName, SyncedAlbum.folderName, 'AI Assistants', 'AI Assistants (Android)'}.contains(entry.name) ||
           entry.name.startsWith('analysis-v');
       final ours =
           own.where((folder) => folder.content.any(isOurs)).firstOrNull ??
@@ -424,8 +490,8 @@ class SharedAlbums {
     return create ? api.folder(folderName, home) : api.findFolder(folderName, home);
   }
 
-  Future<List<DrimeEntry>> _ownFolders() async {
-    final root = await _root(create: false);
+  Future<List<DrimeEntry>> _ownFolders([DrimeEntry? home]) async {
+    final root = home == null ? await _root(create: false) : await api.findFolder(folderName, home);
     if (root == null) {
       return const [];
     }
@@ -515,17 +581,21 @@ class SharedAlbums {
 
   Future<SharedNotes?> _note(DrimeEntry file) async {
     if (!_notes.containsKey(file.id)) {
-      final response = await api.download(file.hash);
-      final bytes = <int>[];
-      await for (final part in response) {
-        bytes.addAll(part);
-        if (bytes.length > SharedNotes.maxBytes) {
-          break;
-        }
-      }
-      _notes[file.id] = SharedNotes.read(bytes);
+      _notes[file.id] = SharedNotes.read(await _content(file, SharedNotes.maxBytes));
     }
     return _notes[file.id];
+  }
+
+  /// Not much more than [most] of it
+  Future<List<int>> _content(DrimeEntry file, int most) async {
+    final bytes = <int>[];
+    await for (final part in await api.download(file.hash)) {
+      bytes.addAll(part);
+      if (bytes.length > most) {
+        break;
+      }
+    }
+    return bytes;
   }
 
   static Iterable<DrimeEntry> _noteFiles(List<DrimeEntry> files) => files.where(
@@ -785,8 +855,13 @@ class SharedAlbums {
 
   /// Gives up access to somebody else's album.
   Future<void> leave(int folder) async {
-    if (require(folder).isMine) {
-      throw const DrimeException(409, 'This is your own album.');
+    if (require(folder) case final album when album.isMine || album.isSynced) {
+      throw DrimeException(
+        409,
+        album.isMine
+            ? 'This is your own album.'
+            : 'This album comes from iCloud. It can only be changed on your iPhone.',
+      );
     }
     await api.leaveShare(folder);
     _albums = _albums.where((album) => album.folder != folder).toList();
@@ -1057,6 +1132,9 @@ class SharedAlbums {
   Future<Set<int>> _remove(int folder, Iterable<int> ids) async {
     final me = _me;
     final album = require(folder);
+    if (album.isSynced) {
+      return const {};
+    }
     final chosen = ids.where((id) => mayRemove(album, id)).toSet();
     final wanted = {
       for (final photo in album.photos)

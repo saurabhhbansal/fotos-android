@@ -440,6 +440,8 @@ class DrimeServer {
         return _featured(request);
       case 'POST /api/drime/categories':
         return _categories(request);
+      case 'POST /api/drime/find':
+        return _findAll(request);
       case 'POST /api/drime/share':
         return _share(request);
       case 'POST /api/drime/agents' when _agents != null:

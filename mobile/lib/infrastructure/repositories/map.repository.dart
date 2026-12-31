@@ -18,7 +18,7 @@ class MapRepository extends DatabaseAccessor<Drift> with $MapRepositoryMixin {
     assetFilter: (row) {
       Expression<bool> condition =
           row.deletedAt.isNull() &
-          row.ownerId.isIn(ownerIds) &
+          _db.isOnMap(ownerIds, options.albumId) &
           _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline);
 
       if (options.onlyFavorites) {
@@ -78,6 +78,17 @@ class MapRepository extends DatabaseAccessor<Drift> with $MapRepositoryMixin {
       return Marker(assetId: row.read(assetId)!, location: LatLng(row.read(latitude)!, row.read(longitude)!));
     }, growable: false);
   }
+}
+
+extension MapOwner on Drift {
+  /// The photos of an album, or those of [ownerIds]
+  Expression<bool> isOnMap(List<String> ownerIds, String? albumId) => albumId == null
+      ? remoteAssetEntity.ownerId.isIn(ownerIds)
+      : remoteAssetEntity.id.isInQuery(
+          remoteAlbumAssetEntity.selectOnly()
+            ..addColumns([remoteAlbumAssetEntity.assetId])
+            ..where(remoteAlbumAssetEntity.albumId.equals(albumId)),
+        );
 }
 
 extension MapBounds on $RemoteExifEntityTable {

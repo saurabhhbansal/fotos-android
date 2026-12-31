@@ -146,3 +146,7 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
   unless somebody takes it off by hand (`BackupScope.savedFolder`).
 - An album can't be sorted by hand; the iPhone app can't do that either.
 - `packages/ok_http` is a copy of the published package with one change: the request objects are held until Java is done with them.
+- Smart albums and folders for albums are kept on the phone for each account (`StoreKey.smartAlbums`, `albumFolders`), as on the iPhone. The
+  server looks up what fits (`/api/drime/find`), each rule on its own, and only what fits all of them counts.
+- iCloud Shared Albums that the iPhone app copied to "Synced Albums" are listed with the shared albums, only for looking (`synced_album.dart`).
+  They belong to `SharedAlbums.icloudId` in the app, and their files never count as a backup.

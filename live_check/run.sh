@@ -4,7 +4,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/lib/drime/smart" "$work/lib/drime/agents" "$work/bin"
-cp "$here"/../mobile/lib/drime/drime_{api,details,library,media_details,oauth,place_names,devices,records,server,server_agents,server_categories,server_devices,server_duplicates,server_edits,server_featured,server_library,server_shared,server_smart,server_talk,sharing}.dart "$here"/../mobile/lib/drime/{album_talk,album_talk_rules,category_rules,device_list,edit_recipe,featured_rules,gallery_hearts,shared_albums,shared_notes}.dart "$work/lib/drime/"
+cp "$here"/../mobile/lib/drime/drime_{api,details,library,media_details,oauth,place_names,devices,records,server,server_agents,server_categories,server_devices,server_duplicates,server_edits,server_featured,server_library,server_shared,server_smart,server_talk,sharing}.dart "$here"/../mobile/lib/drime/{album_talk,album_talk_rules,category_rules,device_list,edit_recipe,featured_rules,gallery_hearts,shared_albums,shared_notes,synced_album}.dart "$work/lib/drime/"
 cp "$here"/../mobile/lib/drime/smart/*.dart "$work/lib/drime/smart/"
 cp "$here"/../mobile/lib/drime/agents/*.dart "$work/lib/drime/agents/"
 rm "$work/lib/drime/smart/smart_phone.dart" # needs a phone

@@ -572,8 +572,7 @@ extension _Photos on DrimeServer {
   }
 
   /// The newest first, or with [isSmart] what fits the sentence, or another photo, best
-  Future<void> _search(HttpRequest request, {bool isSmart = false}) async {
-    final body = await DrimeServer._body(request);
+  Future<List<DrimeItem>> _find(Map<String, dynamic> body, {bool isSmart = false}) async {
     _smart?.settle();
     final inAlbum = {for (final album in _notes.sets(DrimeNotes.albums)) ...album.photos};
     // a day as the person sees it here, to compare with the clock where the photo was taken
@@ -590,6 +589,17 @@ extension _Photos on DrimeServer {
 
     final people = (body['personIds'] as List? ?? const []).cast<String>();
     final withPeople = people.isEmpty ? null : _photosOf(people);
+    Future<Set<int>?> ofKind(String key) async {
+      final kinds = (body[key] as List? ?? const []).cast<String>();
+      if (kinds.isEmpty) {
+        return null;
+      }
+      final all = await _kinds();
+      return {for (final kind in kinds) ...?all[PhotoKind.values.asNameMap()[kind]]};
+    }
+
+    final ofKinds = await ofKind('kinds');
+    final notOfKinds = await ofKind('notKinds');
     final written = SmartStore.fold('${body['ocr'] ?? ''}').trim();
     final texts = written.isEmpty ? const <int, String>{} : _smart?.store.texts ?? const {};
     Map<int, double>? scores;
@@ -630,7 +640,9 @@ extension _Photos on DrimeServer {
               has(item.entry.name, 'originalFileName') &&
               has(_notes.photo(item.entry, 'description'), 'description') &&
               (body['type'] == null || body['type'] == (item.isVideo ? 'VIDEO' : 'IMAGE')) &&
-              (body['isFavorite'] != true || _isFavorite(item)) &&
+              (body['isFavorite'] == null || body['isFavorite'] == _isFavorite(item)) &&
+              (ofKinds == null || ofKinds.contains(item.entry.id)) &&
+              !(notOfKinds?.contains(item.entry.id) ?? false) &&
               (body['isNotInAlbum'] != true || !inAlbum.contains(item.entry.id)) &&
               (body['rating'] == null || body['rating'] == _notes.photo(item.entry, 'rating')) &&
               (after == null || !_clock(item).isBefore(after)) &&
@@ -646,6 +658,23 @@ extension _Photos on DrimeServer {
       };
       mergeSort(found, compare: (a, b) => score(b).compareTo(score(a)));
     }
+    return found;
+  }
+
+  /// The IDs of what fits every one of these searches, for smart albums. Without any it is nothing.
+  Future<void> _findAll(HttpRequest request) async {
+    final all = ((await DrimeServer._body(request))['all'] as List? ?? const []).cast<Map<String, dynamic>>();
+    List<String>? ids;
+    for (final filter in all) {
+      final found = {for (final item in await _find(filter)) _Smart._assetId(item)};
+      ids = ids == null ? found.toList() : ids.where(found.contains).toList();
+    }
+    await DrimeServer._reply(request, {'ids': ids ?? const <String>[]});
+  }
+
+  Future<void> _search(HttpRequest request, {bool isSmart = false}) async {
+    final body = await DrimeServer._body(request);
+    final found = await _find(body, isSmart: isSmart);
     final size = max(1, (body['size'] as num? ?? 250).toInt());
     final page = max(1, (body['page'] as num? ?? 1).toInt());
     final shown = found.skip((page - 1) * size).take(size);

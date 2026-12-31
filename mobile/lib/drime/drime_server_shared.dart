@@ -45,7 +45,9 @@ extension _Shared on DrimeServer {
     }
   }
 
-  String _ownerOf(SharedAlbum album) => album.isMine
+  String _ownerOf(SharedAlbum album) => album.isSynced
+      ? SharedAlbums.icloudId
+      : album.isMine
       ? DrimeServer.userId(_account!.id)
       : _personId(album.owner?.id, album.owner?.email ?? 'folder ${album.folder}');
 

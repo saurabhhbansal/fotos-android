@@ -26,6 +26,7 @@ import 'package:immich_mobile/drime/smart/analysis_copy.dart';
 import 'package:immich_mobile/drime/smart/analysis_parts.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
+import 'package:immich_mobile/drime/smart_album.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
@@ -1855,6 +1856,74 @@ void main() {
       return [for (final row in rows) row.assetId];
     }
 
+    test('iCloud albums that the iPhone copied to Drime are shown, and can only be looked at', () async {
+      final own = drime.folder('Fotos');
+      drime.folder('Shared', own);
+      final folder = drime.folder('Goa 2', drime.folder('Synced Albums', own));
+      final photo = drime.file('IMG_1.HEIC', folder, [1], mime: 'image/heic', taken: DateTime.utc(2026));
+      final motion = drime.file('IMG_1.MOV', folder, [2], mime: 'video/quicktime', taken: DateTime.utc(2026));
+      final later = drime.file('b.jpg', folder, [3], taken: DateTime.utc(2026));
+      drime.file('stranger.jpg', folder, [4], taken: DateTime.utc(2026));
+      Map<String, Object?> item(int entry, DateTime taken, {bool chosen = true, int? live}) => {
+        'lid': '$entry',
+        'taken': taken.millisecondsSinceEpoch / 1000,
+        'video': false,
+        'chosen': chosen,
+        'offset': 3600,
+        'entry': entry,
+        'liveEntry': live,
+      };
+      final notes = {
+        'version': 1,
+        'id': 'x',
+        'localID': 'y',
+        'title': 'Goa: together',
+        'everything': true,
+        'items': [
+          item(later.id, taken.add(const Duration(days: 1))),
+          item(photo.id, taken, live: motion.id),
+          item(999, taken),
+        ],
+      };
+      drime.file('fotos-album-sync.json', folder, utf8.encode(jsonEncode(notes)), mime: 'application/json');
+      await syncNow();
+      await server.shared.refresh(force: true);
+      await syncNow();
+
+      final album = (await ctx.db.select(ctx.db.remoteAlbumEntity).get()).single;
+      expect(album.name, 'Goa: together');
+      final users = await (ctx.db.select(
+        ctx.db.remoteAlbumUserEntity,
+      )..where((row) => row.albumId.equals(album.id))).get();
+      expect(
+        {for (final user in users) user.userId: user.role.name},
+        {SharedAlbums.icloudId: 'owner', DrimeServer.userId(7): 'viewer'},
+      );
+      expect(await appAlbum(album.id), unorderedEquals([photo.id, later.id].map(DrimeServer.assetId)));
+      final assets = await ctx.db.select(ctx.db.remoteAssetEntity).get();
+      final shown = assets.singleWhere((asset) => asset.name == 'IMG_1.HEIC');
+      expect((shown.createdAt.toUtc(), shown.livePhotoVideoId), (taken, DrimeServer.assetId(motion.id)));
+      final copy = DrimeEntry(id: photo.id, name: photo.name, type: 'image', hash: '', parentId: folder.id);
+      expect(server.shared.holds(copy), isTrue, reason: 'never a backup');
+
+      final files = drime.files.values.where((file) => file.parent == folder.id && !file.trashed).length;
+      for (final (method, path, body) in [
+        ('DELETE', '', const <String, Object?>{}),
+        ('PATCH', '', {'albumName': 'Mine'}),
+      ]) {
+        final request = http.Request(method, uri('/api/albums/${album.id}$path'))..body = jsonEncode(body);
+        expect((await client.send(request)).statusCode, isNot(anyOf(200, 204)));
+      }
+      final gone = await server.shared.remove(folder.id, [photo.id]);
+      expect(gone, isEmpty);
+      expect(drime.files.values.where((file) => file.parent == folder.id && !file.trashed), hasLength(files));
+      expect(folder.trashed, isFalse);
+
+      // the next start knows it before Drime was asked
+      final kept = jsonDecode(File('${directory.path}/shared-albums.json').readAsStringSync()) as Map<String, dynamic>;
+      expect(SharedAlbum.fromJson((kept['albums'] as List).single as Map<String, dynamic>).isSynced, isTrue);
+    });
+
     test('an album of the library is copied by Drime and shared, and is in no timeline', () async {
       final photo = drime.file('IMG_1.HEIC', phone, [1], mime: 'image/heic', taken: taken);
       drime.file('IMG_1.MOV', phone, [2], mime: 'video/quicktime', taken: taken);
@@ -3362,6 +3431,29 @@ void main() {
       expect(await find({'country': 'Australia'}), ['b.mov']);
       expect(await find({'make': 'Samsung'}), ['a.jpg']);
       expect(await find({'make': 'Nobody'}), isEmpty);
+
+      // the rules of a smart album: all of them
+      Future<List<String>> fitting(List<SmartRule> rules) async {
+        final filters = SmartAlbum(id: '1', rules: rules).filters(DateTime(2026, 5, 10));
+        final response = await client.post(uri('/api/drime/find'), body: jsonEncode({'all': filters}));
+        final ids = (jsonDecode(response.body)['ids'] as List).toSet();
+        return [
+          for (final file in drime.files.values)
+            if (ids.contains(DrimeServer.assetId(file.id))) file.name,
+        ];
+      }
+
+      expect(await fitting(const [SmartRule(field: .photo)]), ['a.jpg', 'c.jpg']);
+      expect(await fitting(const [SmartRule(field: .video), SmartRule(field: .country, text: 'Australia')]), ['b.mov']);
+      expect(await fitting(const [SmartRule(field: .photo), SmartRule(field: .video)]), isEmpty);
+      expect(await fitting(const [SmartRule(field: .lastDays, days: 15)]), ['a.jpg', 'b.mov']);
+      expect(await fitting([SmartRule(field: .between, to: DateTime(2026, 4, 2))]), ['c.jpg']);
+      expect(await fitting(const [SmartRule(field: .filename, text: ' A.JP ')]), ['a.jpg']);
+      expect(await fitting(const [SmartRule(field: .kind, text: 'videos')]), ['b.mov']);
+      expect(await fitting(const [SmartRule(field: .live, isOn: false), SmartRule(field: .photo)]), ['a.jpg', 'c.jpg']);
+      expect(await fitting(const [SmartRule(isOn: false)]), hasLength(3));
+      expect(await fitting(const [SmartRule()]), isEmpty);
+      expect(await fitting(const [SmartRule(field: .city)]), isEmpty, reason: 'a rule left empty is none');
       final countries = await client.get(uri('/api/search/suggestions?type=country'));
       expect(jsonDecode(countries.body), ['Australia', 'India']);
       final cities = await client.get(uri('/api/search/suggestions?type=city&country=Australia'));

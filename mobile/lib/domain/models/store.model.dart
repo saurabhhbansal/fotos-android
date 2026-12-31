@@ -18,6 +18,9 @@ enum StoreKey<T> {
   // missing in Drime must not take the copy on the phone along.
   manageLocalMediaAndroid<bool>._(137),
   deleteWithoutAsking<bool>._(2001),
+  // `AlbumFolder` and `SmartAlbum` of each account
+  albumFolders<String>._(2002),
+  smartAlbums<String>._(2003),
   // Read-only Mode settings
   readonlyModeEnabled<bool>._(138),
 

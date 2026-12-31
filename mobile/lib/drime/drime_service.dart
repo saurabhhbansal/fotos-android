@@ -532,6 +532,10 @@ class DrimeService {
   /// Photos worth another look, other ones each day
   Future<List<String>> featured() async => ((await call('featured'))['ids'] as List).cast<String>();
 
+  /// What fits every one of these searches (`SmartAlbum.filters`)
+  Future<List<String>> fitting(List<Map<String, Object?>> filters) async =>
+      filters.isEmpty ? const [] : ((await call('find', {'all': filters}))['ids'] as List).cast<String>();
+
   /// These don't come up there any more.
   Future<void> removeFromFeatured(List<String> ids) => call('featured', {'remove': ids});
 
