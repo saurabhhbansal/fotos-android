@@ -3,6 +3,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
+import 'package:immich_mobile/providers/backup/backup_album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 
 class BackupToggleButton extends ConsumerStatefulWidget {
@@ -40,6 +41,9 @@ class BackupToggleButtonState extends ConsumerState<BackupToggleButton> with Sin
   }
 
   Future<void> _onToggle(bool value) async {
+    if (value) {
+      await ref.read(backupAlbumProvider.notifier).ensureChoice();
+    }
     await ref.read(settingsProvider).write(.backupEnabled, value);
 
     setState(() {
@@ -61,9 +65,10 @@ class BackupToggleButtonState extends ConsumerState<BackupToggleButton> with Sin
 
     final iCloudProgress = ref.watch(backupProvider.select((state) => state.iCloudDownloadProgress));
 
-    final errorCount = ref.watch(backupProvider.select((state) => state.errorCount));
+    final errorCount = ref.watch(backupIssuesProvider).valueOrNull?.length ?? 0;
 
-    final isProcessing = uploadTasks.isNotEmpty || isSyncing || iCloudProgress.isNotEmpty;
+    final isProcessing =
+        uploadTasks.values.any((item) => item.isFailed != true) || isSyncing || iCloudProgress.isNotEmpty;
 
     return AnimatedBuilder(
       animation: _animationController,

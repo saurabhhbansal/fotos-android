@@ -13,6 +13,8 @@ class BackgroundWorkerPreferences(private val ctx: Context) {
     private const val SHARED_PREF_NOTIF_TITLE_KEY = "BackgroundWorker::notificationTitle"
     private const val SHARED_PREF_NOTIF_MSG_KEY = "BackgroundWorker::notificationMessage"
 
+    private const val SHARED_PREF_NOTIF_STOP_KEY = "BackgroundWorker::notificationStop"
+
     private const val DEFAULT_MIN_DELAY_SECONDS = 30L
     private const val DEFAULT_REQUIRE_CHARGING = false
     private const val DEFAULT_NOTIF_TITLE = "Uploading media"
@@ -42,10 +44,11 @@ class BackgroundWorkerPreferences(private val ctx: Context) {
     )
   }
 
-  fun updateNotificationConfig(title: String, message: String) {
+  fun updateNotificationConfig(title: String, message: String, stopLabel: String) {
     sp.edit {
       putString(SHARED_PREF_NOTIF_TITLE_KEY, title)
       putString(SHARED_PREF_NOTIF_MSG_KEY, message)
+      putString(SHARED_PREF_NOTIF_STOP_KEY, stopLabel)
     }
   }
 
@@ -55,6 +58,8 @@ class BackgroundWorkerPreferences(private val ctx: Context) {
     val message = sp.getString(SHARED_PREF_NOTIF_MSG_KEY, DEFAULT_NOTIF_MSG) ?: DEFAULT_NOTIF_MSG
     return Pair(title, message)
   }
+
+  fun getStopLabel(): String = sp.getString(SHARED_PREF_NOTIF_STOP_KEY, null) ?: "Stop"
 
   fun setLocked(paused: Boolean) {
     sp.edit {

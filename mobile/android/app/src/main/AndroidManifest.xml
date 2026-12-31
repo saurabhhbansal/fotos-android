@@ -22,6 +22,8 @@
   <!-- Foreground service permission -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+  <!-- a backup started with a tap, Android 14 and later -->
+  <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
 
   <application android:label="@string/app_name" android:name=".ImmichApp"
     android:icon="@mipmap/ic_launcher" android:requestLegacyExternalStorage="true"
@@ -34,6 +36,10 @@
       android:enabled="@bool/enable_system_foreground_service_default"
       android:exported="false"
       android:foregroundServiceType="dataSync|shortService" />
+
+    <service android:name=".background.BackupJobService" android:exported="false"
+      android:permission="android.permission.BIND_JOB_SERVICE" />
+    <receiver android:name=".background.BackupStopReceiver" android:exported="false" />
 
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
       android:theme="@style/LaunchTheme"

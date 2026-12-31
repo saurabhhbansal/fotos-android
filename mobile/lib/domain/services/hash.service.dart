@@ -115,17 +115,8 @@ class HashService {
       toHash.keys.toList(),
       allowNetworkAccess: album.backupSelection == BackupSelection.selected,
     );
-    assert(
-      hashResults.length == toHash.length,
-      "Hashes length does not match toHash length: ${hashResults.length} != ${toHash.length}",
-    );
 
     for (int i = 0; i < hashResults.length; i++) {
-      if (isCancelled) {
-        _log.warning("Hashing cancelled. Stopped processing batch.");
-        return;
-      }
-
       final hashResult = hashResults[i];
       if (hashResult.hash != null) {
         hashed[hashResult.assetId] = hashResult.hash!;
@@ -142,6 +133,10 @@ class HashService {
       await _trashedLocalAssetRepository.updateHashes(hashed);
     } else {
       await _localAssetRepository.updateHashes(hashed);
+    }
+    // what was read is kept, also when the reading was ended in the middle of the batch
+    if (hashResults.length < toHash.length) {
+      throw PlatformException(code: _kHashCancelledCode);
     }
   }
 }

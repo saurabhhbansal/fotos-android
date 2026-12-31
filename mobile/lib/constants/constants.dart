@@ -12,7 +12,7 @@ const int kSyncEventBatchSize = 5000;
 final DateTime kLocalAlbumNeverSynced = .utc(1);
 
 // Hash batch limits
-final int kBatchHashFileLimit = Platform.isIOS ? 32 : 512;
+final int kBatchHashFileLimit = Platform.isIOS ? 32 : 64;
 
 // Secure storage keys
 const String kSecuredPinCode = "secured_pin_code";

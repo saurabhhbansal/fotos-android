@@ -18,6 +18,7 @@ class AuthRepository {
 
   Future<void> clearLocalData() async {
     await SyncStreamRepository(_drift).reset();
+    await _drift.backupRepository.clearIssues();
   }
 
   bool getEndpointSwitchingFeature() {

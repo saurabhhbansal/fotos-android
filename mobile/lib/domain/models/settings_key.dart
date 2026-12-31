@@ -43,6 +43,9 @@ enum SettingsKey<T> {
   backupRequireCharging<bool>(),
   backupTriggerDelay<int>(),
   backupSyncAlbums<bool>(),
+  backupScope<String?>(),
+  backupDecided<bool>(),
+  backupContinue<bool>(),
 
   // Timeline
   timelineTilesPerRow<int>(),

@@ -194,9 +194,28 @@ def take_over():
     check('the account page says that this phone only looks', find('only shows your photos') is not None)
     tap('Back up from here')
     tap('^Confirm$')
-    time.sleep(2)
+    asked = lambda: find('Back up your photos to Drime') is not None
+    check('it asks whether to back up', until(asked, 30))
+    time.sleep(5)
+    shot('consent')
+    back()
+    check('and waits for the answer', asked())
+    check('nothing was sent before the answer', not backed_up(), len(backed_up()))
+    press(seek('^Back up to Drime$', 3))
+    time.sleep(3)
     check('and no longer does after taking over', find('only shows your photos') is None)
     back()
+
+
+def the_switch():
+    return next(node for node in nodes() if node[2].get('class') == 'android.widget.Switch')
+
+
+def turn():
+    # (the whole row says that it is the switch, but only the right end of it turns)
+    _, top, right, bottom = the_switch()[1]
+    shell(f'input tap {right - 150} {(top + bottom) // 2}')
+    time.sleep(2)
 
 
 def back_up():
@@ -205,25 +224,94 @@ def back_up():
     shot('backup')
     tap('^Select')
     time.sleep(3)
-    shot('backup-albums')
-    tap('Camera', 20)
-    time.sleep(1)
-    shot('backup-album-chosen')
+    shot('backup-folders')
+    check('the folders can be chosen', find('Camera') is not None)
     back()
-    time.sleep(3)
-    shot('backup-ready')
-    seek('^Enable backup')
-    switch = lambda: next(node for node in nodes() if node[2].get('class') == 'android.widget.Switch')
-    # (the whole row says that it is the switch, but only the right end of it turns)
-    _, top, right, bottom = switch()[1]
-    shell(f'input tap {right - 150} {(top + bottom) // 2}')
     time.sleep(2)
-    check('the backup is switched on', switch()[2].get('checked') == 'true')
+    seek('^Enable backup')
+    check('the backup is switched on', the_switch()[2].get('checked') == 'true')
     shot('backup-on')
     until(lambda: len(backed_up()) == 6, 180)
     check('all pictures of the phone are in Drime, byte for byte', len(backed_up()) == 6, len(backed_up()))
     shot('backed-up')
     back()
+
+
+def later(part):
+    """14 new pictures on the phone, in a folder that was not there before. Gives a count of those in Drime."""
+    files = sorted(pathlib.Path('pictures/later').iterdir())[part * 14:part * 14 + 14]
+    folder = f'/sdcard/Pictures/Later{part}'
+    shell(f'mkdir -p {folder}')
+    for file in files:
+        adb('push', str(file), folder)
+    shell('content call --uri content://media --method scan_volume --arg external_primary')
+    mine = {hashlib.sha256(file.read_bytes()).hexdigest() for file in files}
+    return lambda: len([1 for f in drime()['files'] if f['sha'] in mine])
+
+
+def in_front():
+    return APP in shell('dumpsys activity activities | grep -m1 ResumedActivity')
+
+
+def leave(what, count):
+    check(f'{what}: it runs', until(lambda: count() > 0, 90), count())
+    shell('input keyevent HOME')
+    time.sleep(1)
+    check(f'{what}: the app is left before the end', not in_front() and count() < 14, count())
+
+
+def leave_after_tap():
+    """Switched on by hand: goes on with a notification"""
+    tap('Backup|cloud|Back up')
+    seek('^Enable backup')
+    turn()
+    count = later(0)
+    time.sleep(3)
+    fresh()
+    tap('Backup|cloud|Back up')
+    time.sleep(5)
+    seek('^Enable backup')
+    drime('slow', ms=4000)
+    turn()
+    leave('started with a tap', count)
+    (OUT / 'job.txt').write_text(shell(f'dumpsys jobscheduler {APP}'))
+    told = lambda: re.search(r'\d+ of \d+ backed up', shell('dumpsys notification --noredact')) is not None
+    check('started with a tap: a notification shows how far it is', until(told, 20))
+    check('started with a tap: it goes on after the app was left', until(lambda: count() >= 14, 120) and not in_front(), count())
+    check('started with a tap: nothing is sent twice', count() == 14, count())
+    fresh()
+
+
+def leave_by_itself():
+    drime('slow', ms=4000)
+    count = later(1)
+    fresh()
+    leave('begun by itself', count)
+    check('begun by itself: it goes on after the app was left', until(lambda: count() >= 14, 180) and not in_front(), count())
+    check('begun by itself: nothing is sent twice', count() == 14, count())
+    services = shell(f'dumpsys activity services {APP}')
+    check('begun by itself: no foreground service', 'isForeground=true' not in services)
+
+
+def stop_in_notification():
+    drime('slow', ms=9000)
+    count = later(2)
+    fresh()
+    leave('to be stopped', count)
+    time.sleep(3)
+    shell('cmd statusbar expand-notifications')
+    time.sleep(2)
+    shot('notification')
+    tap('^Stop\\b', 10)
+    shell('cmd statusbar collapse')
+    # (Drime may still finish what it had received)
+    time.sleep(12)
+    before = count()
+    time.sleep(12)
+    check('Stop in the notification ends the backup', count() == before < 14, f'{before}, {count()}')
+    drime('slow', ms=0)
+    fresh()
+    check('and the rest goes when the app is opened again', until(lambda: count() >= 14, 120), count())
 
 
 def edit():
@@ -468,7 +556,7 @@ def run(*steps):
             fresh()
 
 
-run(sign_in, only_view, look_around, take_over, back_up, home, edit, home, collections, settings, assistants, search, hide, locked_folder, home, free_up, bring_back, duplicates, trash)
+run(sign_in, only_view, look_around, take_over, back_up, home, edit, home, collections, settings, assistants, search, hide, locked_folder, home, free_up, bring_back, duplicates, trash, fresh, leave_after_tap, leave_by_itself, stop_in_notification)
 check('nothing was asked of Drime that it does not know', not drime()['refused'], len(drime()['refused']))
 log = (OUT / 'logcat.txt').read_text(errors='replace')
 check('no crash', 'FATAL EXCEPTION' not in log and f'Fatal signal' not in log)

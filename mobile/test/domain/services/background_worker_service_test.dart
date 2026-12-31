@@ -112,8 +112,12 @@ void main() {
           any(),
           callbacks: any(named: 'callbacks'),
           useSequentialUpload: true,
+          isTimeUp: any(named: 'isTimeUp'),
         ),
-      ).thenAnswer((invocation) => uploads(invocation.namedArguments[#callbacks] as UploadCallbacks));
+      ).thenAnswer((invocation) async {
+        await uploads(invocation.namedArguments[#callbacks] as UploadCallbacks);
+        return true;
+      });
     }
 
     test('syncs again and adds the uploads to their albums when the run ends', () async {

@@ -10,6 +10,7 @@ import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/config/app_config.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/drime/drime_reconnect.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/codegen_loader.g.dart';
@@ -19,6 +20,7 @@ import 'package:immich_mobile/providers/app_life_cycle.provider.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
+import 'package:immich_mobile/providers/gallery_permission.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/phone_upkeep.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/providers/view_intent/view_intent_handler.provider.dart';
@@ -314,6 +316,7 @@ class SplashScreenPageState extends ConsumerState<SplashScreenPage> {
       final upkeep = ref.read(phoneUpkeepProvider);
       final viewIntentHandler = ref.read(viewIntentHandlerProvider);
       final authNotifier = ref.read(authProvider.notifier);
+      final galleryPermission = ref.read(galleryPermissionNotifier.notifier);
 
       unawaited(
         authNotifier
@@ -338,6 +341,10 @@ class SplashScreenPageState extends ConsumerState<SplashScreenPage> {
                 try {
                   wsProvider.connect();
                   unawaited(infoProvider.getServerInfo());
+
+                  if (SettingsRepository.instance.appConfig.backup.decided) {
+                    await galleryPermission.askAgain();
+                  }
 
                   bool syncSuccess = false;
                   await Future.wait([
@@ -385,7 +392,23 @@ class SplashScreenPageState extends ConsumerState<SplashScreenPage> {
 
     final reconnect = await ReconnectNotice.hasOpenedApp() ? const ReconnectRoute() : null;
     if (mounted && context.router.current.name == SplashScreenRoute.name) {
-      unawaited(context.router.replaceAll([const TabShellRoute(), ?widget.deepLink, ?reconnect]));
+      // the question whether to back up waits for its answer
+      final consent = await _needsConsent() ? const BackupConsentRoute() : null;
+      if (mounted) {
+        unawaited(context.router.replaceAll([const TabShellRoute(), ?widget.deepLink, ?consent, ?reconnect]));
+      }
+    }
+  }
+
+  Future<bool> _needsConsent() async {
+    if (SettingsRepository.instance.appConfig.backup.decided) {
+      return false;
+    }
+    try {
+      return (await DrimeService.instance.call('state'))['viewOnly'] != true;
+    } catch (error, stack) {
+      log.warning('Could not read the mode', error, stack);
+      return false;
     }
   }
 

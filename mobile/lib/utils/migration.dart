@@ -11,6 +11,7 @@ import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/app/settings.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/trashed_asset.drift.dart';
+import 'package:immich_mobile/domain/models/backup_scope.dart';
 import 'package:immich_mobile/domain/models/config/app_config.dart';
 import 'package:immich_mobile/domain/models/log.model.dart';
 import 'package:immich_mobile/domain/models/settings_key.dart';
@@ -31,7 +32,7 @@ import 'package:immich_mobile/providers/album/album_sort_by_options.provider.dar
 import 'package:immich_mobile/utils/datetime_helpers.dart';
 import 'package:logging/logging.dart';
 
-const int targetVersion = 30;
+const int targetVersion = 31;
 
 Future<void> migrateDatabaseIfNeeded(
   Drift drift,
@@ -64,6 +65,10 @@ Future<void> migrateDatabaseIfNeeded(
 
   if (version < 30) {
     await _migrateTo30(drift);
+  }
+
+  if (version < 31) {
+    await migrateBackupScope(drift);
   }
 
   if (storedVersion == null) {
@@ -154,6 +159,25 @@ Future<void> _migrateTo29(BackgroundWorkerFgHostApi backgroundWorkerApi) async {
 Future<void> _migrateTo30(Drift drift) async {
   if (CurrentPlatform.isAndroid) {
     await LocalAlbumRepository(drift).resetSync();
+  }
+}
+
+/// Until now only ticked folders were backed up: that stays so. Who already uses the app is not asked about the backup again.
+Future<void> migrateBackupScope(Drift drift) async {
+  try {
+    final settings = SettingsRepository.instance;
+    await settings.refresh();
+    final folders = await LocalAlbumRepository(drift).getAll();
+    final scope = BackupScope.ofFolders(folders, isEnabled: settings.appConfig.backup.enabled);
+    if (scope != null && settings.appConfig.backup.scope == null) {
+      await settings.write(SettingsKey.backupScope, scope.write());
+    }
+    if (Store.tryGet(StoreKey.accessToken) != null) {
+      await settings.write(SettingsKey.backupDecided, true);
+    }
+  } catch (error, stackTrace) {
+    // the ticked folders are still there, and count as the choice (`backupScopeProvider`)
+    Logger('Migration').warning("Error migrating the choice of folders", error, stackTrace);
   }
 }
 

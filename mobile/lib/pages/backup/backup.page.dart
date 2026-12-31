@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_view_only.dart';
@@ -12,21 +11,25 @@ import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/pages/backup/backup_album_selection.page.dart';
 import 'package:immich_mobile/presentation/widgets/backup/backup_toggle_button.widget.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/backup/backup_album.provider.dart';
+import 'package:immich_mobile/providers/backup/photo_access.provider.dart';
+import 'package:immich_mobile/providers/gallery_permission.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/permission.provider.dart';
 import 'package:immich_mobile/providers/sync_status.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
+import 'package:immich_mobile/services/keep_awake.dart';
 import 'package:immich_mobile/widgets/backup/backup_info_card.dart';
+import 'package:immich_mobile/widgets/backup/photo_access_card.dart';
 import 'package:immich_ui/immich_ui.dart';
 import 'package:logging/logging.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 
 @RoutePage()
 class BackupPage extends ConsumerStatefulWidget {
@@ -43,7 +46,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   void initState() {
     super.initState();
 
-    unawaited(WakelockPlus.enable());
+    KeepAwake.set(this, isOn: true);
 
     final currentUser = ref.read(currentUserProvider);
     if (currentUser == null) {
@@ -68,20 +71,16 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 
   @override
   void dispose() {
+    KeepAwake.set(this, isOn: false);
     super.dispose();
-    unawaited(WakelockPlus.disable());
   }
 
   @override
   Widget build(BuildContext context) {
-    final selectedAlbum = ref
-        .watch(backupAlbumProvider)
-        .where((album) => album.backupSelection == BackupSelection.selected)
-        .toList();
-
     final error = ref.watch(backupProvider.select((p) => p.error));
     final isViewOnly = ref.watch(viewOnlyProvider);
     final needsReconnect = ref.watch(reconnectProvider);
+    final hasAccess = ref.watch(galleryPermissionNotifier).hasAccess;
 
     final backupNotifier = ref.watch(backupProvider.notifier);
     final backupSyncManager = ref.watch(backgroundSyncProvider);
@@ -104,7 +103,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         Logger("BackupPage").warning("Remote sync did not complete successfully, skipping backup");
         return;
       }
-      await backupNotifier.startForegroundBackup(currentUser.id);
+      await backupNotifier.startForegroundBackup(currentUser.id, isAsked: true);
     }
 
     return Scaffold(
@@ -138,11 +137,12 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                 const SizedBox(height: 8),
                 const ReconnectCard(),
                 const ViewOnlyNotice(),
-                if (!isViewOnly) const _BackupAlbumSelectionCard(),
-                if (!isViewOnly && selectedAlbum.isNotEmpty) ...[
-                  const _TotalCard(),
-                  const _BackupCard(),
-                  const _RemainderCard(),
+                if (!isViewOnly) ...[
+                  const PhotoAccessCard(),
+                  const _BackupAlbumSelectionCard(),
+                  const _FolderCard(),
+                  // without access all of them would say 0, as if everything was done
+                  if (hasAccess) ...[const _TotalCard(), const _BackupCard(), const _RemainderCard()],
                   const _DeletedInDrimeCard(),
                   const Divider(),
                   BackupToggleButton(
@@ -152,6 +152,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                       backupNotifier.stopForegroundBackup(reason: "backup button toggled off");
                     },
                   ),
+                  _BackUpNowButton(onPressed: startBackup),
                   switch (error) {
                     BackupError.none => const SizedBox.shrink(),
                     // the card at the top says why
@@ -182,6 +183,32 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Starts at once, also with what failed before and would be tried again later. Takes no space while there is nothing to do.
+class _BackUpNowButton extends ConsumerWidget {
+  final Future<void> Function() onPressed;
+
+  const _BackUpNowButton({required this.onPressed});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isEnabled = ref.watch(appConfigProvider.select((config) => config.backup.enabled));
+    final isIdle = ref.watch(
+      backupProvider.select((state) => state.uploadItems.isEmpty && !state.isSyncing && state.remainderCount > 0),
+    );
+    if (!isEnabled || !isIdle) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: FilledButton.tonalIcon(
+        onPressed: () => unawaited(onPressed()),
+        icon: const Icon(Icons.cloud_upload_outlined),
+        label: Text(context.t.backup_now),
       ),
     );
   }
@@ -321,65 +348,32 @@ class _BackupFooterState extends ConsumerState<_BackupFooter> with WidgetsBindin
   }
 }
 
+/// Where the photos go
+class _FolderCard extends ConsumerWidget {
+  const _FolderCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Card(
+    shape: RoundedRectangleBorder(
+      borderRadius: const BorderRadius.all(Radius.circular(20)),
+      side: BorderSide(color: context.colorScheme.outlineVariant, width: 1),
+    ),
+    elevation: 0,
+    borderOnForeground: false,
+    child: ListTile(
+      title: Text(context.t.backup_folder_in_drime, style: context.textTheme.titleMedium),
+      subtitle: Text(ref.watch(backupFolderProvider).valueOrNull ?? '', style: context.textTheme.bodyMedium),
+      leading: Icon(Icons.folder_outlined, color: context.primaryColor),
+    ),
+  );
+}
+
 class _BackupAlbumSelectionCard extends ConsumerWidget {
   const _BackupAlbumSelectionCard();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final backupAlbums = ref.watch(backupAlbumProvider);
-
-    Widget buildSelectedAlbumName() {
-      String text = context.t.backup_controller_page_backup_selected;
-      final albums = backupAlbums.where((album) => album.backupSelection == BackupSelection.selected).toList();
-
-      if (albums.isNotEmpty) {
-        for (var album in albums) {
-          if (album.name == "Recent" || album.name == "Recents") {
-            text += "${album.name} (${context.t.all}), ";
-          } else {
-            text += "${album.name}, ";
-          }
-        }
-
-        return Padding(
-          padding: const EdgeInsets.only(top: 8.0),
-          child: Text(
-            text.trim().substring(0, text.length - 2),
-            style: context.textTheme.labelLarge?.copyWith(color: context.primaryColor),
-          ),
-        );
-      } else {
-        return Padding(
-          padding: const EdgeInsets.only(top: 8.0),
-          child: Text(
-            context.t.backup_controller_page_none_selected,
-            style: context.textTheme.labelLarge?.copyWith(color: context.primaryColor),
-          ),
-        );
-      }
-    }
-
-    Widget buildExcludedAlbumName() {
-      String text = context.t.backup_controller_page_excluded;
-      final albums = backupAlbums.where((album) => album.backupSelection == BackupSelection.excluded).toList();
-
-      if (albums.isNotEmpty) {
-        for (var album in albums) {
-          text += "${album.name}, ";
-        }
-
-        return Padding(
-          padding: const EdgeInsets.only(top: 8.0),
-          child: Text(
-            text.trim().substring(0, text.length - 2),
-            style: context.textTheme.labelLarge?.copyWith(color: Colors.red[300]),
-          ),
-        );
-      } else {
-        return const SizedBox();
-      }
-    }
-
+    final scope = ref.watch(backupScopeProvider);
     return Card(
       shape: RoundedRectangleBorder(
         borderRadius: const BorderRadius.all(Radius.circular(20)),
@@ -389,34 +383,13 @@ class _BackupAlbumSelectionCard extends ConsumerWidget {
       borderOnForeground: false,
       child: ListTile(
         minVerticalPadding: 18,
-        title: Text(context.t.backup_controller_page_albums, style: context.textTheme.titleMedium),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 8.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                context.t.backup_controller_page_to_backup,
-                style: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.onSurfaceSecondary),
-              ),
-              buildSelectedAlbumName(),
-              buildExcludedAlbumName(),
-            ],
-          ),
+        title: Text(context.t.backup_scope_title, style: context.textTheme.titleMedium),
+        subtitle: Text(
+          scope.summary(context.t),
+          style: context.textTheme.labelLarge?.copyWith(color: context.primaryColor),
         ),
         trailing: ElevatedButton(
-          onPressed: () async {
-            await context.pushRoute(const BackupAlbumSelectionRoute());
-            if (!context.mounted) {
-              return;
-            }
-
-            final currentUser = ref.read(currentUserProvider);
-            if (currentUser == null) {
-              return;
-            }
-            unawaited(ref.read(backupProvider.notifier).getBackupStatus(currentUser.id));
-          },
+          onPressed: () => unawaited(context.pushRoute(const BackupAlbumSelectionRoute())),
           child: Text(context.t.select, style: const TextStyle(fontWeight: FontWeight.bold)),
         ),
       ),

@@ -20,6 +20,7 @@ import 'package:immich_mobile/data/db/main/table/local/album_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/backed_up_asset.dart';
+import 'package:immich_mobile/data/db/main/table/local/backup_issue.dart';
 import 'package:immich_mobile/data/db/main/table/local/former_album_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/freed_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/trashed_asset.dart';
@@ -92,6 +93,7 @@ import 'package:sqlite_async/sqlite_async.dart';
     FormerLocalAlbumAssetEntity,
     FreedAssetEntity,
     BackedUpAssetEntity,
+    BackupIssueEntity,
   ],
   include: {
     'package:immich_mobile/data/db/main/query/merged_asset.drift',
@@ -173,7 +175,7 @@ class Drift extends $Drift {
   }
 
   @override
-  int get schemaVersion => 42;
+  int get schemaVersion => 43;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -434,6 +436,9 @@ class Drift extends $Drift {
                   WHERE rae.deleted_at IS NULL
                     AND EXISTS (SELECT 1 FROM local_asset_entity lae WHERE lae.checksum = rae.checksum)
                 ''');
+              },
+              from42To43: (m, v43) async {
+                await m.create(v43.backupIssueEntity);
               },
             ),
           );

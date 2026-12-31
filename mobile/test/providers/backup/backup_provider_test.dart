@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/domain/services/background_worker.service.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
@@ -11,6 +12,8 @@ import 'package:mocktail/mocktail.dart';
 class MockForegroundUploadService extends Mock implements ForegroundUploadService {}
 
 class MockBackgroundUploadService extends Mock implements BackgroundUploadService {}
+
+class MockPhone extends Mock implements BackgroundWorkerFgService {}
 
 void main() {
   late MockForegroundUploadService foregroundUploadService;
@@ -42,10 +45,16 @@ void main() {
   // Drives a backup run so we can grab the onSuccess callback the notifier wires up.
   Future<void Function(String, String)> startAndCaptureOnSuccess() async {
     void Function(String, String)? onSuccess;
-    when(() => foregroundUploadService.uploadCandidates(any(), any(), callbacks: any(named: 'callbacks'))).thenAnswer((
-      invocation,
-    ) async {
+    when(
+      () => foregroundUploadService.uploadCandidates(
+        any(),
+        any(),
+        isAsked: any(named: 'isAsked'),
+        callbacks: any(named: 'callbacks'),
+      ),
+    ).thenAnswer((invocation) async {
       onSuccess = (invocation.namedArguments[#callbacks] as UploadCallbacks).onSuccess;
+      return true;
     });
     await notifier.startForegroundBackup('user-1');
     return onSuccess!;
@@ -106,18 +115,109 @@ void main() {
       final cancel = Completer<int>();
       when(() => backgroundUploadService.cancel()).thenAnswer((_) => cancel.future);
       when(
-        () => foregroundUploadService.uploadCandidates(any(), any(), callbacks: any(named: 'callbacks')),
-      ).thenAnswer((_) async {});
+        () => foregroundUploadService.uploadCandidates(
+          any(),
+          any(),
+          isAsked: any(named: 'isAsked'),
+          callbacks: any(named: 'callbacks'),
+        ),
+      ).thenAnswer((_) async => true);
 
       final backup = notifier.startForegroundBackup('user-1');
       await pumpEventQueue();
-      verifyNever(() => foregroundUploadService.uploadCandidates(any(), any(), callbacks: any(named: 'callbacks')));
+      verifyNever(
+        () => foregroundUploadService.uploadCandidates(
+          any(),
+          any(),
+          isAsked: any(named: 'isAsked'),
+          callbacks: any(named: 'callbacks'),
+        ),
+      );
 
       cancel.complete(0);
       await backup;
       verify(
-        () => foregroundUploadService.uploadCandidates(any(), any(), callbacks: any(named: 'callbacks')),
+        () => foregroundUploadService.uploadCandidates(
+          any(),
+          any(),
+          isAsked: any(named: 'isAsked'),
+          callbacks: any(named: 'callbacks'),
+        ),
       ).called(1);
+    });
+
+    test('a start while the backup runs joins it instead of throwing away what is on its way', () async {
+      mockCounts(total: 2, remainder: 2);
+      final end = Completer<bool>();
+      final tokens = <Completer<void>>[];
+      when(
+        () => foregroundUploadService.uploadCandidates(
+          any(),
+          any(),
+          isAsked: any(named: 'isAsked'),
+          callbacks: any(named: 'callbacks'),
+        ),
+      ).thenAnswer((invocation) {
+        tokens.add(invocation.positionalArguments[1] as Completer<void>);
+        return end.future;
+      });
+
+      final runs = [notifier.startForegroundBackup('user-1'), notifier.startForegroundBackup('user-1')];
+      await pumpEventQueue();
+      expect(tokens.single.isCompleted, isFalse);
+      end.complete(true);
+      await Future.wait(runs);
+
+      await notifier.startForegroundBackup('user-1');
+      expect(tokens, hasLength(2));
+    });
+
+    test('the phone keeps the app alive from the start to the end of a run', () async {
+      final phone = MockPhone();
+      when(
+        () => phone.backupBegan(
+          isAsked: any(named: 'isAsked'),
+          left: any(named: 'left'),
+        ),
+      ).thenAnswer((_) async {});
+      when(
+        () => phone.backupProgress(
+          any(),
+          done: any(named: 'done'),
+          total: any(named: 'total'),
+        ),
+      ).thenAnswer((_) async {});
+      when(phone.backupEnded).thenAnswer((_) async {});
+      when(phone.isCharging).thenAnswer((_) async => false);
+      notifier.dispose();
+      notifier = BackupNotifier(foregroundUploadService, backgroundUploadService, UploadSpeedManager(), phone: phone);
+      expect(notifier.mayHaveMore, isTrue, reason: 'nothing was looked at yet');
+
+      mockCounts(total: 25, remainder: 12);
+      final end = Completer<bool>();
+      late UploadCallbacks callbacks;
+      when(
+        () => foregroundUploadService.uploadCandidates(
+          any(),
+          any(),
+          isAsked: any(named: 'isAsked'),
+          callbacks: any(named: 'callbacks'),
+        ),
+      ).thenAnswer((call) {
+        callbacks = call.namedArguments[#callbacks] as UploadCallbacks;
+        return end.future;
+      });
+      final run = notifier.startForegroundBackup('user-1', isAsked: true);
+      await pumpEventQueue();
+      verify(() => phone.backupBegan(isAsked: true, left: 12)).called(1);
+      callbacks.onSuccess?.call('1', 'remote-1');
+      verify(() => phone.backupProgress(any(), done: 1, total: 12)).called(1);
+      verifyNever(phone.backupEnded);
+
+      end.complete(true);
+      await run;
+      verify(phone.backupEnded).called(1);
+      expect(notifier.mayHaveMore, isFalse);
     });
 
     test('a late success after dispose does not throw', () async {

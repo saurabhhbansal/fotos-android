@@ -4,11 +4,12 @@ import android.content.Context
 import android.util.Log
 import app.alextran.immich.core.ImmichPlugin
 import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.plugin.common.BinaryMessenger
 import java.util.concurrent.atomic.AtomicInteger
 
 private const val TAG = "BackgroundEngineLock"
 
-class BackgroundEngineLock(context: Context) : BackgroundWorkerLockApi, ImmichPlugin() {
+class BackgroundEngineLock(context: Context, private val messenger: BinaryMessenger) : BackgroundWorkerLockApi, ImmichPlugin() {
   private val ctx: Context = context.applicationContext
 
   companion object {
@@ -50,6 +51,7 @@ class BackgroundEngineLock(context: Context) : BackgroundWorkerLockApi, ImmichPl
 
   override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
     super.onDetachedFromEngine(binding)
+    BackupHold.engineGone(messenger)
     engineCount.decrementAndGet()
     Log.i(TAG, "Flutter engine detached. Attached Engines count: $engineCount")
   }

@@ -122,6 +122,9 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
       return;
     }
 
+    // first of all: the person may come from the settings of the phone
+    unawaited(_safeRun(_ref.read(galleryPermissionNotifier.notifier).getGalleryPermissionStatus, "galleryPermission"));
+
     final backgroundManager = _ref.read(backgroundSyncProvider);
 
     // Drop any sync that froze mid-flight while the app was suspended so resume
@@ -178,8 +181,6 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
     }
 
     await _ref.read(notificationPermissionProvider.notifier).getNotificationPermission();
-
-    await _ref.read(galleryPermissionNotifier.notifier).getGalleryPermissionStatus();
   }
 
   Future<void> _resumeBackup() async {
@@ -240,7 +241,19 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
 
   Future<void> _performPause() {
     if (_ref.read(authProvider).isAuthenticated) {
-      _ref.read(backupProvider.notifier).stopForegroundBackup(reason: "the app being sent to the background");
+      final (backup, config) = (_ref.read(backupProvider.notifier), _ref.read(appConfigProvider).backup);
+      if (config.enabled && config.continues && CurrentPlatform.isAndroid) {
+        // it goes on, kept alive by the phone for as long as that allows
+        if (backup.mayHaveMore) {
+          unawaited(
+            _ref.read(backgroundWorkerFgServiceProvider).backUpAfterLeaving().catchError((Object error) {
+              _log.warning("Could not go on with the backup in the background", error);
+            }),
+          );
+        }
+      } else {
+        backup.stopForegroundBackup(reason: "the app being sent to the background");
+      }
 
       _ref.read(websocketProvider.notifier).disconnect();
       unawaited(_ref.read(widgetServiceProvider).update());

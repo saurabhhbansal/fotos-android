@@ -10,7 +10,8 @@ final galleryPermissionServiceProvider = Provider((ref) {
 });
 
 class GalleryPermissionNotifier extends StateNotifier<DevicePermissionStatus> {
-  GalleryPermissionNotifier(this._service) : super(.denied) {
+  /// Until Android has answered, nothing is said to be missing
+  GalleryPermissionNotifier(this._service) : super(.granted) {
     unawaited(getGalleryPermissionStatus());
   }
 
@@ -20,6 +21,17 @@ class GalleryPermissionNotifier extends StateNotifier<DevicePermissionStatus> {
   bool get hasPermission => state.hasAccess;
 
   Future<DevicePermissionStatus> requestGalleryPermission() async => state = await _service.requestGallery();
+
+  bool _hasAsked = false;
+
+  /// Asks once more at the start when access is missing: Android takes it away from apps that are not used for a while. It
+  /// shows nothing to somebody who said no for good.
+  Future<void> askAgain() async {
+    if (!_hasAsked && !(await getGalleryPermissionStatus()).hasAccess) {
+      await requestGalleryPermission();
+    }
+    _hasAsked = true;
+  }
 
   Future<DevicePermissionStatus> getGalleryPermissionStatus() async => state = await _service.galleryStatus();
 }

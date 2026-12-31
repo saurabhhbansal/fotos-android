@@ -26,6 +26,11 @@ Future<void> main(List<String> args) async {
     }
   }
   drime.control = (path, query) {
+    if (path == 'slow') {
+      // every upload takes this long, so that there is time to leave the app
+      drime.delays['s3/entries'] = Duration(milliseconds: int.parse(query['ms']!));
+      return const {};
+    }
     final named = drime.named(query['name'] ?? '').firstOrNull;
     if (path != 'state' && named == null) {
       return {'missing': query['name']};

@@ -80,6 +80,11 @@ class TestWebsocketNotifier extends WebsocketNotifier {
 
 class TestDriftBackupNotifier extends BackupNotifier {
   TestDriftBackupNotifier() : super(MockForegroundUploadService(), MockBackgroundUploadService(), UploadSpeedManager());
+
+  int stops = 0;
+
+  @override
+  void stopForegroundBackup({required String reason}) => stops++;
 }
 
 class TestNotificationPermissionNotifier extends NotificationPermissionNotifier {
@@ -107,6 +112,8 @@ void main() {
   late Future<void> resume;
   late int serverVersionCount;
   late int memoryLaneBuilds;
+  late AppConfig config;
+  late TestDriftBackupNotifier backup;
 
   setUpAll(() async {
     final logRepository = MockLogRepository();
@@ -133,6 +140,7 @@ void main() {
     backgroundSync = MockBackgroundSyncManager();
     serverVersionCount = 0;
     memoryLaneBuilds = 0;
+    config = defaultConfig;
 
     when(() => serverInfoService.getServerVersion()).thenAnswer((_) {
       serverVersionCount++;
@@ -153,11 +161,11 @@ void main() {
         websocketProvider.overrideWith((ref) {
           return websocket = TestWebsocketNotifier(ref);
         }),
-        backupProvider.overrideWith((_) => TestDriftBackupNotifier()),
+        backupProvider.overrideWith((_) => backup = TestDriftBackupNotifier()),
         backgroundWorkerLockServiceProvider.overrideWithValue(lockService),
         backgroundWorkerFgServiceProvider.overrideWithValue(fgService),
         backgroundSyncProvider.overrideWithValue(backgroundSync),
-        appConfigProvider.overrideWithValue(defaultConfig),
+        appConfigProvider.overrideWith((_) => config),
         notificationPermissionProvider.overrideWith((_) => TestNotificationPermissionNotifier()),
         galleryPermissionNotifier.overrideWith((_) => TestGalleryPermissionNotifier()),
         memoryLaneProvider.overrideWith((_) {
@@ -197,6 +205,21 @@ void main() {
     expect(serverVersionCount, 1);
     expect(websocket.disconnectCount, 2);
     expect(websocket.connectCount, 0);
+  });
+
+  test('the backup goes on when the app is left, unless that is switched off', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    when(fgService.backUpAfterLeaving).thenAnswer((_) async {});
+    config = defaultConfig.copyWith(backup: defaultConfig.backup.copyWith(enabled: true));
+    await lifeCycle.handleAppPause();
+    verify(fgService.backUpAfterLeaving).called(1);
+    expect(backup.stops, 0);
+
+    config = defaultConfig.copyWith(backup: defaultConfig.backup.copyWith(enabled: true, continues: false));
+    container.invalidate(appConfigProvider);
+    await lifeCycle.handleAppPause();
+    verifyNever(fgService.backUpAfterLeaving);
+    expect(backup.stops, 1);
   });
 
   test('local sync starts before the server answers', () async {

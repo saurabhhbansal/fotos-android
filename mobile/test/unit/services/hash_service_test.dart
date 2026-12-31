@@ -99,6 +99,20 @@ void main() {
         expect(captured.length, 0);
       });
 
+      test('keeps what was read when the reading is ended in the middle, and stops there', () async {
+        final album = LocalAlbumFactory.create();
+        final (small, large) = (LocalAssetFactory.create(), LocalAssetFactory.create());
+        when(mocks.localAlbum.getBackupAlbums).thenAnswer((_) async => [album]);
+        when(() => mocks.localAlbum.repo.getAssetsToHash(album.id)).thenAnswer((_) async => [large, small]);
+        when(
+          () => mocks.nativeApi.api.hashAssets([large.id, small.id], allowNetworkAccess: false),
+        ).thenAnswer((_) async => [HashResult(assetId: small.id, hash: 'test-hash')]);
+
+        await sut.hashAssets();
+
+        verify(() => mocks.localAsset.repo.updateHashes({small.id: 'test-hash'})).called(1);
+      });
+
       test('batches by size limit', () async {
         const batchSize = 2;
         final sut = HashService(

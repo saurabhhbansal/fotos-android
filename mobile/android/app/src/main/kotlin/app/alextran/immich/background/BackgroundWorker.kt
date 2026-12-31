@@ -1,20 +1,16 @@
 package app.alextran.immich.background
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
 import android.util.Log
-import androidx.core.app.NotificationCompat
 import androidx.work.ForegroundInfo
 import androidx.work.ListenableWorker
 import androidx.work.WorkerParameters
 import app.alextran.immich.MainActivity
-import app.alextran.immich.R
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
@@ -29,7 +25,7 @@ import java.util.concurrent.atomic.AtomicReference
 private const val TAG = "BackgroundWorker"
 
 class BackgroundWorker(context: Context, params: WorkerParameters) :
-  ListenableWorker(context, params), BackgroundWorkerBgHostApi {
+  ListenableWorker(context, params), BackgroundWorkerBgHostApi, BackupHold.Holder {
   private val ctx: Context = context.applicationContext
 
   /// The Flutter loader that loads the native Flutter library and resources.
@@ -58,12 +54,18 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
   private var foregroundFuture: ListenableFuture<Void>? = null
 
   companion object {
-    private const val NOTIFICATION_CHANNEL_ID = "immich::background_worker::notif"
     private const val NOTIFICATION_ID = 100
+
+    /// How long Android lets ordinary work run
+    private const val RUN_MINUTES = 10L
     private val activeWorker = AtomicReference<BackgroundWorker?>(null)
   }
 
   override fun startWork(): ListenableFuture<Result> {
+    if (BackupHold.isRunning) {
+      return hold()
+    }
+
     if (!activeWorker.compareAndSet(null, this)) {
       Log.i(TAG, "Another background worker is running, skipping")
       return Futures.immediateFuture(Result.success())
@@ -82,14 +84,7 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
         loader.startInitialization(ctx)
       }
 
-      val notificationChannel = NotificationChannel(
-        NOTIFICATION_CHANNEL_ID,
-        ctx.getString(R.string.background_worker_notification_channel_name),
-        NotificationManager.IMPORTANCE_LOW
-      )
-      notificationManager.createNotificationChannel(notificationChannel)
-      val notificationConfig = BackgroundWorkerPreferences(ctx).getNotificationConfig()
-      showNotification(notificationConfig.first, notificationConfig.second)
+      showNotification()
 
       loader.ensureInitializationCompleteAsync(ctx, null, Handler(Looper.getMainLooper())) {
         if (isStopped || isComplete) {
@@ -130,34 +125,82 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
    * This method acts as a bridge between the native Android background task system and Flutter.
    */
   override fun onInitialized() {
-    flutterApi?.onAndroidUpload(maxMinutesArg = 20) { handleHostResult(it) }
+    flutterApi?.onAndroidUpload(maxMinutesArg = RUN_MINUTES) { handleHostResult(it) }
   }
 
-  // TODO: Move this to a separate NotificationManager class
-  private fun showNotification(title: String, content: String) {
-    val notification = NotificationCompat.Builder(applicationContext, NOTIFICATION_CHANNEL_ID)
-      .setSmallIcon(R.drawable.notification_icon)
-      .setOnlyAlertOnce(true)
-      .setOngoing(true)
-      .setTicker(title)
-      .setContentTitle(title)
-      .setContentText(content)
-      .build()
-
-    if (isIgnoringBatteryOptimizations()) {
-      foregroundFuture = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        setForegroundAsync(
-          ForegroundInfo(
-            NOTIFICATION_ID,
-            notification,
-            FOREGROUND_SERVICE_TYPE_DATA_SYNC
-          )
-        )
-      } else {
-        setForegroundAsync(ForegroundInfo(NOTIFICATION_ID, notification))
-      }
-    } else {
+  /** As a foreground service only for a backup that somebody started with a tap (Google Play) */
+  private fun showNotification() {
+    val notification = BackupHold.notification(ctx)
+    if (!isLong) {
       notificationManager.notify(NOTIFICATION_ID, notification)
+      return
+    }
+    foregroundFuture =
+      setForegroundAsync(ForegroundInfo(NOTIFICATION_ID, notification, FOREGROUND_SERVICE_TYPE_DATA_SYNC))
+  }
+
+  // The app sends by itself and is only kept alive
+
+  override val isLong: Boolean
+    get() = isHolding && isAskedWork && Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+
+  private var isHolding = false
+  private var isAskedWork = false
+  private val mainHandler = Handler(Looper.getMainLooper())
+
+  /** Android ends ordinary work after ten minutes. A new one takes over just before. */
+  private val passOn = object : Runnable {
+    override fun run() {
+      if (!isHolding) {
+        return
+      }
+      val isForeground = foregroundFuture?.let { future ->
+        future.isDone && runCatching { future.get() }.isSuccess
+      } ?: false
+      if (isForeground) {
+        return
+      }
+      BackupHold.remove(this@BackgroundWorker)
+      // (while the app is in front nothing needs to keep it alive)
+      if (!BackgroundWorkerPreferences(ctx).isLocked()) {
+        BackgroundWorkerApiImpl.enqueueBackgroundWorker(ctx, isNext = true)
+      }
+      letGo()
+    }
+  }
+
+  private fun hold(): ListenableFuture<Result> {
+    Log.i(TAG, "The app is backing up, keeping it alive")
+    isHolding = true
+    isAskedWork = BackupHold.isAsked
+    BackupHold.add(this)
+    showNotification()
+    mainHandler.postDelayed(passOn, TimeUnit.MINUTES.toMillis(RUN_MINUTES - 1))
+    return completionHandler
+  }
+
+  private fun letGo() {
+    isHolding = false
+    isComplete = true
+    mainHandler.removeCallbacks(passOn)
+    waitForForegroundPromotion()
+    notificationManager.cancel(NOTIFICATION_ID)
+    completionHandler.set(Result.success())
+  }
+
+  override fun onBackupEnded(isAppGone: Boolean) {
+    if (!isHolding) {
+      return
+    }
+    if (isAppGone) {
+      BackgroundWorkerApiImpl.enqueueBackgroundWorker(ctx, isNext = true)
+    }
+    letGo()
+  }
+
+  override fun onProgress() {
+    if (isHolding) {
+      notificationManager.notify(NOTIFICATION_ID, BackupHold.notification(ctx))
     }
   }
 
@@ -194,16 +237,29 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
    */
   override fun onStopped() {
     Log.d(TAG, "About to stop BackupWorker")
+    if (isHolding) {
+      mainHandler.post {
+        BackupHold.remove(this)
+        if (isHolding) {
+          letGo()
+        }
+      }
+      return
+    }
     close()
   }
 
-  private fun handleHostResult(result: kotlin.Result<Boolean>) {
+  private fun handleHostResult(result: kotlin.Result<BackgroundRun>) {
     if (isComplete) {
       return
     }
 
     result.fold(
-      onSuccess = { needsRetry ->
+      onSuccess = { run ->
+        val needsRetry = run == BackgroundRun.RETRY
+        if (run == BackgroundRun.MORE) {
+          BackgroundWorkerApiImpl.enqueueBackgroundWorker(ctx, isNext = true)
+        }
         // The connected worker cannot enqueue itself while it is running, so it retries in place
         if (needsRetry && !tags.contains(BackgroundWorkerApiImpl.RETRY_TAG)) {
           BackgroundWorkerApiImpl.enqueueBackgroundWorkerWhenConnected(ctx)
@@ -238,14 +294,6 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
     activeWorker.compareAndSet(this, null)
     waitForForegroundPromotion()
     completionHandler.set(success)
-  }
-
-  /**
-   * Returns `true` if the app is ignoring battery optimizations
-   */
-  private fun isIgnoringBatteryOptimizations(): Boolean {
-    val powerManager = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
-    return powerManager.isIgnoringBatteryOptimizations(ctx.packageName)
   }
 
   /**

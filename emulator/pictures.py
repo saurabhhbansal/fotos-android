@@ -41,3 +41,6 @@ for i in range(24):
 for i in range(6):
     data, _ = picture(i, i / 6 + 0.05, f'Phone {i + 1}', f'2026:12:{i + 10} 09:30:00')
     write('phone', f'PXL_{i + 1:04}.jpg', data)
+for i in range(42):
+    data, _ = picture(i, i / 42 + 0.01, f'Later {i + 1}', f'2026:12:{i % 14 + 16} 08:{i:02}:00')
+    write('later', f'LATER_{i + 1:04}.jpg', data)

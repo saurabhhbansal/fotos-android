@@ -103,6 +103,8 @@ class AuthService {
       });
 
       await SettingsRepository.instance.write(SettingsKey.backupEnabled, false);
+      // whoever signs in next is asked anew
+      await SettingsRepository.instance.write(SettingsKey.backupDecided, false);
     }
   }
 

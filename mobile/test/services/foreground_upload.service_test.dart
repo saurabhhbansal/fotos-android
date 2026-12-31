@@ -6,6 +6,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/domain/models/backup_rules.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
@@ -47,6 +48,7 @@ void main() {
 
     registerFallbackValue(File('file'));
     registerFallbackValue(<String, String>{});
+    registerFallbackValue(BackupIssueKind.other);
   });
 
   setUp(() {
@@ -60,6 +62,8 @@ void main() {
     when(() => mockAssetService.stackEditedUpload(any(), any(), any())).thenAnswer((_) async {});
     when(() => mockBackupRepository.markIfUnsupported(any(), any())).thenAnswer((_) async => false);
     when(() => mockBackupRepository.getAlbumFolder(any())).thenAnswer((_) async => null);
+    when(() => mockBackupRepository.addIssue(any(), any(), any())).thenAnswer((_) async {});
+    when(() => mockBackupRepository.clearIssue(any())).thenAnswer((_) async {});
 
     sut = ForegroundUploadService(
       mockUploadRepository,
@@ -298,7 +302,10 @@ void main() {
       when(() => mockStorageRepository.getFileForAsset(accepted.id)).thenAnswer((_) async => File('/path/IMG_1.JPG'));
       when(() => mockAssetMediaRepository.getOriginalFilename(refused.id)).thenAnswer((_) async => 'AAAAA');
       when(() => mockAssetMediaRepository.getOriginalFilename(accepted.id)).thenAnswer((_) async => 'IMG_1.JPG');
-      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [refused, accepted]);
+      when(
+        () => mockBackupRepository.getCandidates('user', onlyHashed: false),
+      ).thenAnswer((_) async => [refused, accepted]);
+      when(() => mockBackupRepository.getIssues()).thenAnswer((_) async => {});
       when(() => mockBackupRepository.markIfUnsupported(refused.id, '.djvu')).thenAnswer((_) async => true);
       when(() => mockConnectivityApi.getCapabilities()).thenAnswer((_) async => [NetworkCapability.unmetered]);
       final uploaded = captureOriginalFileNames();

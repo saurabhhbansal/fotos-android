@@ -134,6 +134,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     if (answer['isSame'] != true) {
       // the switch was meant for somebody else's library
       await SettingsRepository.instance.write(SettingsKey.backupEnabled, false);
+      await SettingsRepository.instance.write(SettingsKey.backupDecided, false);
       return _look();
     }
     await ref.read(viewOnlyProvider.notifier).refresh();
@@ -212,7 +213,9 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     }
     ref.read(websocketProvider.notifier).connect();
     unawaited(ref.read(featureMessageServiceProvider).markSeen());
-    unawaited(context.router.replaceAll([const TabShellRoute()]));
+    // asked once, and not where another phone does the backup
+    final needsConsent = !ref.read(viewOnlyProvider) && !SettingsRepository.instance.appConfig.backup.decided;
+    unawaited(context.router.replaceAll([const TabShellRoute(), if (needsConsent) const BackupConsentRoute()]));
   }
 
   Future<void> _sync({bool isFirst = false}) async {

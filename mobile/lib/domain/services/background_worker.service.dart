@@ -7,6 +7,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/data_controller.dart';
 import 'package:immich_mobile/data/store.dart';
+import 'package:immich_mobile/domain/models/backup_rules.dart';
 import 'package:immich_mobile/domain/services/hash.service.dart';
 import 'package:immich_mobile/domain/services/local_sync.service.dart';
 import 'package:immich_mobile/domain/services/log.service.dart';
@@ -44,8 +45,36 @@ class BackgroundWorkerFgService {
   // TODO: Move this call to native side once old timeline is removed
   Future<void> enable() => _foregroundHostApi.enable();
 
-  Future<void> saveNotificationMessage(String title, String body) =>
-      _foregroundHostApi.saveNotificationMessage(title, body);
+  Future<void> saveNotificationMessage(String title, String body, String stopLabel) =>
+      _foregroundHostApi.saveNotificationMessage(title, body, stopLabel);
+
+  /// The backup in the app begins, with [left] items. It goes on when the app is left (`BackupHold`). [isAsked]:
+  /// somebody started it with a tap, so Android gives it a longer time, with a notification.
+  Future<void> backupBegan({required bool isAsked, required int left}) async {
+    if (CurrentPlatform.isAndroid) {
+      await _foregroundHostApi.backupBegan(isAsked, left);
+    }
+  }
+
+  Future<void> backupProgress(String text, {required int done, required int total}) async {
+    if (CurrentPlatform.isAndroid) {
+      await _foregroundHostApi.backupProgress(text, done, total);
+    }
+  }
+
+  Future<void> backupEnded() async {
+    if (CurrentPlatform.isAndroid) {
+      await _foregroundHostApi.backupEnded();
+    }
+  }
+
+  Future<void> backUpAfterLeaving() async {
+    if (CurrentPlatform.isAndroid) {
+      await _foregroundHostApi.backUpAfterLeaving();
+    }
+  }
+
+  Future<bool> isCharging() async => CurrentPlatform.isAndroid && await _foregroundHostApi.isCharging();
 
   Future<void> configure({int? minimumDelaySeconds, bool? requireCharging}) {
     final backup = SettingsRepository.instance.appConfig.backup;
@@ -128,7 +157,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
   }
 
   @override
-  Future<bool> onAndroidUpload(int? maxMinutes) async {
+  Future<BackgroundRun> onAndroidUpload(int? maxMinutes) async {
     final hashTimeout = Duration(minutes: _isBackupEnabled ? 3 : 6);
     final backupTimeout = maxMinutes != null ? Duration(minutes: maxMinutes - 1) : null;
     await _optimizeDB();
@@ -188,7 +217,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     }
   }
 
-  Future<bool> _backgroundLoop({
+  Future<BackgroundRun> _backgroundLoop({
     required Duration hashTimeout,
     required Duration? backupTimeout,
     required String debugLabel,
@@ -198,15 +227,22 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     );
     final sw = Stopwatch()..start();
     try {
-      if (!await _syncAssets(hashTimeout: hashTimeout)) {
+      if (!await _syncAssets()) {
         _logger.warning("Remote sync did not complete successfully, skipping backup");
-        return true;
+        return .retry;
       }
 
       if (!_isCleanedUp && DrimeService.isRunning) {
         await _ref?.read(phoneHeartsProvider).look();
       }
-      final backupFuture = _handleBackup(remoteSync: Future.value(true));
+      // The backup reads what it sends by itself. The rest is read beside it, and never holds it up.
+      final hashFuture = _hashService.hashAssets();
+      // no new file is begun shortly before the end, so that the last one can be finished
+      final lastStart = backupTimeout == null ? null : backupTimeout - const Duration(minutes: 1);
+      final backupFuture = _handleBackup(
+        remoteSync: Future.value(true),
+        isTimeUp: () => lastStart != null && sw.elapsed >= lastStart,
+      );
       Timer? cancelTimer;
       if (backupTimeout != null) {
         cancelTimer = Timer(backupTimeout, () {
@@ -216,9 +252,11 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
           }
         });
       }
-      final bool result;
+      final BackgroundRun result;
       try {
         result = await backupFuture;
+        final rest = backupTimeout == null ? hashTimeout : backupTimeout - sw.elapsed;
+        await hashFuture.timeout(rest < hashTimeout ? rest : hashTimeout, onTimeout: () {});
       } finally {
         cancelTimer?.cancel();
       }
@@ -233,7 +271,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       return result;
     } catch (error, stack) {
       _logger.severe("Failed to complete $debugLabel", error, stack);
-      return true;
+      return .retry;
     } finally {
       sw.stop();
       _logger.info("$debugLabel completed in ${sw.elapsed.inSeconds}s");
@@ -298,40 +336,42 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     }
   }
 
-  Future<bool> _handleBackup({required Future<bool> remoteSync}) async {
-    final needsRetry = await runZonedGuarded(() async {
+  Future<BackgroundRun> _handleBackup({required Future<bool> remoteSync, bool Function()? isTimeUp}) async {
+    final result = await runZonedGuarded<Future<BackgroundRun>>(() async {
       if (_isCleanedUp) {
-        return false;
+        return .done;
       }
 
       if (!_isBackupEnabled) {
         _logger.info("Backup is disabled. Skipping backup routine");
-        return false;
+        return .done;
       }
 
       final currentUser = _ref?.read(currentUserProvider);
       if (currentUser == null) {
         _logger.warning("No current user found. Skipping backup from background");
-        return false;
+        return .done;
       }
 
       if (CurrentPlatform.isIOS) {
         await _ref?.read(backupProvider.notifier).startBackupWithURLSession(currentUser.id, remoteSync);
         await remoteSync;
         await _syncLinkedAlbums(currentUser.id);
-        return false;
+        return .done;
       }
 
       final uploadService = _ref?.read(foregroundUploadServiceProvider);
       var failed = 0;
+      var sent = 0;
       var unlinked = 0;
       Future<void>? albumSync;
-      await uploadService?.uploadCandidates(
+      final isFinished = await uploadService?.uploadCandidates(
         currentUser.id,
         _cancellationToken,
         callbacks: UploadCallbacks(
           onSuccess: (_, _) {
             unlinked += 1;
+            sent += 1;
             // Sync albums without blocking uploads, skip if one is already running
             if (unlinked >= 10 && albumSync == null) {
               unlinked = 0;
@@ -341,14 +381,19 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
           onError: (_, _) => failed += 1,
         ),
         useSequentialUpload: true,
+        isTimeUp: isTimeUp,
       );
       await albumSync;
       _logger.info("Background backup finished, $failed uploads failed");
       await _syncLinkedAlbums(currentUser.id);
-      // Retry when at least one upload failed
-      return failed > 0;
+      // One photo that fails has its own times to be tried again. The run is repeated only if it was cut short.
+      return BackupRules.afterRun(
+        isFinished: isFinished ?? true,
+        isTimeUp: _cancellationToken.isCompleted || (isTimeUp?.call() ?? false),
+        sent: sent,
+      );
     }, (error, stack) => dPrint(() => "Error in backup zone $error, $stack"));
-    return needsRetry ?? true;
+    return result ?? .retry;
   }
 
   Future<void> _syncLinkedAlbums(String userId) async {
@@ -364,28 +409,13 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     }
   }
 
-  Future<bool> _syncAssets({Duration? hashTimeout}) async {
+  Future<bool> _syncAssets() async {
     await _localSyncService.sync();
     if (_isCleanedUp) {
       return false;
     }
 
     final isSuccess = await _remoteSyncService.sync();
-    if (_isCleanedUp) {
-      return isSuccess;
-    }
-
-    var hashFuture = _hashService.hashAssets();
-    if (hashTimeout != null) {
-      hashFuture = hashFuture.timeout(
-        hashTimeout,
-        onTimeout: () {
-          // Consume cancellation errors as we want to continue processing
-        },
-      );
-    }
-
-    await hashFuture;
     return isSuccess;
   }
 }
