@@ -29,7 +29,7 @@ void main() {
     group('hashAssets', () {
       test('skips albums with no assets to hash', () async {
         final album = LocalAlbumFactory.create(assetCount: 0);
-        when(mocks.localAlbum.getBackupAlbums).thenAnswer((_) async => [album]);
+        when(mocks.localAlbum.repo.getAlbumsToHash).thenAnswer((_) async => [album]);
 
         await sut.hashAssets();
 
@@ -38,7 +38,7 @@ void main() {
 
       test('skips empty batches', () async {
         final album = LocalAlbumFactory.create();
-        when(mocks.localAlbum.getBackupAlbums).thenAnswer((_) async => [album]);
+        when(mocks.localAlbum.repo.getAlbumsToHash).thenAnswer((_) async => [album]);
 
         await sut.hashAssets();
 
@@ -50,7 +50,7 @@ void main() {
         final asset = LocalAssetFactory.create();
         final result = HashResult(assetId: asset.id, hash: 'test-hash');
 
-        when(mocks.localAlbum.getBackupAlbums).thenAnswer((_) async => [album]);
+        when(mocks.localAlbum.repo.getAlbumsToHash).thenAnswer((_) async => [album]);
         when(() => mocks.localAlbum.repo.getAssetsToHash(album.id)).thenAnswer((_) async => [asset]);
         when(
           () => mocks.nativeApi.api.hashAssets([asset.id], allowNetworkAccess: false),
@@ -69,7 +69,7 @@ void main() {
         final album = LocalAlbumFactory.create();
         final asset = LocalAssetFactory.create();
 
-        when(mocks.localAlbum.getBackupAlbums).thenAnswer((_) async => [album]);
+        when(mocks.localAlbum.repo.getAlbumsToHash).thenAnswer((_) async => [album]);
         when(() => mocks.localAlbum.repo.getAssetsToHash(album.id)).thenAnswer((_) async => [asset]);
         when(
           () => mocks.nativeApi.api.hashAssets([asset.id], allowNetworkAccess: false),
@@ -86,7 +86,7 @@ void main() {
         final album = LocalAlbumFactory.create();
         final asset = LocalAssetFactory.create();
 
-        when(mocks.localAlbum.getBackupAlbums).thenAnswer((_) async => [album]);
+        when(mocks.localAlbum.repo.getAlbumsToHash).thenAnswer((_) async => [album]);
         when(() => mocks.localAlbum.repo.getAssetsToHash(album.id)).thenAnswer((_) async => [asset]);
         when(
           () => mocks.nativeApi.api.hashAssets([asset.id], allowNetworkAccess: false),
@@ -102,7 +102,7 @@ void main() {
       test('keeps what was read when the reading is ended in the middle, and stops there', () async {
         final album = LocalAlbumFactory.create();
         final (small, large) = (LocalAssetFactory.create(), LocalAssetFactory.create());
-        when(mocks.localAlbum.getBackupAlbums).thenAnswer((_) async => [album]);
+        when(mocks.localAlbum.repo.getAlbumsToHash).thenAnswer((_) async => [album]);
         when(() => mocks.localAlbum.repo.getAssetsToHash(album.id)).thenAnswer((_) async => [large, small]);
         when(
           () => mocks.nativeApi.api.hashAssets([large.id, small.id], allowNetworkAccess: false),
@@ -130,7 +130,7 @@ void main() {
 
         final capturedCalls = <List<String>>[];
 
-        when(mocks.localAlbum.getBackupAlbums).thenAnswer((_) async => [album]);
+        when(mocks.localAlbum.repo.getAlbumsToHash).thenAnswer((_) async => [album]);
         when(() => mocks.localAlbum.repo.getAssetsToHash(album.id)).thenAnswer((_) async => [asset1, asset2, asset3]);
         when(mocks.nativeApi.hashAssets).thenAnswer((invocation) async {
           final assetIds = invocation.positionalArguments[0] as List<String>;
@@ -152,7 +152,7 @@ void main() {
         final asset1 = LocalAssetFactory.create();
         final asset2 = LocalAssetFactory.create();
 
-        when(mocks.localAlbum.getBackupAlbums).thenAnswer((_) async => [album]);
+        when(mocks.localAlbum.repo.getAlbumsToHash).thenAnswer((_) async => [album]);
         when(() => mocks.localAlbum.repo.getAssetsToHash(album.id)).thenAnswer((_) async => [asset1, asset2]);
         when(() => mocks.nativeApi.api.hashAssets([asset1.id, asset2.id], allowNetworkAccess: false)).thenAnswer(
           (_) async => [
@@ -175,7 +175,7 @@ void main() {
         final asset1 = LocalAssetFactory.create();
         final asset2 = LocalAssetFactory.create();
 
-        when(mocks.localAlbum.getBackupAlbums).thenAnswer((_) async => [selectedAlbum, nonSelectedAlbum]);
+        when(mocks.localAlbum.repo.getAlbumsToHash).thenAnswer((_) async => [selectedAlbum, nonSelectedAlbum]);
         when(() => mocks.localAlbum.repo.getAssetsToHash(selectedAlbum.id)).thenAnswer((_) async => [asset1]);
         when(() => mocks.localAlbum.repo.getAssetsToHash(nonSelectedAlbum.id)).thenAnswer((_) async => [asset2]);
         when(mocks.nativeApi.hashAssets).thenAnswer((invocation) async {

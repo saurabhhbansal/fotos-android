@@ -44,8 +44,15 @@ class HashService {
       // Migrate hashes from cloud ID to local ID so we don't have to re-hash them
       await _localAssetRepository.reconcileHashesFromCloudId();
 
-      // Sorted by backupSelection followed by isCloud
-      final localAlbums = await _localAlbumRepository.getBackupAlbums();
+      // until they were read, the names say which photos are in Drime already
+      await _localAssetRepository.findLikelySame();
+
+      // Those of the backup first. The others are compared with Drime too: none is shown twice, and no hidden one at all.
+      final localAlbums = await _localAlbumRepository.getAlbumsToHash();
+      final backupAlbumIds = [
+        for (final album in localAlbums)
+          if (album.backupSelection == BackupSelection.selected) album.id,
+      ];
 
       for (final album in localAlbums) {
         if (isCancelled) {
@@ -58,8 +65,7 @@ class HashService {
           await _hashAssets(album, assetsToHash);
         }
       }
-      if (CurrentPlatform.isAndroid && localAlbums.isNotEmpty) {
-        final backupAlbumIds = localAlbums.map((e) => e.id);
+      if (CurrentPlatform.isAndroid && backupAlbumIds.isNotEmpty) {
         final trashedToHash = await _trashedLocalAssetRepository.getAssetsToHash(backupAlbumIds);
         if (trashedToHash.isNotEmpty) {
           final pseudoAlbum = LocalAlbum(id: '-pseudoAlbum', name: 'Trash', updatedAt: DateTime.now());
