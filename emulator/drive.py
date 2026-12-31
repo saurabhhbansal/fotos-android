@@ -555,10 +555,20 @@ def allow():
         press(node)
 
 
+def to_locked_folder():
+    """The page of the library may grow above the row just when it is tapped: then another page opened"""
+    for _ in range(4):
+        tap('^Library')
+        press(seek('^Locked folder$'))
+        if wait('PIN code', 10):
+            return
+        fresh()
+    raise RuntimeError('the locked folder does not ask for its code')
+
+
 def open_locked_folder():
-    tap('^Library')
-    press(seek('^Locked folder$'))
-    time.sleep(3)
+    to_locked_folder()
+    time.sleep(2)
     shot('locked-folder-code')
     # the cursor waits in the first row
     shell('input text 246802')
@@ -735,9 +745,7 @@ def locked_in_recents():
 
 
 def enter():
-    home()
-    tap('^Library')
-    press(seek('^Locked folder$'))
+    to_locked_folder()
     if wait('Enter your PIN code', 15):
         time.sleep(1)
         shell('input text 246802')
