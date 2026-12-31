@@ -1,7 +1,10 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
 import 'package:immich_mobile/drime/phone_details.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/library_changes.dart';
+import 'package:immich_mobile/providers/infrastructure/photos_by_name.dart';
 import 'package:immich_mobile/providers/infrastructure/storage.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/repositories/asset_api.repository.dart';
@@ -20,13 +23,18 @@ final assetServiceProvider = Provider((ref) {
   );
 });
 
-final placesProvider = FutureProvider<List<(String, String)>>((ref) {
-  final assetService = ref.watch(assetServiceProvider);
-  final auth = ref.watch(currentUserProvider);
-
-  if (auth == null) {
-    return Future.value(const []);
+/// The towns with photos, each with its latest one
+final placesProvider = FutureProvider.autoDispose<List<(String, BaseAsset)>>((ref) async {
+  final user = ref.watch(currentUserProvider.select((user) => user?.id));
+  if (user == null) {
+    return const [];
   }
-
-  return assetService.getPlaces(auth.id);
+  final db = ref.watch(driftProvider);
+  followLibrary(ref);
+  final places = await ref.watch(assetServiceProvider).getPlaces(user);
+  final photos = await photosByName(db, places.map((place) => place.$2));
+  return [
+    for (final (city, name) in places)
+      if (photos[name] case final photo?) (city, photo),
+  ];
 });

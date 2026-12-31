@@ -4,17 +4,16 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/presentation/widgets/map/map.widget.dart';
+import 'package:immich_mobile/presentation/widgets/map/map_filter_chip.widget.dart';
 import 'package:immich_mobile/presentation/widgets/map/map_settings_sheet.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 @RoutePage()
 class MapPage extends StatelessWidget {
-  final LatLng? initialLocation;
-
   /// What to show at first, for the map of an album
   final LatLngBounds? initialBounds;
 
-  const MapPage({super.key, this.initialLocation, this.initialBounds});
+  const MapPage({super.key, this.initialBounds});
 
   Future<void> onSettingsPressed(BuildContext context) {
     return showModalBottomSheet(
@@ -32,7 +31,7 @@ class MapPage extends StatelessWidget {
       extendBodyBehindAppBar: true,
       body: Stack(
         children: [
-          MapView(initialLocation: initialLocation, initialBounds: initialBounds),
+          MapView(initialBounds: initialBounds),
           Positioned(
             left: 20,
             top: 70,
@@ -49,7 +48,8 @@ class MapPage extends StatelessWidget {
             ),
           ),
           // (what is set there doesn't apply to an album)
-          if (initialBounds == null)
+          if (initialBounds == null) ...[
+            const Positioned(left: 68, right: 68, top: 70, child: Center(child: MapFilterChip())),
             Positioned(
               right: 20,
               top: 70,
@@ -65,6 +65,7 @@ class MapPage extends StatelessWidget {
                 ),
               ),
             ),
+          ],
         ],
       ),
     );

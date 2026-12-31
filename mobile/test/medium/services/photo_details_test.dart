@@ -2,17 +2,23 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/data/db/main/table/local/hidden_here.drift.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
+import 'package:immich_mobile/domain/models/map.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
+import 'package:immich_mobile/domain/services/timeline.service.dart';
+import 'package:immich_mobile/drime/category_rules.dart';
 import 'package:immich_mobile/drime/phone_details.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_exif.repository.dart';
+import 'package:immich_mobile/providers/infrastructure/categories.provider.dart';
 import 'package:immich_mobile/utils/option.dart';
-import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:maplibre_gl/maplibre_gl.dart' show LatLng, LatLngBounds;
 import 'package:mocktail/mocktail.dart';
 
 import '../../infrastructure/repository.mock.dart';
@@ -26,6 +32,8 @@ void main() {
   late MockAssetApiRepository api;
   late RemoteAssetRepository remotes;
   late AssetService sut;
+
+  setUpAll(() => initializeDateFormatting('en'));
 
   setUp(() {
     ctx = MediumRepositoryContext();
@@ -62,6 +70,60 @@ void main() {
     expect(details.latitude, closeTo(30.7046, 0.0001));
     expect((details.city, details.country), ('Mohali', 'India'));
   });
+
+  test(
+    'photos that are only on this phone are on the map, in places and in their kinds; a place chosen for one wins',
+    () async {
+      final user = await ctx.newUser();
+      final folder = await ctx.newLocalAlbum(name: 'Camera');
+      Future<LocalAsset> photo(String checksum) async {
+        final photo = await onPhone(checksum: checksum);
+        await ctx.newLocalAlbumAsset(albumId: folder.id, assetId: photo.id);
+        return photo;
+      }
+
+      final (first, _) = (await photo('one'), await photo('two'));
+      // the same photo again, one that Drime has, and a hidden one
+      await photo('two');
+      await photo('there');
+      await ctx.newRemoteAsset(ownerId: user.id, checksum: 'there');
+      await photo('secret');
+      await ctx.db.into(ctx.db.hiddenHereEntity).insert(HiddenHereEntityCompanion.insert(checksum: 'secret'));
+      await sut.updateHere([first], location: const LatLng(48.2082, 16.3738));
+      await sut.readPhone();
+
+      expect(await sut.getPlaces(user.id), [('Mohali', 'phone:two'), ('Vienna', 'phone:one')]);
+      final world = LatLngBounds(southwest: const LatLng(-80, -179), northeast: const LatLng(80, 179));
+      final europe = LatLngBounds(southwest: const LatLng(40, 0), northeast: const LatLng(60, 30));
+      final markers = await ctx.db.mapRepository
+          .photos([user.id], TimelineMapOptions(bounds: world))
+          .markerSource(world);
+      expect(
+        markers.map((marker) => (marker.assetId, marker.count)),
+        unorderedEquals([('phone:one', 1), ('phone:two', 1)]),
+      );
+
+      final timelines = ctx.db.timelineRepository;
+      Future<List<String?>> shown(TimelineQuery query) async => [
+        for (final photo in await query.assetSource(0, 10)) photo.checksum,
+      ];
+      final onMap = timelines.geographicMap(
+        [user.id],
+        () => TimelineMapOptions(bounds: europe),
+        const Stream.empty(),
+        .day,
+      );
+      expect((await onMap.bucketSource().first).map((bucket) => bucket.assetCount), [1]);
+      expect(await shown(onMap), ['one']);
+      expect(await shown(timelines.place(user.id, 'Mohali', .day)), ['two']);
+
+      final kinds = kindsOnPhone(await timelines.getOnlyOnPhone(user.id));
+      expect(kinds[PhotoKind.capturedByMe]?.map((photo) => photo.checksum), contains('one'));
+      verify(() => storage.getFileForAsset(any())).called(2);
+      await sut.readPhone();
+      verifyNever(() => storage.getFileForAsset(any()));
+    },
+  );
 
   test('the file also fills in what Drime does not know yet', () async {
     final user = await ctx.newUser();

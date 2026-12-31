@@ -204,7 +204,13 @@ class AssetService {
         location: location,
       );
     }
+    if (location != null) {
+      await readPhone();
+    }
   }
+
+  /// Camera and place of the photos that are only on this phone, for the map, places, trips and kinds
+  Future<void> readPhone() => _phoneDetails.readAll(_localRepository);
 
   /// Each keeps its distance to the others.
   Future<void> moveDatesHere(Iterable<LocalAsset> assets, int minutes) async {
@@ -214,6 +220,7 @@ class AssetService {
     }
   }
 
+  /// The towns with photos, each with the name of its latest one (`photosByName`)
   Future<List<(String, String)>> getPlaces(String userId) {
     return _remoteRepository.getPlaces(userId);
   }

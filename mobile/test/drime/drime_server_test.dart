@@ -3216,6 +3216,7 @@ void main() {
         isFavorite: false,
         isLive: false,
         isExcluded: false,
+        camera: null,
       );
       eyes.pictures[11] = seen(kind: 11, faces: [seenFace(1, seed: 11)], text: ['Parking level 7']);
       eyes.pictures[12] = seen(kind: 5);

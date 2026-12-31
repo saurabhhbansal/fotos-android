@@ -7,6 +7,7 @@ import 'package:immich_mobile/data/db/main/query/merged_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/query/timeline_exclusion_filter.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
+import 'package:immich_mobile/data/db/main/table/local/phone_detail.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/photo_kind.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
@@ -20,6 +21,9 @@ import 'package:immich_mobile/infrastructure/repositories/map.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/timeline.repository.drift.dart';
 import 'package:intl/intl.dart';
 import 'package:stream_transform/stream_transform.dart';
+
+/// A photo that is only on this phone
+typedef PhoneFind = ({LocalAsset asset, String folder, PhoneDetailEntityData? details});
 
 @DriftAccessor()
 class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositoryMixin {
@@ -133,15 +137,16 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
     });
   }
 
-  /// Photos that Drime does not have yet, each with its folder. Only those whose content was read: the others may be in Drime
+  /// Photos that Drime does not have yet, each with its folder and what its file says. Only those whose content was read: the others may be in Drime
   /// already, or hidden there.
-  Future<List<({LocalAsset asset, String folder})>> getOnlyOnPhone(String userId) async {
+  Future<List<PhoneFind>> getOnlyOnPhone(String userId) async {
     final local = _db.localAssetEntity;
     final remote = _db.remoteAssetEntity;
     final query =
         local.select().join([
           innerJoin(_db.localAlbumAssetEntity, _db.localAlbumAssetEntity.assetId.equalsExp(local.id)),
           innerJoin(_db.localAlbumEntity, _db.localAlbumEntity.id.equalsExp(_db.localAlbumAssetEntity.albumId)),
+          leftOuterJoin(_db.phoneDetailEntity, _db.phoneDetailEntity.checksum.equalsExp(local.checksum)),
         ])..where(
           local.checksum.isNotNull() &
               local.id.isNotInQuery(_db.assumedLocalAsset.selectOnly()..addColumns([_db.assumedLocalAsset.assetId])) &
@@ -152,10 +157,14 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
               ),
         );
     // (a photo is in one folder on Android)
-    final found = <String, ({LocalAsset asset, String folder})>{};
+    final found = <String, PhoneFind>{};
     for (final row in await query.get()) {
       final asset = row.readTable(local).toDto();
-      found[asset.id] ??= (asset: asset, folder: row.readTable(_db.localAlbumEntity).name);
+      found[asset.id] ??= (
+        asset: asset,
+        folder: row.readTable(_db.localAlbumEntity).name,
+        details: row.readTableOrNull(_db.phoneDetailEntity),
+      );
     }
     return found.values.toList();
   }
@@ -515,96 +524,64 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
     origin: .video,
   );
 
-  TimelineQuery place(String userId, String place, GroupAssetsBy groupBy) => (
-    bucketSource: () => _watchPlaceBucket(userId, place, groupBy: groupBy),
-    assetSource: (offset, count) =>
-        _getPlaceBucketAssets(userId, place, groupBy: groupBy, offset: offset, count: count),
-    origin: TimelineOrigin.place,
+  TimelineQuery place(String userId, String place, GroupAssetsBy groupBy) {
+    final (exif, details) = (_db.remoteExifEntity, _db.phoneDetailEntity);
+    return _picked(
+      groupBy,
+      remoteFilter: (remote) =>
+          _isOpenTo(userId, remote) &
+          remote.id.isInQuery(
+            exif.selectOnly()
+              ..addColumns([exif.assetId])
+              ..where(exif.city.equals(place)),
+          ),
+      localFilter: (local, _) => local.checksum.isInQuery(
+        details.selectOnly()
+          ..addColumns([details.checksum])
+          ..where(details.city.equals(place)),
+      ),
+      origin: TimelineOrigin.place,
+    );
+  }
+
+  TimelineQuery person(String userId, String personId, GroupAssetsBy groupBy) {
+    final faces = _db.assetFaceEntity;
+    Expression<bool> isOn(Expression<String> photo) => photo.isInQuery(
+      faces.selectOnly()
+        ..addColumns([faces.assetId])
+        ..where(faces.personId.equals(personId) & faces.isVisible.equals(true) & faces.deletedAt.isNull()),
+    );
+    return _picked(
+      groupBy,
+      remoteFilter: (remote) => _isOpenTo(userId, remote) & isOn(remote.id),
+      localFilter: (_, only) => isOn(only.faceAssetId),
+      origin: TimelineOrigin.person,
+    );
+  }
+
+  /// Some photos of Drime and some that are only on this phone
+  TimelineQuery _picked(
+    GroupAssetsBy groupBy, {
+    required PickedAsset$remoteFilter remoteFilter,
+    required PickedAsset$localFilter localFilter,
+    required TimelineOrigin origin,
+  }) => (
+    bucketSource: () => _watchPickedBucket(groupBy, remoteFilter, localFilter),
+    assetSource: (offset, count) => _getPickedAssets(remoteFilter, localFilter, offset: offset, count: count),
+    origin: origin,
   );
 
-  TimelineQuery person(String userId, String personId, GroupAssetsBy groupBy) => (
-    bucketSource: () => _watchPersonBucket(userId, personId, groupBy: groupBy),
-    assetSource: (offset, count) => _getPersonBucketAssets(userId, personId, offset: offset, count: count),
-    origin: TimelineOrigin.person,
-  );
-
-  Expression<bool> _accessibleAssetFilter(String userId, [$RemoteAssetEntityTable? table]) {
-    final remote = table ?? _db.remoteAssetEntity;
-    final partnerIds = _db.partnerEntity.selectOnly()
-      ..addColumns([_db.partnerEntity.sharedById])
-      ..where(_db.partnerEntity.sharedWithId.equals(userId));
-    final albumAssetIds = _db.remoteAlbumAssetEntity.selectOnly()..addColumns([_db.remoteAlbumAssetEntity.assetId]);
-    return remote.ownerId.equals(userId) | remote.ownerId.isInQuery(partnerIds) | remote.id.isInQuery(albumAssetIds);
-  }
-
-  Expression<bool> _placeAssetFilter(String userId, String place) =>
-      _db.remoteExifEntity.city.equals(place) &
-      _accessibleAssetFilter(userId) &
-      _db.remoteAssetEntity.deletedAt.isNull() &
-      _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline);
-
-  Stream<List<Bucket>> _watchPlaceBucket(String userId, String place, {GroupAssetsBy groupBy = GroupAssetsBy.day}) {
-    if (groupBy == GroupAssetsBy.none) {
-      // TODO: implement GroupAssetBy for place
-      throw UnsupportedError("GroupAssetsBy.none is not supported for watchPlaceBucket");
-    }
-
-    final assetCountExp = _db.remoteAssetEntity.id.count();
-    final dateExp = _db.remoteAssetEntity.effectiveCreatedAt(groupBy);
-
-    final query = _db.remoteAssetEntity.selectOnly()
-      ..addColumns([assetCountExp, dateExp])
-      ..join([
-        innerJoin(
-          _db.remoteExifEntity,
-          _db.remoteExifEntity.assetId.equalsExp(_db.remoteAssetEntity.id),
-          useColumns: false,
-        ),
-      ])
-      ..where(_placeAssetFilter(userId, place))
-      ..groupBy([dateExp])
-      ..orderBy([OrderingTerm.desc(dateExp)]);
-
-    return query.map((row) {
-      final timeline = row.read(dateExp)!.truncateDate(groupBy);
-      final assetCount = row.read(assetCountExp)!;
-      return TimeBucket(date: timeline, assetCount: assetCount);
-    }).watch();
-  }
-
-  Future<List<BaseAsset>> _getPlaceBucketAssets(
-    String userId,
-    String place, {
-    required int offset,
-    required int count,
-    GroupAssetsBy groupBy = GroupAssetsBy.day,
-  }) {
-    final query =
-        _db.remoteAssetEntity.select().join([
-            innerJoin(
-              _db.remoteExifEntity,
-              _db.remoteExifEntity.assetId.equalsExp(_db.remoteAssetEntity.id),
-              useColumns: false,
-            ),
-          ])
-          ..where(_placeAssetFilter(userId, place))
-          ..orderBy(_assetDateOrder(groupBy).map((order) => order(_db.remoteAssetEntity)).toList())
-          ..limit(count, offset: offset);
-    return query.map((row) => row.readTable(_db.remoteAssetEntity).toDto()).get();
-  }
-
-  Expression<bool> _personAssetFilter(String userId, $RemoteAssetEntityTable remote) =>
-      _accessibleAssetFilter(userId, remote) &
-      remote.deletedAt.isNull() &
-      remote.visibility.equalsValue(AssetVisibility.timeline);
-
-  Stream<List<Bucket>> _watchPersonBucket(String userId, String personId, {GroupAssetsBy groupBy = GroupAssetsBy.day}) {
+  Stream<List<Bucket>> _watchPickedBucket(
+    GroupAssetsBy groupBy,
+    PickedAsset$remoteFilter remoteFilter,
+    PickedAsset$localFilter localFilter,
+  ) {
     final isGrouped = groupBy != GroupAssetsBy.none;
     return _db.mergedAssetDrift
-        .personBucket(
+        .pickedBucket(
           groupBy: (isGrouped ? groupBy : GroupAssetsBy.day).index,
-          personId: personId,
-          remoteFilter: (remote) => _personAssetFilter(userId, remote),
+          remoteFilter: remoteFilter,
+          localFilter: localFilter,
         )
         .watch()
         .map(
@@ -617,19 +594,29 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
         );
   }
 
-  Future<List<BaseAsset>> _getPersonBucketAssets(
-    String userId,
-    String personId, {
+  Future<List<BaseAsset>> _getPickedAssets(
+    PickedAsset$remoteFilter remoteFilter,
+    PickedAsset$localFilter localFilter, {
     required int offset,
     required int count,
   }) => _db.mergedAssetDrift
-      .personAsset(
-        personId: personId,
-        remoteFilter: (remote) => _personAssetFilter(userId, remote),
-        limit: (_, _) => Limit(count, offset),
-      )
+      .pickedAsset(remoteFilter: remoteFilter, localFilter: localFilter, limit: (_, _) => Limit(count, offset))
       .map((row) => row.toDto())
       .get();
+
+  Expression<bool> _accessibleAssetFilter(String userId, [$RemoteAssetEntityTable? table]) {
+    final remote = table ?? _db.remoteAssetEntity;
+    final partnerIds = _db.partnerEntity.selectOnly()
+      ..addColumns([_db.partnerEntity.sharedById])
+      ..where(_db.partnerEntity.sharedWithId.equals(userId));
+    final albumAssetIds = _db.remoteAlbumAssetEntity.selectOnly()..addColumns([_db.remoteAlbumAssetEntity.assetId]);
+    return remote.ownerId.equals(userId) | remote.ownerId.isInQuery(partnerIds) | remote.id.isInQuery(albumAssetIds);
+  }
+
+  Expression<bool> _isOpenTo(String userId, $RemoteAssetEntityTable remote) =>
+      _accessibleAssetFilter(userId, remote) &
+      remote.deletedAt.isNull() &
+      remote.visibility.equalsValue(AssetVisibility.timeline);
 
   /// Creates a geographic map query that can dynamically filter on changing [TimelineMapOptions]
   /// (most notably the active map bounds)
@@ -643,119 +630,23 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
         .followedBy(optionsStream)
         .switchMap(
           // Any error would kill the stream for all options; make sure the stream stays alive
-          (options) => _watchMapBucket(userIds, options, groupBy: groupBy).handleError((_) {}),
+          (options) => _watchPickedBucket(
+            groupBy,
+            (remote) => _db.isRemoteOnMap(remote, userIds, options, options.bounds),
+            (local, _) => _db.isLocalOnMap(local, options, options.bounds),
+          ).handleError((_) {}),
         ),
-    assetSource: (offset, count) => _getMapBucketAssets(userIds, currentOptions(), offset: offset, count: count),
+    assetSource: (offset, count) {
+      final options = currentOptions();
+      return _getPickedAssets(
+        (remote) => _db.isRemoteOnMap(remote, userIds, options, options.bounds),
+        (local, _) => _db.isLocalOnMap(local, options, options.bounds),
+        offset: offset,
+        count: count,
+      );
+    },
     origin: TimelineOrigin.map,
   );
-
-  Stream<List<Bucket>> _watchMapBucket(
-    List<String> userId,
-    TimelineMapOptions options, {
-    GroupAssetsBy groupBy = GroupAssetsBy.day,
-  }) {
-    if (groupBy == GroupAssetsBy.none) {
-      // TODO: Support GroupAssetsBy.none
-      throw UnsupportedError("GroupAssetsBy.none is not supported for _watchMapBucket");
-    }
-
-    final assetCountExp = _db.remoteAssetEntity.id.count();
-    final dateExp = _db.remoteAssetEntity.effectiveCreatedAt(groupBy);
-
-    final query = _db.remoteAssetEntity.selectOnly()
-      ..addColumns([assetCountExp, dateExp])
-      ..join([
-        innerJoin(
-          _db.remoteExifEntity,
-          _db.remoteExifEntity.assetId.equalsExp(_db.remoteAssetEntity.id),
-          useColumns: false,
-        ),
-      ])
-      ..where(
-        _db.isOnMap(userId, options.albumId) &
-            _db.remoteExifEntity.inBounds(options.bounds) &
-            _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline) &
-            _db.remoteAssetEntity.deletedAt.isNull(),
-      )
-      ..groupBy([dateExp])
-      ..orderBy([OrderingTerm.desc(dateExp)]);
-
-    if (options.onlyFavorites) {
-      query.where(_db.remoteAssetEntity.isFavorite.equals(true));
-    }
-
-    final timeRange = options.timeRange;
-
-    final hasCustomRange = timeRange.from != null || timeRange.to != null;
-
-    if (hasCustomRange) {
-      if (timeRange.from != null) {
-        query.where(_db.remoteAssetEntity.createdAt.isBiggerOrEqualValue(timeRange.from!));
-      }
-
-      if (timeRange.to != null) {
-        query.where(_db.remoteAssetEntity.createdAt.isSmallerOrEqualValue(timeRange.to!));
-      }
-    } else if (options.relativeDays > 0) {
-      final cutoffDate = DateTime.now().toUtc().subtract(Duration(days: options.relativeDays));
-
-      query.where(_db.remoteAssetEntity.createdAt.isBiggerOrEqualValue(cutoffDate));
-    }
-
-    return query.map((row) {
-      final timeline = row.read(dateExp)!.truncateDate(groupBy);
-      final assetCount = row.read(assetCountExp)!;
-      return TimeBucket(date: timeline, assetCount: assetCount);
-    }).watch();
-  }
-
-  Future<List<BaseAsset>> _getMapBucketAssets(
-    List<String> userId,
-    TimelineMapOptions options, {
-    required int offset,
-    required int count,
-  }) {
-    final query =
-        _db.remoteAssetEntity.select().join([
-            innerJoin(
-              _db.remoteExifEntity,
-              _db.remoteExifEntity.assetId.equalsExp(_db.remoteAssetEntity.id),
-              useColumns: false,
-            ),
-          ])
-          ..where(
-            _db.isOnMap(userId, options.albumId) &
-                _db.remoteExifEntity.inBounds(options.bounds) &
-                _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline) &
-                _db.remoteAssetEntity.deletedAt.isNull(),
-          )
-          ..orderBy([OrderingTerm.desc(_db.remoteAssetEntity.createdAt)])
-          ..limit(count, offset: offset);
-
-    if (options.onlyFavorites) {
-      query.where(_db.remoteAssetEntity.isFavorite.equals(true));
-    }
-
-    final timeRange = options.timeRange;
-
-    final hasCustomRange = timeRange.from != null || timeRange.to != null;
-
-    if (hasCustomRange) {
-      if (timeRange.from != null) {
-        query.where(_db.remoteAssetEntity.createdAt.isBiggerOrEqualValue(timeRange.from!));
-      }
-
-      if (timeRange.to != null) {
-        query.where(_db.remoteAssetEntity.createdAt.isSmallerOrEqualValue(timeRange.to!));
-      }
-    } else if (options.relativeDays > 0) {
-      final cutoffDate = DateTime.now().toUtc().subtract(Duration(days: options.relativeDays));
-
-      query.where(_db.remoteAssetEntity.createdAt.isBiggerOrEqualValue(cutoffDate));
-    }
-
-    return query.map((row) => row.readTable(_db.remoteAssetEntity).toDto()).get();
-  }
 
   @pragma('vm:prefer-inline')
   TimelineQuery _remoteQueryBuilder({

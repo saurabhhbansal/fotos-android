@@ -5,6 +5,7 @@ import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/drime/category_rules.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/infrastructure/repositories/timeline.repository.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 
@@ -37,9 +38,7 @@ final photosOfKindProvider = FutureProvider.autoDispose.family<List<BaseAsset>, 
 Future<List<BaseAsset>> findPhotosOfKind(Drift db, String? user, PhotoKind kind) async {
   final (ids, here) = await (
     DrimeService.instance.photosOfKind(kind),
-    user == null
-        ? Future.value(const <({LocalAsset asset, String folder})>[])
-        : db.timelineRepository.getOnlyOnPhone(user),
+    user == null ? Future.value(const <PhoneFind>[]) : db.timelineRepository.getOnlyOnPhone(user),
   ).wait;
   return [
     // SQLite takes no more than 32,766 of them at once
@@ -49,16 +48,16 @@ Future<List<BaseAsset>> findPhotosOfKind(Drift db, String? user, PhotoKind kind)
   ];
 }
 
-Future<List<({LocalAsset asset, String folder})>> _onlyHere(Ref ref) async {
+Future<List<PhoneFind>> _onlyHere(Ref ref) async {
   final user = ref.watch(currentUserProvider.select((user) => user?.id));
   return user == null ? const [] : ref.watch(driftProvider).timelineRepository.getOnlyOnPhone(user);
 }
 
-/// What the phone says of its own photos. The camera, and what is on the picture, are looked at once they are in Drime.
-Map<PhotoKind, List<LocalAsset>> kindsOnPhone(List<({LocalAsset asset, String folder})> photos) {
+/// What the phone says of its own photos. What is on the picture is looked at once it is in Drime.
+Map<PhotoKind, List<LocalAsset>> kindsOnPhone(List<PhoneFind> photos) {
   final since = DateTime.now().subtract(_recent);
   final found = <PhotoKind, List<LocalAsset>>{};
-  for (final (:asset, :folder) in photos) {
+  for (final (:asset, :folder, :details) in photos) {
     final kinds = {
       ...CategoryRules.ofFile((
         name: asset.name,
@@ -67,12 +66,12 @@ Map<PhotoKind, List<LocalAsset>> kindsOnPhone(List<({LocalAsset asset, String fo
         isLive: asset.isMotionPhoto,
         width: asset.width,
         height: asset.height,
-        make: null,
-        model: null,
-        lens: null,
-        codec: null,
-        isSpatial: false,
-        isRead: false,
+        make: details?.make,
+        model: details?.model,
+        lens: details?.lens,
+        codec: details?.codec,
+        isSpatial: details?.isSpatial ?? false,
+        isRead: details?.isRead ?? false,
       )),
       if (asset.isAnimatedImage) PhotoKind.animated,
       if (asset.createdAt.isAfter(since)) PhotoKind.recentlySaved,

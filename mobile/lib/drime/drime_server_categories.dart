@@ -73,13 +73,13 @@ extension _Categories on DrimeServer {
         isLive: item.motionId != null || (here?.isLive ?? false),
         width: read?.width ?? here?.width,
         height: read?.height ?? here?.height,
-        make: read?.make,
-        model: read?.model,
-        lens: read?.lens,
-        codec: read?.codec,
-        isSpatial: read?.isSpatial ?? false,
+        make: read?.make ?? here?.camera?.make,
+        model: read?.model ?? here?.camera?.model,
+        lens: read?.lens ?? here?.camera?.lens,
+        codec: read?.codec ?? here?.camera?.codec,
+        isSpatial: read?.isSpatial ?? here?.camera?.isSpatial ?? false,
         // (one that could not be made sense of has no size)
-        isRead: read?.width != null,
+        isRead: read?.width != null || here?.camera != null,
       ));
       if (!item.isVideo) {
         if (texts[entry] case final text?) {

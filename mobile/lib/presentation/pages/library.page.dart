@@ -11,6 +11,7 @@ import 'package:immich_mobile/presentation/pages/category.page.dart';
 import 'package:immich_mobile/presentation/widgets/images/local_album_thumbnail.widget.dart';
 import 'package:immich_mobile/presentation/widgets/images/remote_image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
+import 'package:immich_mobile/presentation/widgets/map/places_thumbnail.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/categories.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/device.provider.dart';
@@ -21,8 +22,6 @@ import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/image_url_builder.dart';
 import 'package:immich_mobile/widgets/common/immich_sliver_app_bar.dart';
-import 'package:immich_mobile/widgets/map/map_thumbnail.dart';
-import 'package:maplibre_gl/maplibre_gl.dart';
 
 @RoutePage()
 class LibraryPage extends StatelessWidget {
@@ -234,7 +233,7 @@ class _PlacesCollectionCard extends StatelessWidget {
         final size = context.width * widthFactor - 20.0;
 
         return GestureDetector(
-          onTap: () => context.pushRoute(PlaceRoute(currentLocation: null)),
+          onTap: () => context.pushRoute(const PlaceRoute()),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -246,14 +245,7 @@ class _PlacesCollectionCard extends StatelessWidget {
                     borderRadius: const BorderRadius.all(Radius.circular(20)),
                     color: context.colorScheme.secondaryContainer.withAlpha(100),
                   ),
-                  child: IgnorePointer(
-                    child: MapThumbnail(
-                      zoom: 8,
-                      centre: const LatLng(21.44950, -157.91959),
-                      showAttribution: false,
-                      themeMode: context.isDarkTheme ? ThemeMode.dark : ThemeMode.light,
-                    ),
-                  ),
+                  child: const IgnorePointer(child: PlacesThumbnail()),
                 ),
               ),
               Padding(

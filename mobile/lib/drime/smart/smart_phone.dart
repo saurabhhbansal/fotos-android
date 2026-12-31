@@ -139,12 +139,15 @@ class AndroidSmartPhone implements SmartPhone {
   List<PhonePhoto>? onlyHere() => _read(
     (db) => [
       for (final row in db.select(
-        'SELECT id, local.checksum, name, type, size, created_at, latitude, longitude, width, height, duration_ms, '
+        'SELECT id, local.checksum, name, type, size, created_at, width, height, duration_ms, '
+        'COALESCE(detail.latitude, local.latitude) AS latitude, COALESCE(detail.longitude, local.longitude) AS longitude, '
+        'detail.make, detail.model, detail.lens, detail.codec, detail.is_spatial, detail.is_read, '
         'is_favorite, playback_style, '
         '(SELECT MIN(album.name) FROM local_album_asset_entity inside INNER JOIN local_album_entity album '
         'ON album.id = inside.album_id WHERE inside.asset_id = local.id) AS folder, '
         'EXISTS (SELECT 1 FROM excluded_local_asset out WHERE out.asset_id = local.id) AS is_excluded '
-        'FROM phone_only_asset only INNER JOIN local_asset_entity local ON id = only.asset_id WHERE type IN (1, 2)',
+        'FROM phone_only_asset only INNER JOIN local_asset_entity local ON id = only.asset_id '
+        'LEFT JOIN phone_detail_entity detail ON detail.checksum = local.checksum WHERE type IN (1, 2)',
       ))
         (
           id: row['id'] as String,
@@ -165,6 +168,15 @@ class AndroidSmartPhone implements SmartPhone {
           isFavorite: row['is_favorite'] == 1,
           isLive: row['playback_style'] == 4, // AssetPlaybackStyle.livePhoto
           isExcluded: row['is_excluded'] == 1,
+          camera: row['is_read'] != 1
+              ? null
+              : (
+                  make: row['make'] as String?,
+                  model: row['model'] as String?,
+                  lens: row['lens'] as String?,
+                  codec: row['codec'] as String?,
+                  isSpatial: row['is_spatial'] == 1,
+                ),
         ),
     ],
   );

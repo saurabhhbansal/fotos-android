@@ -145,6 +145,7 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
           _db.remoteExifEntity,
           _db.localAssetEntity,
           _db.hiddenHereEntity,
+          _db.phoneDetailEntity,
           // (one can be excluded from All Photos)
           _db.remoteAlbumEntity,
           _db.localAlbumEntity,
@@ -181,36 +182,30 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
       .map((row) => row.toDto())
       .watchSingleOrNull();
 
-  Future<List<(String, String)>> getPlaces(String userId) {
-    final asset = Subquery(
-      _db.remoteAssetEntity.select()
-        ..where((row) => row.ownerId.equals(userId))
-        ..orderBy([(row) => OrderingTerm.desc(row.createdAt)]),
-      "asset",
-    );
-
-    final query =
-        asset.selectOnly().join([
-            innerJoin(
-              _db.remoteExifEntity,
-              _db.remoteExifEntity.assetId.equalsExp(asset.ref(_db.remoteAssetEntity.id)),
-              useColumns: false,
-            ),
-          ])
-          ..addColumns([_db.remoteExifEntity.city, _db.remoteExifEntity.assetId])
-          ..where(
-            _db.remoteExifEntity.city.isNotNull() &
-                asset.ref(_db.remoteAssetEntity.deletedAt).isNull() &
-                asset.ref(_db.remoteAssetEntity.visibility).equals(AssetVisibility.timeline.index),
-          )
-          ..groupBy([_db.remoteExifEntity.city])
-          ..orderBy([OrderingTerm.asc(_db.remoteExifEntity.city)]);
-
-    return query.map((row) {
-      final assetId = row.read(_db.remoteExifEntity.assetId);
-      final city = row.read(_db.remoteExifEntity.city);
-      return (city!, assetId!);
-    }).get();
+  /// The towns with photos, each with its latest one (as [photosByName] knows it)
+  Future<List<(String, String)>> getPlaces(String userId) async {
+    final rows = await _db
+        .customSelect(
+          '''
+            SELECT city, photo, MAX(created_at) FROM (
+              SELECT exif.city, asset.id AS photo, asset.created_at
+              FROM remote_exif_entity exif
+              INNER JOIN remote_asset_entity asset ON asset.id = exif.asset_id
+              WHERE exif.city IS NOT NULL AND asset.owner_id = ?1 AND asset.deleted_at IS NULL AND asset.visibility = 0
+              UNION ALL
+              SELECT detail.city, only.face_asset_id, file.created_at
+              FROM phone_detail_entity detail
+              INNER JOIN local_asset_entity file ON file.checksum = detail.checksum
+              INNER JOIN phone_only_asset only ON only.asset_id = file.id
+              WHERE detail.city IS NOT NULL
+            )
+            GROUP BY city
+            ORDER BY city
+          ''',
+          variables: [Variable.withString(userId)],
+        )
+        .get();
+    return [for (final row in rows) (row.read('city'), row.read('photo'))];
   }
 
   Future<void> trash(List<String> ids) {
@@ -372,6 +367,10 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
           LocalAssetEntityCompanion(createdAt: Value(createdAt), groupDate: change.groupDate),
           where: (row) => row.id.equals(asset.id),
         );
+      }
+      if (location != null) {
+        // read anew, with this place
+        batch.deleteWhere(_db.phoneDetailEntity, (row) => row.checksum.equalsNullable(asset.checksum));
       }
     });
   }

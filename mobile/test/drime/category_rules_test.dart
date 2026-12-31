@@ -122,9 +122,9 @@ void main() {
           isEdited: false,
         );
     final found = kindsOnPhone([
-      (asset: photo('VID_1.mp4', type: AssetType.video), folder: 'Camera'),
-      (asset: photo('1.jpg'), folder: 'Screenshots'),
-      (asset: photo('PXL_1.MP.jpg', isLive: true, taken: DateTime.now()), folder: 'Camera'),
+      (asset: photo('VID_1.mp4', type: AssetType.video), folder: 'Camera', details: null),
+      (asset: photo('1.jpg'), folder: 'Screenshots', details: null),
+      (asset: photo('PXL_1.MP.jpg', isLive: true, taken: DateTime.now()), folder: 'Camera', details: null),
     ]);
     expect(found.map((kind, photos) => MapEntry(kind, photos.map((photo) => photo.id).toList())), {
       PhotoKind.videos: ['VID_1.mp4'],

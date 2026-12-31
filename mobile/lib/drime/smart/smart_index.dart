@@ -35,6 +35,9 @@ typedef PhonePhoto = ({
 
   /// In a folder that is excluded from All Photos
   bool isExcluded,
+
+  /// What its file says. null: not read yet, or no sense could be made of it
+  ({String? make, String? model, String? lens, String? codec, bool isSpatial})? camera,
 });
 
 /// Whether it is a good moment. `isOpen`: the app is in front

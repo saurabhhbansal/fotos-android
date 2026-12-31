@@ -6,7 +6,13 @@ part 'map.model.freezed.dart';
 
 @freezed
 abstract class Marker with _$Marker {
-  const factory Marker({required LatLng location, required String assetId}) = _Marker;
+  const factory Marker({
+    required LatLng location,
+    required String assetId,
+
+    /// How many photos it stands for
+    @Default(1) int count,
+  }) = _Marker;
 }
 
 @Freezed(fromJson: false, toJson: false)

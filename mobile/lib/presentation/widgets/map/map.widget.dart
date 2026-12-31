@@ -15,6 +15,7 @@ import 'package:immich_mobile/presentation/widgets/bottom_sheet/base_bottom_shee
 import 'package:immich_mobile/presentation/widgets/bottom_sheet/map_bottom_sheet.widget.dart';
 import 'package:immich_mobile/presentation/widgets/map/map.state.dart';
 import 'package:immich_mobile/presentation/widgets/map/map_utils.dart';
+import 'package:immich_mobile/providers/infrastructure/map.provider.dart';
 import 'package:immich_mobile/providers/routes.provider.dart';
 import 'package:immich_mobile/utils/async_mutex.dart';
 import 'package:immich_mobile/utils/debounce.dart';
@@ -41,17 +42,18 @@ class CustomSourceProperties implements SourceProperties {
 }
 
 class MapView extends ConsumerStatefulWidget {
-  final LatLng? initialLocation;
-
   final LatLngBounds? initialBounds;
 
-  const MapView({super.key, this.initialLocation, this.initialBounds});
+  const MapView({super.key, this.initialBounds});
 
   @override
   ConsumerState<MapView> createState() => _MapViewState();
 }
 
 class _MapViewState extends ConsumerState<MapView> {
+  /// In degrees
+  static const _around = 3.0;
+
   MapLibreMapController? mapController;
   final _reloadMutex = AsyncMutex();
   final _debouncer = Debouncer(interval: const Duration(milliseconds: 500), maxWaitTime: const Duration(seconds: 2));
@@ -99,7 +101,19 @@ class _MapViewState extends ConsumerState<MapView> {
         MapUtils.defaultSourceId,
         MapUtils.defaultHeatMapLayerId,
         const CircleLayerProperties(
-          circleRadius: 10,
+          // (one stands for all photos of a small square)
+          circleRadius: [
+            Expressions.interpolate,
+            ['linear'],
+            [
+              'log10',
+              [Expressions.get, 'count'],
+            ],
+            0,
+            10,
+            4,
+            24,
+          ],
           circleColor: "rgba(150,86,34,0.7)",
           circleBlur: 1.0,
           circleOpacity: 0.7,
@@ -131,6 +145,24 @@ class _MapViewState extends ConsumerState<MapView> {
                 bottom: mounted ? context.height * 0.25 + 48 : 48,
               ),
       );
+    }
+
+    if (widget.initialBounds == null) {
+      // around the place with the most photos, as wide as a small country
+      final start = await ref.read(mapServiceProvider).getStart();
+      if (start != null) {
+        await controller.moveCamera(
+          CameraUpdate.newLatLngBounds(
+            LatLngBounds(
+              southwest: LatLng(max(start.latitude - _around, -85), max(start.longitude - _around, -180)),
+              northeast: LatLng(min(start.latitude + _around, 85), min(start.longitude + _around, 180)),
+            ),
+          ),
+        );
+      }
+      if (!mounted) {
+        return;
+      }
     }
 
     _debouncer.run(() => setBounds(forceReload: true));
@@ -215,7 +247,7 @@ class _MapViewState extends ConsumerState<MapView> {
     });
     return Stack(
       children: [
-        _Map(initialLocation: widget.initialLocation, onMapCreated: onMapCreated, onMapReady: onMapReady),
+        _Map(onMapCreated: onMapCreated, onMapReady: onMapReady),
         _DynamicBottomSheet(bottomSheetOffset: bottomSheetOffset, sheetKey: _bottomSheetKey),
         _DynamicBottomButtons(
           onZoomToLocation: onZoomToLocation,
@@ -228,9 +260,7 @@ class _MapViewState extends ConsumerState<MapView> {
 }
 
 class _Map extends StatelessWidget {
-  final LatLng? initialLocation;
-
-  const _Map({this.initialLocation, required this.onMapCreated, required this.onMapReady});
+  const _Map({required this.onMapCreated, required this.onMapReady});
 
   final MapCreatedCallback onMapCreated;
 
@@ -238,13 +268,10 @@ class _Map extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initialLocation = this.initialLocation;
     return MapThemeOverride(
       mapBuilder: (style) => style.widgetWhen(
         onData: (style) => MapLibreMap(
-          initialCameraPosition: initialLocation == null
-              ? const CameraPosition(target: LatLng(0, 0), zoom: 0)
-              : CameraPosition(target: initialLocation, zoom: MapUtils.mapZoomToAssetLevel),
+          initialCameraPosition: const CameraPosition(target: LatLng(20, 0), zoom: 0),
           compassEnabled: false,
           rotateGesturesEnabled: false,
           styleString: style,

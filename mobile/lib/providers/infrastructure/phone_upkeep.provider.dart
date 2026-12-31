@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
@@ -20,7 +21,9 @@ class PhoneUpkeep {
 
   final Ref _ref;
 
-  const PhoneUpkeep(this._ref);
+  Future<void>? _reading;
+
+  PhoneUpkeep(this._ref);
 
   Future<void> run() async {
     ({Set<String> gone, bool knowsAll})? gone;
@@ -39,9 +42,14 @@ class PhoneUpkeep {
         }
       }
     });
+    // (takes a while the first time)
+    unawaited(_try('details of the photos', _readDetails));
     // (may wait for an answer to Android's question)
     unawaited(_try('hidden photos', _finishHiding));
   }
+
+  Future<void> _readDetails() =>
+      _reading ??= _ref.read(assetServiceProvider).readPhone().whenComplete(() => _reading = null);
 
   Future<void> _finishHiding() async {
     // Android asks only while the app is in front

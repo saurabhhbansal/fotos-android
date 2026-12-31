@@ -4,21 +4,24 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 typedef MapMarkerSource = Future<List<Marker>> Function(LatLngBounds? bounds);
 
-typedef MapQuery = ({MapMarkerSource markerSource});
+/// `start`: where most of the photos are, null when none has a place
+typedef MapQuery = ({MapMarkerSource markerSource, Future<LatLng?> Function() start});
 
 class MapFactory {
   final MapRepository _mapRepository;
 
   const MapFactory({required this._mapRepository});
 
-  MapService remote(List<String> ownerIds, TimelineMapOptions options) =>
-      MapService(_mapRepository.remote(ownerIds, options));
+  MapService photos(List<String> ownerIds, TimelineMapOptions options) =>
+      MapService(_mapRepository.photos(ownerIds, options));
 }
 
 class MapService {
-  final MapMarkerSource _markerSource;
+  final MapQuery _query;
 
-  MapService(MapQuery query) : _markerSource = query.markerSource;
+  const MapService(this._query);
 
-  Future<List<Marker>> Function(LatLngBounds? bounds) get getMarkers => _markerSource;
+  Future<List<Marker>> Function(LatLngBounds? bounds) get getMarkers => _query.markerSource;
+
+  Future<LatLng?> getStart() => _query.start();
 }
