@@ -28,6 +28,7 @@ void main() {
     final freed = MockFreedAssetRepository();
     when(() => freed.describe(any())).thenAnswer((_) async => const []);
     when(() => freed.add(any())).thenAnswer((_) async {});
+    when(() => freed.getEdited(any())).thenAnswer((_) async => const {});
     when(() => repository.getHidden(any())).thenAnswer((_) async => const {});
     final days = {'newest': 9, 'old': 2, 'twin b': 5, 'twin a': 5, 'oldest': 1};
 

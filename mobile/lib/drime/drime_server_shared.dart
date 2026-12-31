@@ -215,18 +215,20 @@ extension _Shared on DrimeServer {
   }
 
   Future<SharedSource> _source(DrimeItem item) async {
-    final recipe = _recipe(item.entry);
+    final edit = _editOf(item.entry);
     final read = details.of(item.entry);
-    final size = switch (read) {
-      DrimeDetails(:final width?, :final height?) => recipe?.size(width, height) ?? (width: width, height: height),
-      _ => null,
-    };
+    final size = _sizeOf(item.entry);
+    final edited = edit == null ? null : await _finished(item.entry, edit);
+    if (edit != null && edited == null) {
+      // the original can show what was cut away
+      throw const DrimeException(409, 'This photo was edited with a newer version of Fotos. Share it from there.');
+    }
     final taken = _taken(item);
     return (
       main: item.entry,
-      motion: item.motionId == null || recipe != null ? null : library.entry(item.motionId!),
+      motion: item.motionId == null || edit != null ? null : library.entry(item.motionId!),
       // an edited photo is shared as it looks now
-      edited: recipe == null ? null : await _makeEdited(item.entry, recipe),
+      edited: edited,
       taken: taken,
       offset: _clock(item).difference(DateTime.fromMillisecondsSinceEpoch(taken.millisecondsSinceEpoch, isUtc: true)),
       ratio: size == null || size.height == 0 ? null : size.width / size.height,

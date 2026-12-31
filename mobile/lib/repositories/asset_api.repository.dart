@@ -87,6 +87,7 @@ class AssetApiRepository extends ApiRepository {
     Option<bool> isFavorite = const .none(),
     Option<AssetVisibility> visibility = const .none(),
     Option<String> dateTimeOriginal = const .none(),
+    Option<int> dateTimeRelative = const .none(),
     Option<LatLng> location = const .none(),
   }) {
     return _api.updateAssets(
@@ -95,6 +96,7 @@ class AssetApiRepository extends ApiRepository {
         isFavorite: isFavorite.toOptional(),
         visibility: visibility.map(_mapVisibility).toOptional(),
         dateTimeOriginal: dateTimeOriginal.toOptional(),
+        dateTimeRelative: dateTimeRelative.toOptional(),
         latitude: location.map((loc) => loc.latitude).toOptional(),
         longitude: location.map((loc) => loc.longitude).toOptional(),
       ),

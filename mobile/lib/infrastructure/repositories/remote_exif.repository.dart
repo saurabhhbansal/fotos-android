@@ -1,4 +1,6 @@
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
+import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/remote/exif.drift.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_exif.repository.drift.dart';
@@ -33,5 +35,23 @@ class RemoteExifRepository extends DatabaseAccessor<Drift> with $RemoteExifRepos
         batch.update(_db.remoteExifEntity, companion, where: (a) => a.assetId.equals(id));
       }
     });
+  }
+
+  Future<void> moveDates(List<String> ids, Duration distance) async {
+    final exif = _db.remoteExifEntity;
+    for (final slice in ids.toSet().slices(kDriftMaxChunk)) {
+      final rows = await (exif.select()..where((row) => row.assetId.isIn(slice))).get();
+      await _db.batch((batch) {
+        for (final row in rows) {
+          if (row.dateTimeOriginal case final original?) {
+            batch.update(
+              exif,
+              RemoteExifEntityCompanion(dateTimeOriginal: Value(original.add(distance))),
+              where: (e) => e.assetId.equals(row.assetId),
+            );
+          }
+        }
+      });
+    }
   }
 }

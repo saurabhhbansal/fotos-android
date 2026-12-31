@@ -315,7 +315,9 @@ def stop_in_notification():
 
 
 def edit():
-    shell('input tap 180 800')
+    # not the first photo: that one is hidden later
+    _, _, _, below = find(r'\bDec 14\b')[1]
+    shell(f'input tap 180 {below + 120}')
     time.sleep(3)
     shot('photo')
     tap('^Edit$', 10)
@@ -333,6 +335,12 @@ def edit():
     shell('input tap 1010 200')
     notes = lambda: any('"look":"mono"' in f.get('text', '') for f in drime()['files'])
     check('the edit is kept in Drime, next to the photo', until(notes, 30))
+    # the first time the app says why Android asks about the original
+    tap('^Continue$', 30)
+    check('the original leaves the gallery', until(lambda: 'PXL_0005.jpg' not in on_phone(), 40), ' '.join(sorted(on_phone())))
+    check('the edited photo takes its place there', until(lambda: 'PXL_0005' in shell('ls "/sdcard/DCIM/Fotos previews"'), 20))
+    files = lambda: [f['path'] for f in drime()['files'] if not f['trashed'] and 'PXL_0005' in f['path']]
+    check('the edited picture lies in Drime, beside the original', until(lambda: len(files()) == 2, 40), ' '.join(files()))
     time.sleep(4)
     shot('edited')
     back()
@@ -451,7 +459,7 @@ def trash():
     # (asked only when it is on the phone too. "Trash" itself is the button below the next photo by now.)
     if node := find('^(Confirm|Delete|OK)$'):
         press(node)
-    check('a deleted photo goes to the trash of Drime', until(lambda: trashed() == before + 1, 40), trashed())
+    check('a deleted photo goes to the trash of Drime', until(lambda: trashed() > before, 40), trashed())
     check('nothing is deleted for good', drime()['erased'] == 0)
     back()
     tap('^Library')

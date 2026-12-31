@@ -77,7 +77,7 @@ extension _Duplicates on DrimeServer {
   /// The same picture with another motion, or edited in another way, is something else.
   String _content(DrimeItem item) => [
     for (final file in _files(item)) '${file.fileHash ?? file.id}/${file.size}',
-    ?_recipe(item.entry)?.key,
+    ?_editOf(item.entry)?.key,
   ].join(' ');
 
   Future<void> _merge(DrimeItem? keep, List<DrimeItem> others) async {

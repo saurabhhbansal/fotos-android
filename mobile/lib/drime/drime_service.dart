@@ -403,11 +403,17 @@ class DrimeService {
     }
   }
 
-  /// What the editor did to a photo; null: nothing
-  Future<EditRecipe?> recipe(String asset) async => EditRecipe.of((await call('edits', {'id': asset}))['recipe']);
+  /// What the editor did to a photo; no recipe: nothing. `isUnknown`: a later version of the app edited it, and this one
+  /// can't tell how.
+  Future<({EditRecipe? recipe, bool isUnknown})> recipe(String asset) async {
+    final reply = await call('edits', {'id': asset});
+    return (recipe: EditRecipe.of(reply['recipe']), isUnknown: reply['isUnknown'] == true);
+  }
 
   /// Returns once the edited picture is there. With a recipe that does nothing the photo is the original again.
-  Future<void> edit(String asset, EditRecipe recipe) => call('edits', {'id': asset, 'recipe': recipe.toJson()});
+  /// [replace]: the person wants to save over an edit this version can't read.
+  Future<void> edit(String asset, EditRecipe recipe, {bool replace = false}) =>
+      call('edits', {'id': asset, 'recipe': recipe.toJson(), if (replace) 'replace': true});
 
   /// What the page for sharing an album shows, after `action` was done (see `DrimeServer`).
   Future<AlbumSharing> share(String album, [String action = 'show', Map<String, Object?> how = const {}]) async =>
@@ -548,12 +554,12 @@ class DrimeService {
     }
   }
 
-  /// The file as it is in Drime, or a small picture of it
-  Future<void> download(String asset, File file, {bool isSmall = false}) async {
+  /// The file as it is in Drime, or a small picture of it, or the photo as the editor left it
+  Future<void> download(String asset, File file, {bool isSmall = false, bool isEdited = false}) async {
     final client = HttpClient();
     try {
       final request = await client.getUrl(
-        site.resolve('/api/assets/$asset/${isSmall ? 'thumbnail?size=thumbnail' : 'original?edited=false'}'),
+        site.resolve('/api/assets/$asset/${isSmall ? 'thumbnail?size=thumbnail' : 'original?edited=$isEdited'}'),
       );
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $secret');
       final response = await request.close();

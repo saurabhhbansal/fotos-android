@@ -91,7 +91,7 @@ extension _Categories on DrimeServer {
           }
         }
       }
-      if (_recipe(item.entry) != null) {
+      if (_editOf(item.entry) != null) {
         kinds.add(.recentlyEdited);
       }
       if (item.entry.createdAt case final saved? when saved.isAfter(since)) {

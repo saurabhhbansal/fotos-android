@@ -14,5 +14,8 @@ abstract class CleanupConfig with _$CleanupConfig {
     @Default([]) List<String> keepAlbumIds,
     @Default(-1) int cutoffDaysAgo,
     @Default(false) bool defaultsInitialized,
+
+    /// The person was told why Android asks about the original after an edit.
+    @Default(false) bool editExplained,
   }) = _CleanupConfig;
 }

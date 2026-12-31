@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
 
@@ -23,11 +24,43 @@ void main() {
     expect(again.key, recipe.key);
   });
 
-  test('nothing done, and nonsense, is no edit', () {
+  test('nothing done is no edit', () {
     expect(EditRecipe.of(const EditRecipe().toJson()), isNull);
     expect(EditRecipe.of(null), isNull);
-    expect(EditRecipe.of({'left': 0.8, 'right': 0.2}), isNull);
-    expect(EditRecipe.of({'look': 'one of a later version'}), isNull);
+    expect(SavedEdit.of(const EditRecipe().toJson()), isNull);
+    expect(SavedEdit.of(null), isNull);
+  });
+
+  test('a recipe without a version is one of today', () {
+    final json = const EditRecipe(rotation: 90, isMirrored: true).toJson();
+    expect(json['version'], 1);
+    final old = EditRecipe.of({...json}..remove('version'))!;
+    expect(old.toJson(), json);
+    expect(old.key, EditRecipe.of(json)!.key);
+    // as versions 0.x wrote it: the pictures made from it stay good
+    expect(old.key, sha256.convert(utf8.encode(jsonEncode({...json}..remove('version')))).toString().substring(0, 16));
+  });
+
+  test('what this version can’t read is an edit all the same', () {
+    for (final json in [
+      {'version': 2, 'rotation': 90},
+      {'look': 'one of a later version'},
+      {'grain': 0.4},
+      {'left': 0.8, 'right': 0.2},
+      {'rotation': 'a quarter'},
+      'something else',
+    ]) {
+      final edit = SavedEdit.of(json);
+      expect(edit, isNotNull, reason: '$json');
+      expect(edit!.recipe, isNull, reason: '$json');
+      expect(edit.thumbHash('a'), isNot(edit.thumbHash('b')));
+    }
+  });
+
+  test('what it doesn’t know, but can leave, is kept', () {
+    final recipe = EditRecipe.of({'version': 1, 'rotation': 90, 'madeWith': 'the iPad'})!;
+    expect(recipe.toJson()['madeWith'], 'the iPad');
+    expect(recipe.key, const EditRecipe(rotation: 90).key);
   });
 
   test('the size follows the crop and the turn', () {
@@ -52,9 +85,9 @@ void main() {
   });
 
   test('every edit has its own mark, long enough to be read as a picture', () {
-    const one = EditRecipe(rotation: 90);
-    const other = EditRecipe(rotation: 180);
-    expect(one.thumbHash, isNot(other.thumbHash));
-    expect(base64Decode(one.thumbHash), hasLength(29));
+    final one = SavedEdit.of(const EditRecipe(rotation: 90).toJson())!;
+    final other = SavedEdit.of(const EditRecipe(rotation: 180).toJson())!;
+    expect(one.thumbHash(), isNot(other.thumbHash()));
+    expect(base64Decode(one.thumbHash()), hasLength(29));
   });
 }

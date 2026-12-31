@@ -121,6 +121,36 @@ class DrimeHidden {
   };
 }
 
+/// The picture as the editor left it, a file of its own in Drime beside the original, so that the iPhone app and Drime's
+/// website show it as well. This is noted before the file is sent, so that nobody ever takes it for a photo of its own.
+class EditedFile {
+  /// 0 until it is sent: then its [hash] tells which file it is
+  final int entry;
+
+  /// SHA-256; empty when the photo is the original again
+  final String hash;
+
+  /// The edit it was made with ([SavedEdit.key])
+  final String key;
+
+  /// Files of earlier edits, which go to Drime's trash
+  final List<int> old;
+
+  const EditedFile({this.entry = 0, this.hash = '', this.key = '', this.old = const []});
+
+  static EditedFile? of(Object? json) => switch (json) {
+    {'e': final num entry, 's': final String hash, 'k': final String key} => EditedFile(
+      entry: entry.toInt(),
+      hash: hash,
+      key: key,
+      old: [...?(json['o'] as List?)?.whereType<num>().map((id) => id.toInt())],
+    ),
+    _ => null,
+  };
+
+  Map<String, Object?> toJson() => {'e': entry, 's': hash, 'k': key, if (old.isNotEmpty) 'o': old};
+}
+
 /// What the person says about photos in this app: favourites, captions, dates, places, albums, stacks. A tree whose leaves
 /// are `[value, time of the change]`. Two phones combine theirs leaf by leaf: the later change counts. Unknown leaves
 /// of a newer version of the app are kept.
@@ -230,6 +260,14 @@ class DrimeNotes {
     _byHash = null;
     _set(path, field, value, now);
   }
+
+  /// The edited pictures that lie in Drime next to their originals
+  List<({int photo, String? hash, EditedFile file})> get editedFiles => [
+    for (final MapEntry(:key, :value) in _photos.entries)
+      if (value is Map && int.tryParse(key) != null)
+        if (EditedFile.of(_value(value, 'editedFile')) case final file?)
+          (photo: int.parse(key), hash: value['hash'] as String?, file: file),
+  ];
 
   // Albums and stacks: named sets of photos
 

@@ -179,6 +179,10 @@ class DrimeServer {
     await _agents?.close();
     await _smart?.close();
     await details.close();
+    // (what is cut off goes on with the next start)
+    await Future.wait([
+      for (final sending in _sendingEdits.values) sending.catchError((_) {}),
+    ]).timeout(const Duration(seconds: 2), onTimeout: () => const []);
     await library.close();
     api.close();
   }
@@ -573,6 +577,7 @@ class DrimeServer {
 
   /// First what the files say, as that is quick, then what is on the pictures.
   Future<void> _read() async {
+    await _sendEdits();
     await details.run();
     await _smart?.run();
   }
@@ -1224,8 +1229,8 @@ class DrimeServer {
     final entry = _visible(id);
     final large = request.uri.queryParameters['size'] != 'thumbnail';
     if (request.uri.queryParameters['edited'] != 'false') {
-      if (_recipe(entry) case final recipe?) {
-        return _editedPicture(request, entry, recipe, isSmall: !large);
+      if (_editOf(entry) case final edit? when await _editedPicture(request, entry, edit, isSmall: !large)) {
+        return;
       }
     }
     if (large && !DrimeMedia.isVideo(entry)) {
@@ -1258,6 +1263,7 @@ class DrimeServer {
   Directory get _edited => Directory('${directory.path}/edited');
   final Map<int, Future<File?>> _picturing = {};
   final Map<String, Future<File>> _editing = {};
+  final Map<int, Future<void>> _sendingEdits = {};
 
   /// Making one reads a part of the video: two at a time.
   final List<Completer<void>> _waiting = [];
@@ -1320,6 +1326,7 @@ class DrimeServer {
     await _closeSmart();
     _picturing.clear();
     _editing.clear();
+    _sendingEdits.clear();
     if (_edited.existsSync()) {
       await _edited.delete(recursive: true);
     }
@@ -1334,8 +1341,8 @@ class DrimeServer {
   Future<void> _original(HttpRequest request, int id) async {
     final entry = _visible(id);
     if (request.uri.queryParameters['edited'] == 'true') {
-      if (_recipe(entry) case final recipe?) {
-        return _editedPicture(request, entry, recipe, isSmall: false);
+      if (_editOf(entry) case final edit? when await _editedPicture(request, entry, edit, isSmall: false)) {
+        return;
       }
     }
     if (library.entry(id) != null) {

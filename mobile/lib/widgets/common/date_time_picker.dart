@@ -13,16 +13,22 @@ import 'package:timezone/timezone.dart';
 
 part 'date_time_picker.freezed.dart';
 
+/// With a [count] of several photos the date is that of the first one, and all of them move by the same distance.
 Future<String?> showDateTimePicker({
   required BuildContext context,
   DateTime? initialDateTime,
   String? initialTZ,
   Duration? initialTZOffset,
+  int count = 1,
 }) {
   return showDialog<String?>(
     context: context,
-    builder: (context) =>
-        _DateTimePicker(initialDateTime: initialDateTime, initialTZ: initialTZ, initialTZOffset: initialTZOffset),
+    builder: (context) => _DateTimePicker(
+      initialDateTime: initialDateTime,
+      initialTZ: initialTZ,
+      initialTZOffset: initialTZOffset,
+      count: count,
+    ),
   );
 }
 
@@ -38,8 +44,9 @@ class _DateTimePicker extends HookWidget {
   final DateTime? initialDateTime;
   final String? initialTZ;
   final Duration? initialTZOffset;
+  final int count;
 
-  const _DateTimePicker({this.initialDateTime, this.initialTZ, this.initialTZOffset});
+  const _DateTimePicker({this.initialDateTime, this.initialTZ, this.initialTZOffset, this.count = 1});
 
   _TimeZoneOffset _getInitiationLocation(DateTime date) {
     if (initialTZ != null) {
@@ -159,15 +166,18 @@ class _DateTimePicker extends HookWidget {
             onTap: pickDate,
           ),
           const SizedBox(height: 24),
-          DropdownSearchMenu(
-            trailingIcon: Icon(Icons.arrow_drop_down, color: context.primaryColor),
-            hintText: context.t.timezone,
-            label: Text(context.t.timezone),
-            textStyle: context.textTheme.bodyMedium,
-            onSelected: (value) => tzOffset.value = value,
-            initialSelection: tzOffset.value,
-            dropdownMenuEntries: menuEntries,
-          ),
+          if (count > 1)
+            Text(context.t.edit_date_and_time_together(count: count), style: context.textTheme.bodyMedium)
+          else
+            DropdownSearchMenu(
+              trailingIcon: Icon(Icons.arrow_drop_down, color: context.primaryColor),
+              hintText: context.t.timezone,
+              label: Text(context.t.timezone),
+              textStyle: context.textTheme.bodyMedium,
+              onSelected: (value) => tzOffset.value = value,
+              initialSelection: tzOffset.value,
+              dropdownMenuEntries: menuEntries,
+            ),
         ],
       ),
     );

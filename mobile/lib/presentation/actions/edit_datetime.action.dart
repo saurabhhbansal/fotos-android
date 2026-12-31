@@ -1,4 +1,3 @@
-import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
@@ -12,7 +11,8 @@ import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:immich_mobile/utils/timezone.dart';
 import 'package:immich_mobile/widgets/common/date_time_picker.dart';
 
-typedef _State = ({List<String> assetIds, RemoteAsset? origin});
+/// `first`: the picker starts at its date
+typedef _State = ({List<String> assetIds, RemoteAsset first});
 
 final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, source) {
   final assets = ref.watch(ownedAssetsActionProvider(source));
@@ -20,7 +20,7 @@ final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, 
     return null;
   }
 
-  return (assetIds: assets.map((asset) => asset.id).toList(growable: false), origin: assets.singleOrNull);
+  return (assetIds: assets.map((asset) => asset.id).toList(growable: false), first: assets.first);
 }, dependencies: [ownedAssetsActionProvider]);
 
 class EditDateTimeAction extends AssetActionBuilder {
@@ -45,48 +45,61 @@ class EditDateTimeAction extends AssetActionBuilder {
       return;
     }
 
-    final (:assetIds, :origin) = state;
+    final (:assetIds, :first) = state;
     final remoteAssetRepository = ref.read(driftProvider).remoteAssetRepository;
     final clearSelection = ref.read(clearSelectionProvider(source));
 
     try {
-      DateTime? initialDate;
-      String? timeZone;
-      Duration? offset;
+      final exif = await remoteAssetRepository.watchExif(first.id).first;
 
-      if (origin != null) {
-        final exif = await remoteAssetRepository.watchExif(origin.id).first;
-
-        // Prefer the EXIF timezone, so the picker opens on what the asset actually shows.
-        DateTime dateTime = origin.createdAt.toLocal();
-        offset = dateTime.timeZoneOffset;
-        if (exif?.dateTimeOriginal case final original?) {
-          timeZone = exif!.timeZone;
-          (dateTime, offset) = applyTimezoneOffset(dateTime: original, timeZone: exif.timeZone);
-        }
-        initialDate = dateTime;
-
-        if (!context.mounted) {
-          return;
-        }
+      // Prefer the EXIF timezone, so the picker opens on what the asset actually shows.
+      final (initialDate, offset) = resolveAssetDateTime(first, exif);
+      if (!context.mounted) {
+        return;
       }
 
       final picked = await showDateTimePicker(
         context: context,
         initialDateTime: initialDate,
-        initialTZ: timeZone,
+        initialTZ: exif?.dateTimeOriginal == null ? null : exif!.timeZone,
         initialTZOffset: offset,
+        count: assetIds.length,
       );
       if (picked == null || !context.mounted) {
         return;
       }
 
-      await saveDateTime(context, ref, assetIds, picked);
+      if (assetIds.length == 1) {
+        await saveDateTime(context, ref, assetIds, picked);
+      } else {
+        await saveDateShift(context, ref, assetIds, minutesBetween(initialDate, picked));
+      }
       clearSelection();
     } catch (error, stack) {
       handleError(error, stack: stack, description: "Failed to update the date and time for assets");
     }
   }
+}
+
+/// How far the picked time is from the one the picker started with, both as the clock shows them: the picker knows no
+/// seconds.
+@visibleForTesting
+int minutesBetween(DateTime shown, String picked) {
+  final to = DateTime.parse('${picked.substring(0, 16)}:00Z');
+  return to.difference(DateTime.utc(shown.year, shown.month, shown.day, shown.hour, shown.minute)).inMinutes;
+}
+
+/// Several photos keep their distance to each other: all of them move by the same number of minutes.
+@visibleForTesting
+Future<void> saveDateShift(BuildContext context, WidgetRef ref, List<String> assetIds, int minutes) async {
+  if (minutes == 0) {
+    return;
+  }
+  final message = context.t.edit_date_and_time_action_prompt(count: assetIds.length);
+  final toastService = ref.read(toastServiceProvider);
+
+  await ref.read(assetServiceProvider).moveDates(assetIds, minutes);
+  toastService.success(message);
 }
 
 @visibleForTesting

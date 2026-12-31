@@ -31,6 +31,21 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('with several photos it says that all of them move, and asks for no time zone', (tester) async {
+    await tester.pumpConsumerWidget(
+      Builder(
+        builder: (context) => TextButton(
+          onPressed: () => showDateTimePicker(context: context, initialDateTime: DateTime(2025, 7, 15, 14), count: 3),
+          child: const Text('open'),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('All 3 photos are moved by the same distance'), findsOneWidget);
+    expect(find.text('Timezone'), findsNothing);
+  });
+
   Future<void> update(WidgetTester tester) async {
     await tester.tap(find.text('Update'));
     await tester.pumpAndSettle();

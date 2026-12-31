@@ -1,12 +1,26 @@
 part of 'drime_server.dart';
 
-/// Photos as the editor left them. Only the recipe is kept in Drime, next to the albums and captions; the picture is
-/// made from it and the original when it is needed, and stays on this phone.
+/// Photos as the editor left them. The recipe is kept next to the albums and captions, and the picture that is made from
+/// it and the original lies in Drime as a file of its own, beside the original (`EditedFile`). The original stays as it is.
 extension _Edits on DrimeServer {
-  EditRecipe? _recipe(DrimeEntry entry) => EditRecipe.of(_notes.photo(entry, 'edits'));
+  SavedEdit? _editOf(DrimeEntry entry) => SavedEdit.of(_notes.photo(entry, 'edits'));
+
+  EditedFile? _editedNote(DrimeEntry entry) => EditedFile.of(_notes.photo(entry, 'editedFile'));
+
+  /// How large the photo is as it is seen now
+  ({int width, int height})? _sizeOf(DrimeEntry entry) {
+    final edit = _editOf(entry);
+    return switch (details.of(entry)) {
+      // how a later version of the app cut it is not known
+      _ when edit != null && edit.recipe == null => null,
+      DrimeDetails(:final width?, :final height?) =>
+        edit?.recipe?.size(width, height) ?? (width: width, height: height),
+      _ => null,
+    };
+  }
 
   /// With `recipe`: makes the edited picture and then keeps the recipe; an empty one brings the original back. Without:
-  /// says what was done to the photo.
+  /// says what was done to the photo. `isUnknown`: by a later version of the app, so it takes `replace` to save over it.
   Future<void> _edits(HttpRequest request) async {
     final body = await DrimeServer._body(request);
     final item = _items([body['id']]).firstOrNull;
@@ -14,21 +28,165 @@ extension _Edits on DrimeServer {
       throw const DrimeException(404, 'Not in the library.');
     }
     final entry = _visible(item.entry.id);
+    bool isUnknown() => _editOf(entry) != null && _editOf(entry)!.recipe == null;
     if (body.containsKey('recipe')) {
       if (_viewOnly) {
         throw const DrimeException(403, 'This phone only shows your Drime photos. It changes nothing.');
       }
-      if (item.isVideo || item.isTrashed) {
+      final edit = SavedEdit.of(body['recipe']);
+      if (item.isVideo || item.isTrashed || edit != null && edit.recipe == null) {
         throw const DrimeException(400, 'This can’t be edited.');
       }
-      final recipe = EditRecipe.of(body['recipe']);
+      void ask() {
+        if (isUnknown() && body['replace'] != true) {
+          throw const DrimeException(409, 'This photo was edited with a newer version of Fotos. Nothing was changed.');
+        }
+      }
+
+      ask();
+      final recipe = edit?.recipe;
       if (recipe != null) {
         await _makeEdited(entry, recipe);
       }
+      ask();
       await library.edit((now) => _notes.setPhoto(entry, 'edits', recipe?.toJson(), now));
       _tellChange();
+      unawaited(_sendEdit(entry.id).catchError((_) {}));
     }
-    return DrimeServer._reply(request, {'recipe': _recipe(entry)?.toJson()});
+    return DrimeServer._reply(request, {'recipe': _editOf(entry)?.recipe?.toJson(), 'isUnknown': isUnknown()});
+  }
+
+  /// What is not in Drime yet: edits made without a connection, and those of earlier versions, which kept the recipe only.
+  Future<void> _sendEdits() async {
+    if (_viewOnly || _account == null) {
+      return;
+    }
+    for (final item in library.items) {
+      if (_notes.photo(item.entry, 'edits') == null && _notes.photo(item.entry, 'editedFile') == null) {
+        continue;
+      }
+      if (!await details.isFree()) {
+        return;
+      }
+      try {
+        await _sendEdit(item.entry.id);
+      } on DrimeException catch (error) {
+        if (error.status == 0 || error.status == 401 || error.status >= 429) {
+          return;
+        }
+      } on IOException {
+        return;
+      }
+    }
+  }
+
+  /// Brings the edited picture in Drime in line with the edit. One at a time for each photo.
+  Future<void> _sendEdit(int id) => _sendingEdits[id] ??= _sendEditNow(id).whenComplete(() {
+    unawaited(_sendingEdits.remove(id));
+  });
+
+  Future<void> _sendEditNow(int id) async {
+    final account = _account?.id;
+    // (another edit can come while this one is on its way)
+    for (var round = 0; round < 5; round++) {
+      final item = library.item(id);
+      if (item == null || item.isTrashed || item.isVideo || _viewOnly || account == null || _account?.id != account) {
+        return;
+      }
+      final entry = item.entry;
+      final edit = _editOf(entry);
+      final recipe = edit?.recipe;
+      if (edit != null && recipe == null) {
+        return;
+      }
+      Future<void> note(EditedFile file, [DrimeEntry? sent]) => library.edit((now) {
+        _notes.setPhoto(entry, 'editedFile', file.toJson(), now);
+        if (sent != null && item.isHidden) {
+          library.hidden.set(sent, true, now);
+        }
+      });
+      final noted = _editedNote(entry);
+      final before = {...?noted?.old, if (noted != null && noted.entry != 0) noted.entry}.toList();
+      if (recipe == null) {
+        if (noted != null && noted.key.isNotEmpty) {
+          await note(EditedFile(old: before));
+        }
+        return _dropOld(entry);
+      }
+      if (noted != null && noted.key == edit!.key && noted.entry != 0) {
+        return _dropOld(entry);
+      }
+      final file = await _makeEdited(entry, recipe);
+      final hash = '${await sha256.bind(file.openRead()).first}';
+      if (_editOf(entry)?.key != edit!.key) {
+        continue;
+      }
+      final there = library.editedFile(id);
+      final known = noted?.hash == hash && there?.fileHash == hash ? there : null;
+      await note(EditedFile(hash: hash, key: edit.key, old: before));
+      final size = _sizeOf(entry);
+      final place = _place(item);
+      final sent =
+          known ??
+          await library.sendEdited(item, (
+            file: file,
+            name: DrimeLibrary.editedName(entry.name),
+            album: null,
+            taken: item.taken,
+            latitude: place?.latitude,
+            longitude: place?.longitude,
+            width: size?.width,
+            height: size?.height,
+            checksum: null,
+          ));
+      if (_account?.id != account) {
+        return;
+      }
+      if (_editedNote(entry)?.hash == hash) {
+        await note(EditedFile(entry: sent.id, hash: hash, key: edit.key, old: before), sent);
+      } else {
+        // another phone was faster
+        await library.trash([sent.id]);
+      }
+    }
+  }
+
+  /// To Drime's trash with the files of earlier edits. Only what the app itself noted as such.
+  Future<void> _dropOld(DrimeEntry entry) async {
+    final there = [
+      for (final file in library.oldEditedFiles(entry.id))
+        if (file.deletedAt == null) file.id,
+    ];
+    if (there.isNotEmpty) {
+      await library.trash(there);
+    }
+  }
+
+  /// The picture as it looks now. null: only a later version of the app can make it, and it is not in Drime.
+  Future<File?> _finished(DrimeEntry entry, SavedEdit edit) async {
+    if (edit.recipe case final recipe?) {
+      return _makeEdited(entry, recipe);
+    }
+    final picture = library.editedFile(entry.id);
+    if (picture == null) {
+      return null;
+    }
+    final file = File('${_edited.path}/${entry.id}-${entry.size}-${edit.key}-${picture.id}.jpg');
+    return file.existsSync()
+        ? file
+        : _editing[file.path] ??=
+              () async {
+                await _edited.create(recursive: true);
+                final partial = File('${file.path}.new');
+                await (await api.download(picture.hash)).pipe(partial.openWrite());
+                if (await partial.length() != picture.size) {
+                  await partial.delete();
+                  throw const DrimeException(0, 'The connection to Drime was lost.');
+                }
+                return partial.rename(file.path);
+              }().whenComplete(() {
+                unawaited(_editing.remove(file.path));
+              });
   }
 
   Future<File> _makeEdited(DrimeEntry entry, EditRecipe recipe) {
@@ -79,8 +237,12 @@ extension _Edits on DrimeServer {
     }
   }
 
-  Future<void> _editedPicture(HttpRequest request, DrimeEntry entry, EditRecipe recipe, {required bool isSmall}) async {
-    var file = await _makeEdited(entry, recipe);
+  /// false: there is no such picture
+  Future<bool> _editedPicture(HttpRequest request, DrimeEntry entry, SavedEdit edit, {required bool isSmall}) async {
+    var file = await _finished(entry, edit);
+    if (file == null) {
+      return false;
+    }
     final phone = _smart?.phone;
     if (isSmall && phone != null) {
       final small = File('${file.path}.small');
@@ -107,5 +269,6 @@ extension _Edits on DrimeServer {
       ..contentLength = await file.length();
     await request.response.addStream(file.openRead());
     await request.response.close();
+    return true;
   }
 }
