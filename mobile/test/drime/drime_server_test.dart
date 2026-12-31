@@ -695,9 +695,9 @@ void main() {
       expect(server.library.items, hasLength(1));
       drime.calls.clear();
       await syncNow();
-      // the shared albums are looked for, the photos are not listed again
+      // the shared albums and what is hidden in them are looked for (two short lists each), the photos are not listed again
       expect(drime.asked('users/me') + drime.asked('hash/check'), 0, reason: '$asked');
-      expect(drime.asked('GET drive/file-entries'), lessThan(4));
+      expect(drime.asked('GET drive/file-entries'), lessThan(6));
       expect(await appAssets(), hasLength(1));
     });
 
