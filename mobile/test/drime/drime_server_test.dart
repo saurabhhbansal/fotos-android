@@ -823,12 +823,43 @@ void main() {
       expect(assets['IMG_8.MOV'].visibility, AssetVisibility.timeline);
     });
 
-    test('files with the same content, or without a hash, are all there', () async {
+    test('a video of any kind is the motion of a photo with its name and time, a long or later one is not', () async {
+      final taken = DateTime.utc(2025);
+      drime.file('IMG_7.HEIC', iPhone, [1], taken: taken);
+      final motion = drime.file('IMG_7.mp4', drime.folder('Paris', iPhone), [2], mime: 'video/mp4', taken: taken);
+      drime.file('IMG_8.HEIC', iPhone, [3], taken: taken);
+      drime.file('IMG_8.MOV', iPhone, [4], mime: 'video/quicktime', taken: taken.add(const Duration(minutes: 3)));
+      await syncNow();
+      final assets = await appAssets();
+      expect(assets['IMG_7.HEIC'].livePhotoVideoId, DrimeServer.assetId(motion.id));
+      expect(assets['IMG_7.mp4'].visibility, AssetVisibility.hidden);
+      expect(assets['IMG_8.HEIC'].livePhotoVideoId, isNull);
+      expect(assets['IMG_8.MOV'].visibility, AssetVisibility.timeline);
+    });
+
+    test('files with the same content are one photo, those without a hash are all there', () async {
       drime.file('a.jpg', iPhone, [1]);
       drime.file('b.jpg', drime.folder('Other', root), [1]);
       drime.file('c.jpg', iPhone, [1], hashed: false);
       await syncNow();
-      expect((await appAssets()).keys, unorderedEquals(['a.jpg', 'b.jpg', 'c.jpg']));
+      expect((await appAssets()).keys, unorderedEquals(['a.jpg', 'c.jpg']));
+    });
+
+    test('the same picture with another motion is another Live Photo', () async {
+      final other = drime.folder('Other', root);
+      final taken = DateTime.utc(2025);
+      drime.file('IMG_1.HEIC', iPhone, [1], taken: taken);
+      drime.file('IMG_1.MOV', iPhone, [2], mime: 'video/quicktime', taken: taken);
+      drime.file('IMG_2.HEIC', other, [1], taken: taken);
+      drime.file('IMG_2.MOV', other, [3], mime: 'video/quicktime', taken: taken);
+      drime.file('IMG_3.HEIC', other, [1], taken: taken);
+      drime.file('IMG_3.MOV', other, [2], mime: 'video/quicktime', taken: taken);
+      await syncNow();
+      final assets = await appAssets();
+      expect([
+        for (final MapEntry(:key, :value) in assets.entries)
+          if (value.visibility == AssetVisibility.timeline) key,
+      ], unorderedEquals(['IMG_1.HEIC', 'IMG_2.HEIC']));
     });
 
     test('several pages, a busy Drime and a slow one', () async {
@@ -1343,6 +1374,58 @@ void main() {
       expect(await appAssets(), hasLength(3));
     });
 
+    test('a photo that was sent again stays in its album, with its caption', () async {
+      final photo = drime.file('a.jpg', iPhone, [1, 2]);
+      final other = drime.file('b.jpg', iPhone, [3]);
+      await syncNow();
+      final album = (await api.albumsApi.createAlbum(
+        CreateAlbumDto(albumName: 'Lake', assetIds: Optional.present([id(photo), id(other)])),
+      ))!;
+      await api.assetsApi.updateAsset(id(photo), UpdateAssetDto(description: const Optional.present('Boat')));
+      await syncNow();
+
+      drime.files.remove(photo.id);
+      final again = drime.file('a.jpg', iPhone, [1, 2]);
+      now = now.add(const Duration(hours: 1));
+      await syncNow();
+      Future<List<String>> members() async =>
+          (await ctx.db.select(ctx.db.remoteAlbumAssetEntity).get()).map((row) => row.assetId).toList();
+      expect(await members(), unorderedEquals([id(again), id(other)]));
+      expect((await api.assetsApi.getAssetInfo(id(again)))!.exifInfo.orElse(null)?.description.orElse(null), 'Boat');
+
+      // taken out under the new number, it does not come back under the old one
+      await api.albumsApi.removeAssetFromAlbum(album.id, BulkIdsDto(ids: [id(again)]));
+      await syncNow();
+      expect(await members(), [id(other)]);
+    });
+
+    test('a photo that is in Drime twice is hidden, deleted and restored as one', () async {
+      final photo = drime.file('a.jpg', iPhone, [1, 2]);
+      final copy = drime.file('a.jpg', drime.folder('Other', root), [1, 2]);
+      await syncNow();
+      expect(await appAssets(), hasLength(1));
+
+      await call('PATCH', '/assets', {
+        'ids': [id(photo)],
+        'visibility': 'locked',
+      });
+      await syncNow();
+      expect((await appAssets()).values.single.visibility, AssetVisibility.locked);
+      await unlock();
+      await call('PATCH', '/assets', {
+        'ids': [id(photo)],
+        'visibility': 'timeline',
+      });
+      await syncNow();
+      expect((await appAssets()).values.single.visibility, AssetVisibility.timeline);
+
+      await api.assetsApi.deleteAssets(AssetBulkDeleteDto(ids: [id(photo)]));
+      expect((photo.trashed, copy.trashed), (true, true));
+      await syncNow();
+      await api.trashApi.restoreAssets(BulkIdsDto(ids: [id(photo)]));
+      expect((photo.trashed, copy.trashed), (false, false));
+    });
+
     test('notes of an iPhone: a second copy, whole seconds and a caption that was taken away', () async {
       final a = drime.file('a.jpg', iPhone, [1]);
       final b = drime.file('b.jpg', iPhone, [2]);
@@ -1622,7 +1705,7 @@ void main() {
 
     test('search by name, kind, favourite and caption', () async {
       final beach = drime.file('beach.jpg', iPhone, [1]);
-      drime.file('beach.mp4', iPhone, [2], mime: 'video/mp4');
+      drime.file('beach walk.mp4', iPhone, [2], mime: 'video/mp4');
       final hidden = drime.file('beach 2.jpg', iPhone, [3]);
       await syncNow();
       await call('PATCH', '/assets', {
@@ -1638,9 +1721,9 @@ void main() {
           (await api.searchApi.searchAssets(wanted))!.assets.items.map((item) => item.originalFileName).toList();
       expect(
         await find(MetadataSearchDto(originalFileName: const Optional.present('BEACH'))),
-        unorderedEquals(['beach.jpg', 'beach.mp4']),
+        unorderedEquals(['beach.jpg', 'beach walk.mp4']),
       );
-      expect(await find(MetadataSearchDto(type: const Optional.present(AssetTypeEnum.VIDEO))), ['beach.mp4']);
+      expect(await find(MetadataSearchDto(type: const Optional.present(AssetTypeEnum.VIDEO))), ['beach walk.mp4']);
       expect(await find(MetadataSearchDto(isFavorite: const Optional.present(true))), ['beach.jpg']);
       expect(await find(MetadataSearchDto(description: const Optional.present('sun'))), ['beach.jpg']);
     });
@@ -1766,7 +1849,7 @@ void main() {
       final album = (await api.albumsApi.createAlbum(
         CreateAlbumDto(albumName: 'Summer', assetIds: Optional.present([id(second)])),
       ))!;
-      expect((await groups()).single.first, startsWith(id(second)), reason: 'the one there is more about');
+      expect((await groups()).single.first, startsWith(id(first)), reason: 'what is noted counts for both');
 
       expect(
         (await call({

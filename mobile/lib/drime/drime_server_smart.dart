@@ -276,7 +276,7 @@ extension _Smart on DrimeServer {
     }
     final names = <int, List<String>>{};
     for (final album in _notes.sets(DrimeNotes.albums)) {
-      for (final entry in album.photos) {
+      for (final entry in library.membersOf(album)) {
         (names[entry] ??= []).add('${album['name'] ?? ''}');
       }
     }

@@ -102,7 +102,7 @@ class _AgentSide implements AgentHost {
       id = _notes.create(DrimeNotes.albums, now).id;
       _notes.setField(DrimeNotes.albums, id, 'name', name, now);
       for (final item in _there(items)) {
-        _notes.setMember(DrimeNotes.albums, id, item.entry.id, true, now);
+        server.library.setMember(DrimeNotes.albums, id, item.entry.id, true, now);
       }
     });
     return '$_album$id';
@@ -115,7 +115,7 @@ class _AgentSide implements AgentHost {
   Future<void> _members(String album, List<String> items, bool isIn) => _edit((now) {
     final id = _require(album).id;
     for (final item in _there(items)) {
-      _notes.setMember(DrimeNotes.albums, id, item.entry.id, isIn, now);
+      server.library.setMember(DrimeNotes.albums, id, item.entry.id, isIn, now);
     }
   });
 

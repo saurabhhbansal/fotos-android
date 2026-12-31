@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:immich_mobile/drime/catalog_rules.dart';
 import 'package:immich_mobile/drime/device_list.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_devices.dart';
@@ -69,6 +71,12 @@ class DrimeItem {
   /// Base64 of the SHA-256, the form in which the app compares it with the files on this phone. Unique in the library.
   final String checksum;
 
+  /// Other files with the same content. The library shows them as this one photo.
+  final List<DrimeItem> copies;
+
+  /// The photo that stands for this file
+  final int? copyOf;
+
   const DrimeItem({
     required this.entry,
     required this.folder,
@@ -78,12 +86,31 @@ class DrimeItem {
     required this.isHidden,
     required this.isTrashed,
     required this.checksum,
+    this.copies = const [],
+    this.copyOf,
   });
+
+  DrimeItem _with({required bool isHidden, List<DrimeItem> copies = const [], int? copyOf}) => DrimeItem(
+    entry: entry,
+    folder: folder,
+    isVideo: isVideo,
+    isMotion: isMotion,
+    motionId: motionId,
+    isHidden: isHidden,
+    isTrashed: isTrashed,
+    checksum: checksum,
+    copies: copies,
+    copyOf: copyOf,
+  );
+
+  /// The folders this photo lies in
+  Iterable<String> get folders => [?folder, for (final copy in copies) ?copy.folder];
 
   DateTime get taken =>
       entry.capturedAt ?? entry.lastModified ?? entry.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
 
-  /// [files] and [trash]: what is in the library and what of it is in Drime's trash, each with its folder
+  /// [files] and [trash]: what is in the library and what of it is in Drime's trash, each with its folder. Files that are
+  /// shown as another one have [copyOf].
   static List<DrimeItem> build(
     Iterable<(DrimeEntry, String?)> files,
     Iterable<(DrimeEntry, String?)> trash,
@@ -103,24 +130,32 @@ class DrimeItem {
       for (final file in all)
         if (hidden.hides(file.$1)) key(file),
     };
-    final motions = <String, DrimeEntry>{};
-    for (final file in all) {
-      if (DrimeApi.extension(file.$1.name) == 'mov') {
-        motions.putIfAbsent(key(file), () => file.$1);
-      }
+    CatalogFile catalog((DrimeEntry, String?, bool) file) {
+      final entry = file.$1;
+      return (
+        id: entry.id,
+        folder: entry.parentId,
+        name: entry.name,
+        size: entry.size,
+        date: entry.capturedAt ?? entry.lastModified,
+        isDated: entry.capturedAt != null,
+      );
     }
+
     final motionOf = <int, int>{};
     final used = <int>{};
-    for (final file in all) {
-      final entry = file.$1;
-      final motion = DrimeMedia.isVideo(entry) ? null : motions[key(file)];
-      if (motion != null && _sameMoment(entry, motion) && used.add(motion.id)) {
-        motionOf[entry.id] = motion.id;
-      }
+    for (final isTrashed in const [false, true]) {
+      final some = all.where((file) => file.$3 == isTrashed).toList();
+      final pairs = CatalogRules.pairMotions(
+        some.where((file) => DrimeMedia.isVideo(file.$1)).map(catalog),
+        some.where((file) => !DrimeMedia.isVideo(file.$1)).map(catalog),
+      );
+      motionOf.addAll(pairs.motionOf);
+      used.addAll(pairs.pictureOf.keys);
     }
 
     final checksums = <String>{};
-    return [
+    return _asOne([
       for (final file in all)
         if (file.$1 case final entry)
           DrimeItem(
@@ -134,16 +169,33 @@ class DrimeItem {
             // a file in the trash is no backup: the same photo on this phone is shown, and backed up again
             checksum: file.$3 ? _own(entry) : _checksum(entry, checksums),
           ),
-    ];
+    ]);
+  }
+
+  /// Files with the same content are one photo, a Live Photo only with the same motion. The one with the lowest number
+  /// stands for them, so that it is the same one every time. When one of them is hidden, the photo is hidden.
+  static List<DrimeItem> _asOne(List<DrimeItem> files) {
+    final byId = {for (final file in files) file.entry.id: file};
+    final groups = <String, List<DrimeItem>>{};
+    for (final file in files) {
+      final motion = byId[file.motionId]?.entry;
+      if (!file.isMotion && (file.entry.fileHash?.length ?? 0) == 64 && (motion == null || motion.fileHash != null)) {
+        (groups['${file.isTrashed}|${file.entry.fileHash}|${motion?.fileHash}'] ??= []).add(file);
+      }
+    }
+    for (final group in groups.values.where((group) => group.length > 1)) {
+      final isHidden = group.any((file) => file.isHidden);
+      final first = group.first;
+      final copies = [for (final file in group.skip(1)) file._with(isHidden: isHidden, copyOf: first.entry.id)];
+      byId[first.entry.id] = first._with(isHidden: isHidden, copies: copies);
+      for (final copy in copies) {
+        byId[copy.entry.id] = copy;
+      }
+    }
+    return byId.values.toList();
   }
 
   static String _own(DrimeEntry entry) => 'drime:${entry.id}';
-
-  static bool _sameMoment(DrimeEntry a, DrimeEntry b) {
-    final x = a.capturedAt ?? a.lastModified;
-    final y = b.capturedAt ?? b.lastModified;
-    return x == null || y == null || x.difference(y).inSeconds.abs() <= 5;
-  }
 
   /// A second file with the same content, or one Drime has no hash of, gets one of its own.
   static String _checksum(DrimeEntry entry, Set<String> taken) {
@@ -218,7 +270,9 @@ class DrimeLibrary {
 
   /// Those that Drime says it no longer has. true: nobody deleted them in the app, as far as it can tell
   final Map<int, bool> _gone = {};
+  List<DrimeItem>? _all;
   List<DrimeItem>? _items;
+  Map<String, int>? _byContent;
   Map<int, DrimeItem>? _byId;
   Map<int, ({DrimeEntry? now, List<DrimeEntry> old})>? _edited;
   DrimeHidden hidden = DrimeHidden();
@@ -302,7 +356,11 @@ class DrimeLibrary {
     _ => null,
   };
 
-  List<DrimeItem> get items => _items ??= () {
+  /// The photos of the library, each once
+  List<DrimeItem> get items => _items ??= files.where((item) => item.copyOf == null).toList();
+
+  /// Every file, also those that are shown as another one with the same content
+  List<DrimeItem> get files => _all ??= () {
     final edited = {
       for (final (:now, :old) in _editedFiles.values) ...[?now?.id, for (final entry in old) entry.id],
     };
@@ -338,18 +396,78 @@ class DrimeLibrary {
   }();
 
   /// The edited picture of a photo in Drime
-  DrimeEntry? editedFile(int id) => _editedFiles[id]?.now;
+  DrimeEntry? editedFile(int id) => _editsOf(id).map((edit) => edit.now).nonNulls.firstOrNull;
 
   /// Those of earlier edits
-  List<DrimeEntry> oldEditedFiles(int id) => _editedFiles[id]?.old ?? const [];
+  List<DrimeEntry> oldEditedFiles(int id) => [for (final edit in _editsOf(id)) ...edit.old];
 
-  DrimeItem? item(int id) => (_byId ??= {for (final item in items) item.entry.id: item})[id];
+  /// (the edit may have been made while another file with the same content stood for the photo)
+  Iterable<({DrimeEntry? now, List<DrimeEntry> old})> _editsOf(int id) => _editedFiles.isEmpty
+      ? const []
+      : [id, ...?file(id)?.copies.map((copy) => copy.entry.id)].map((id) => _editedFiles[id]).nonNulls;
+
+  /// The photo that shows this file: itself, or another one with the same content
+  DrimeItem? item(int id) => switch (file(id)) {
+    DrimeItem(:final copyOf?) => file(copyOf),
+    final item => item,
+  };
+
+  DrimeItem? file(int id) => (_byId ??= {for (final item in files) item.entry.id: item})[id];
+
+  /// The photo that a member of an album stands for. A file that was deleted and sent again has another number, but the
+  /// same content.
+  int _standsFor(DrimeSet set, int id) {
+    final known = file(id);
+    if (known != null && !known.isTrashed) {
+      return known.copyOf ?? id;
+    }
+    final byContent = _byContent ??= {
+      for (final item in items.reversed)
+        if (!item.isTrashed && !item.isMotion) ?item.entry.fileHash: item.entry.id,
+    };
+    return byContent[set.hashOf(id) ?? entry(id)?.fileHash] ?? id;
+  }
+
+  /// The photos in an album or stack. What was said last about a photo counts, under whichever number.
+  Set<int> membersOf(DrimeSet set) {
+    final said = <int, (double, bool)>{};
+    for (final (:entry, :isIn, :at) in set.said) {
+      final photo = _standsFor(set, entry);
+      final last = said[photo];
+      if (last == null || at > last.$1 || at == last.$1 && !isIn) {
+        said[photo] = (at, isIn);
+      }
+    }
+    return {
+      for (final MapEntry(key: photo, value: (_, isIn)) in said.entries)
+        if (isIn) photo,
+    };
+  }
+
+  int? coverOf(DrimeSet set) => switch (set['cover']) {
+    final num id => _standsFor(set, id.toInt()),
+    _ => null,
+  };
+
+  /// Only inside of [edit]
+  void setMember(String kind, String id, int entry, bool isIn, DateTime now) {
+    final set = notes.set(kind, id);
+    var last = 0.0;
+    for (final said in set?.said ?? const <DrimeSaid>[]) {
+      if (_standsFor(set!, said.entry) == _standsFor(set, entry)) {
+        last = max(last, said.at);
+      }
+    }
+    notes.setMember(kind, id, entry, isIn, now, hash: this.entry(entry)?.fileHash, last: last);
+  }
 
   DrimeEntry? entry(int id) => (_files[id] ?? _trash[id])?.$1;
 
   void _stale() {
     _edited = null;
+    _all = null;
     _items = null;
+    _byContent = null;
     _byId = null;
   }
 
@@ -541,6 +659,7 @@ class DrimeLibrary {
   /// [change]s what the person says about photos: on this phone now, in Drime a moment later.
   Future<void> edit(void Function(DateTime now) change) async {
     change(_now());
+    notes.learn((id) => entry(id)?.fileHash);
     _edits++;
     _stale();
     await _keep();
@@ -800,6 +919,10 @@ class DrimeLibrary {
     _dropFolders(seen, start);
     _listed = _now();
     await _save();
+    if (notes.learn((id) => entry(id)?.fileHash)) {
+      _edits++;
+      await _keep();
+    }
     if (isFirst) {
       changed?.call();
     }
@@ -873,7 +996,10 @@ class DrimeLibrary {
       try {
         for (final other in await api.children(parent == null ? null : await api.entry(parent))) {
           final isMotion =
-              !DrimeMedia.isVideo(entry) && DrimeApi.extension(other.name) == 'mov' && _isBeside(entry, other);
+              !DrimeMedia.isVideo(entry) &&
+              DrimeMedia.isVideo(other) &&
+              other.size <= CatalogRules.motionLimit &&
+              CatalogRules.stem(entry.name) == CatalogRules.stem(other.name);
           if (missing.remove(other.id) || isMotion) {
             found.putIfAbsent(other.id, () => (other, null));
           }
@@ -887,24 +1013,29 @@ class DrimeLibrary {
     }
   }
 
-  static bool _isBeside(DrimeEntry a, DrimeEntry b) {
-    String stem(DrimeEntry entry) => entry.name.split('.').first.toLowerCase();
-    return stem(a) == stem(b);
-  }
-
   // Trash
 
-  /// A Live Photo goes and comes as a whole, and a photo with its edited picture.
-  List<(DrimeEntry, String?)> _whole(Iterable<int> ids, Map<int, (DrimeEntry, String?)> from) => [
+  /// A Live Photo goes and comes as a whole, and a photo with its edited picture and the other files with its content.
+  List<(DrimeEntry, String?)> _whole(
+    Iterable<int> ids,
+    Map<int, (DrimeEntry, String?)> from, {
+    bool withCopies = true,
+  }) => [
     for (final id in {
-      for (final id in ids) ...[id, ?item(id)?.motionId, ?editedFile(id)?.id],
+      for (final id in ids)
+        for (final one in [id, if (withCopies) ...?file(id)?.copies.map((copy) => copy.entry.id)]) ...[
+          one,
+          ?file(one)?.motionId,
+          if (withCopies) ?editedFile(one)?.id else ?_editedFiles[one]?.now?.id,
+        ],
     })
       ?from[id],
   ];
 
-  /// To Drime's trash. Nothing else is ever done to a photo that is not there yet.
-  Future<void> trash(Iterable<int> ids) async {
-    final files = _whole(ids, _files);
+  /// To Drime's trash. Nothing else is ever done to a photo that is not there yet. Without [withCopies] other files with
+  /// the same content stay, and the photo with them.
+  Future<void> trash(Iterable<int> ids, {bool withCopies = true}) async {
+    final files = _whole(ids, _files, withCopies: withCopies);
     await api.trash(files.map((file) => file.$1.id));
     final time = _now().toUtc().toIso8601String();
     for (final (entry, folder) in files) {

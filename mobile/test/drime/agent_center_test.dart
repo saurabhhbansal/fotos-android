@@ -422,7 +422,7 @@ void main() {
       expect(server.library.notes.photo(entry, 'favorite'), isTrue);
       final albums = server.library.notes.sets('albums');
       expect(albums.single['name'], 'From the assistant');
-      expect(albums.single.photos, {photos[2].id, photos[3].id});
+      expect(server.library.membersOf(albums.single), {photos[2].id, photos[3].id});
       final people = server.index!.store.people();
       expect({for (final person in people) person.name}, {'Asha', 'Ravi'});
 

@@ -173,7 +173,7 @@ class DrimeNotes {
   static const file = 'fotos-android.json';
 
   final Map<String, dynamic> _tree;
-  Map<String, String>? _byHash;
+  Map<String, List<String>>? _byHash;
 
   DrimeNotes([Map<String, dynamic>? json]) : _tree = json ?? {} {
     _tree['version'] = 1;
@@ -235,10 +235,12 @@ class DrimeNotes {
     return node;
   }
 
-  void _set(List<String> path, String key, Object? value, DateTime now) {
+  /// [last]: when something was said about it elsewhere, which this has to come after
+  void _set(List<String> path, String key, Object? value, DateTime now, {double? last}) {
     final node = _node(path);
-    final last = node[key];
-    node[key] = [value, _after(_isLeaf(last) ? ((last as List).last as num).toDouble() : null, now)];
+    final before = node[key];
+    final own = _isLeaf(before) ? ((before as List).last as num).toDouble() : 0.0;
+    node[key] = [value, _after(max(own, last ?? 0), now)];
   }
 
   static Object? _value(Map? node, String key) {
@@ -250,23 +252,45 @@ class DrimeNotes {
 
   // Photos
 
-  /// The notes of a file. A file that was sent again has another entry, but the same content.
-  Map? _photo(DrimeEntry entry) {
+  /// The notes of a file, and those of others with the same content: such files are one photo, and a file that was sent
+  /// again has another number.
+  Iterable<Map> _photo(DrimeEntry entry) {
     final own = _photos['${entry.id}'];
-    if (own is Map || entry.fileHash == null) {
-      return own as Map?;
+    if (entry.fileHash == null) {
+      return [if (own is Map) own];
     }
-    final byHash = _byHash ??= {
-      for (final MapEntry(:key, :value) in _photos.entries)
-        if (value is Map && value['hash'] is String) value['hash'] as String: key,
-    };
-    return _photos[byHash[entry.fileHash]] as Map?;
+    final byHash = _byHash ??= () {
+      final found = <String, List<String>>{};
+      for (final MapEntry(:key, :value) in _photos.entries) {
+        if (value is Map && value['hash'] is String) {
+          (found[value['hash'] as String] ??= []).add(key);
+        }
+      }
+      return found;
+    }();
+    return [
+      if (own is Map) own,
+      for (final key in byHash[entry.fileHash] ?? const <String>[])
+        if (key != '${entry.id}') _photos[key] as Map,
+    ];
   }
 
-  Object? photo(DrimeEntry entry, String field) => _value(_photo(entry), field);
+  /// What was said last
+  List? _leaf(DrimeEntry entry, String field) {
+    List? last;
+    for (final notes in _photo(entry)) {
+      final leaf = notes[field];
+      if (_isLeaf(leaf) && (last == null || _isLater(leaf as List, last))) {
+        last = leaf as List;
+      }
+    }
+    return last;
+  }
+
+  Object? photo(DrimeEntry entry, String field) => _leaf(entry, field)?.first;
 
   /// When that was said, on this phone or another one
-  DateTime? timeOf(DrimeEntry entry, String field) => switch (_photo(entry)?[field]) {
+  DateTime? timeOf(DrimeEntry entry, String field) => switch (_leaf(entry, field)) {
     [_, final num seconds] => DateTime.fromMillisecondsSinceEpoch((seconds * 1000).round()),
     _ => null,
   };
@@ -275,14 +299,15 @@ class DrimeNotes {
     final path = ['photos', '${entry.id}'];
     if (_photos['${entry.id}'] == null) {
       // what was said about the same content under another entry goes on
-      final before = _photo(entry);
+      final before = _photo(entry).firstOrNull;
       if (before != null) {
         _photos['${entry.id}'] = jsonDecode(jsonEncode(before));
       }
     }
     _node(path)['hash'] ??= entry.fileHash;
+    final last = (_leaf(entry, field)?.last as num?)?.toDouble();
     _byHash = null;
-    _set(path, field, value, now);
+    _set(path, field, value, now, last: last);
   }
 
   /// The edited pictures that lie in Drime next to their originals
@@ -329,8 +354,39 @@ class DrimeNotes {
   void setField(String kind, String id, String field, Object? value, DateTime now) =>
       _set([kind, id], field, value, now);
 
-  void setMember(String kind, String id, int entry, bool isIn, DateTime now) =>
-      _set([kind, id, 'photos'], '$entry', isIn, now);
+  /// By [hash] the photo is known again when its file gets another number. For [last] see [_set].
+  void setMember(String kind, String id, int entry, bool isIn, DateTime now, {String? hash, double? last}) {
+    _set([kind, id, 'photos'], '$entry', isIn, now, last: last);
+    if (hash != null) {
+      _node([kind, id, DrimeSet._contents])['$entry'] ??= [hash, 0];
+    }
+  }
+
+  /// Notes the content of those members of albums and stacks that only have a number yet. true: there were some
+  bool learn(String? Function(int entry) hashOf) {
+    if (isReadOnly) {
+      return false;
+    }
+    var hasNews = false;
+    for (final kind in const [albums, stacks]) {
+      for (final set in sets(kind)) {
+        final ids = {
+          for (final said in set.said)
+            if (said.isIn) said.entry,
+          if (set['cover'] case final num cover) cover.toInt(),
+        };
+        for (final id in ids) {
+          if (set.hashOf(id) == null) {
+            if (hashOf(id) case final hash?) {
+              _node([kind, set.id, DrimeSet._contents])['$id'] = [hash, 0];
+              hasNews = true;
+            }
+          }
+        }
+      }
+    }
+    return hasNews;
+  }
 
   bool get isEmpty => !_tree.values.any((value) => value is Map && value.isNotEmpty);
 
@@ -362,15 +418,26 @@ class DrimeSet {
     return DateTime.fromMicrosecondsSinceEpoch((latest * 1e6).round(), isUtc: true);
   }
 
-  Set<int> get photos {
-    final members = _node['photos'];
-    return {
-      if (members is Map)
-        for (final key in members.keys)
-          if (DrimeNotes._value(members, '$key') == true) ?int.tryParse('$key'),
-    };
-  }
+  /// Which file is or was in it, and since when. Several of them can be the same photo: see `DrimeLibrary.membersOf`.
+  List<DrimeSaid> get said => switch (_node['photos']) {
+    final Map members => [
+      for (final MapEntry(:key, value: leaf) in members.entries)
+        if (int.tryParse('$key') case final entry? when DrimeNotes._isLeaf(leaf))
+          (entry: entry, isIn: (leaf as List).first == true, at: (leaf.last as num).toDouble()),
+    ],
+    _ => const [],
+  };
+
+  static const _contents = 'contents';
+
+  /// SHA-256 of the file that had this number
+  String? hashOf(int entry) => switch (_node[_contents]) {
+    final Map contents => DrimeNotes._value(contents, '$entry') as String?,
+    _ => null,
+  };
 }
+
+typedef DrimeSaid = ({int entry, bool isIn, double at});
 
 /// A readable copy of a file the app keeps in Drime, with the time (seconds since 1970) it was written
 typedef DrimeCopy = ({int id, Map<String, dynamic> json, double written});

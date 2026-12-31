@@ -7,7 +7,11 @@ extension _Duplicates on DrimeServer {
   Future<void> _duplicates(HttpRequest request) async {
     final body = await DrimeServer._body(request);
     if (body['keep'] case final String keep) {
-      await _merge(_items([keep]).firstOrNull, _items(body['remove']));
+      List<DrimeItem> files(List<dynamic> ids) => [
+        for (final id in ids)
+          if (DrimeServer._entryId('$id') case final entry?) ?library.file(entry),
+      ];
+      await _merge(files([keep]).firstOrNull, files(body['remove'] as List? ?? const []));
       _tellChange();
       return DrimeServer._reply(request, const <String, Object?>{});
     }
@@ -69,24 +73,14 @@ extension _Duplicates on DrimeServer {
 
   List<List<DrimeItem>> _copies() {
     final groups = <String, List<DrimeItem>>{};
-    for (final item in library.items) {
+    for (final item in library.files) {
       if (_isOpen(item) && item.entry.fileHash != null) {
         (groups[_content(item)] ??= []).add(item);
       }
     }
-    int albums(DrimeItem item) =>
-        _notes.sets(DrimeNotes.albums).where((album) => album.photos.contains(item.entry.id)).length;
-    int rank(DrimeItem item) =>
-        (_notes.photo(item.entry, 'favorite') == true ? 50 : 0) +
-        (_notes.photo(item.entry, 'description') != null ? 25 : 0) +
-        albums(item);
+    // (what was said about one of them counts for all: the first is the one that has been there longest)
     final found = groups.values.where((group) => group.length > 1).toList()
       ..sort((a, b) => _taken(b.first).compareTo(_taken(a.first)));
-    for (final group in found) {
-      final ranks = {for (final item in group) item: rank(item)};
-      // otherwise the one that has been there longest
-      group.sort((a, b) => ranks[a] != ranks[b] ? ranks[b]! - ranks[a]! : a.entry.id - b.entry.id);
-    }
     return found;
   }
 
@@ -111,35 +105,19 @@ extension _Duplicates on DrimeServer {
       }
     }
 
-    // First what is known about the others: should the app end now, nothing is lost.
+    // Favorite, caption, date and place go by the content. In albums and stacks the one that stays is noted itself, also
+    // for older versions of the app.
     await library.edit((now) {
-      void note(String field, Object? value) => _notes.setPhoto(keep.entry, field, value, now);
-      Object? first(String field) => others.map((item) => _notes.photo(item.entry, field)).nonNulls.firstOrNull;
-      if (others.any((item) => _notes.photo(item.entry, 'favorite') == true) &&
-          _notes.photo(keep.entry, 'favorite') != true) {
-        note('favorite', true);
-      }
-      final captions = {
-        for (final item in [keep, ...others])
-          if ('${_notes.photo(item.entry, 'description') ?? ''}'.trim() case final text when text.isNotEmpty) text,
-      };
-      if (captions.isNotEmpty && captions.join('\n') != _notes.photo(keep.entry, 'description')) {
-        note('description', captions.join('\n'));
-      }
-      for (final field in ['place', 'taken', 'rating']) {
-        if (_notes.photo(keep.entry, field) == null) {
-          if (first(field) case final value?) {
-            note(field, value);
+      final photo = library.item(keep.entry.id)!.entry.id;
+      for (final kind in const [DrimeNotes.albums, DrimeNotes.stacks]) {
+        for (final set in _notes.sets(kind)) {
+          if (library.membersOf(set).contains(photo) &&
+              !set.said.any((said) => said.isIn && said.entry == keep.entry.id)) {
+            library.setMember(kind, set.id, keep.entry.id, true, now);
           }
         }
       }
-      for (final album in _notes.sets(DrimeNotes.albums)) {
-        final photos = album.photos;
-        if (!photos.contains(keep.entry.id) && others.any((item) => photos.contains(item.entry.id))) {
-          _notes.setMember(DrimeNotes.albums, album.id, keep.entry.id, true, now);
-        }
-      }
     });
-    await library.trash(others.map((item) => item.entry.id));
+    await library.trash(others.map((item) => item.entry.id), withCopies: false);
   }
 }

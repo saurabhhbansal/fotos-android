@@ -66,7 +66,10 @@ class _AlbumList extends ConsumerWidget {
                   leading: SizedBox(width: 80, height: 80, child: LocalAlbumThumbnail(albumId: album.id)),
                   title: Text(album.name, style: context.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
                   subtitle: Text(
-                    context.t.items_count(count: album.assetCount),
+                    [
+                      context.t.items_count(count: album.assetCount),
+                      if (album.linkedRemoteAlbumId != null) context.t.folder_in_sync,
+                    ].join(' • '),
                     style: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.onSurfaceSecondary),
                   ),
                   onTap: () => context.pushRoute(LocalTimelineRoute(album: album)),
