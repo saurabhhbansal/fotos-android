@@ -99,6 +99,13 @@ Top bar on **Photos**:
 7. Play a video. **Check:** it starts without sound, and a slow motion video plays slowly.
 8. Write a description for a photo that is not backed up yet. **Check:** it is still there after the backup.
 
+9. Take a photo with location on and don't back it up. **Check:** after a moment it is on the map (**Library** → **Places**) and under its town. The map opens where most of your photos are.
+10. In **Photos**, pick a filter such as **Screenshots**. **Check:** only those show, and the app says that a filter is on.
+11. In **Search**, type the name of a person, a town and a year. **Check:** suggestions show while typing, each can be taken away again, and albums and people show above the photos.
+12. Put the widget **Backup** on the home screen. **Check:** its numbers fit those in the app, also after a backup at night.
+13. Leave the phone on the charger over night. **Check:** **Settings** → **Search and people** says that more pictures were looked at.
+14. Open a person and use **Review more photos**, the heart, and **Make key photo** on one of the photos. Put two people into a group. **Check:** all of it is still there after the app was closed.
+
 ### D. Locked Folder (hiding photos)
 1. Open a photo, tap **Add to**, then under **Move to** tap **Move to locked folder**.
 2. Confirm in the dialog (**Move to locked folder** → **Confirm**). The toast says *1 added to the locked folder*, and the photo is removed from the phone's gallery while remaining in Drime.

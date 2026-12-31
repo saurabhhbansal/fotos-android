@@ -19,6 +19,7 @@ import 'package:immich_mobile/infrastructure/repositories/settings.repository.da
 import 'package:immich_mobile/providers/infrastructure/sync.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
+import 'package:immich_mobile/services/backup_glance.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -34,6 +35,8 @@ class MockSyncStreamService extends Mock implements SyncStreamService {}
 class MockHashService extends Mock implements HashService {}
 
 class MockSyncLinkedAlbumService extends Mock implements SyncLinkedAlbumService {}
+
+class _MockGlance extends Mock implements BackupGlance {}
 
 void main() {
   late BackgroundWorkerBgService sut;
@@ -85,6 +88,14 @@ void main() {
       () => mockSyncLinkedAlbumService.fulfilWishes(any(), cancellation: any(named: 'cancellation')),
     ).thenAnswer((_) async {});
 
+    final glance = _MockGlance();
+    when(
+      () => glance.tell(
+        isWorking: any(named: 'isWorking'),
+        isChecked: any(named: 'isChecked'),
+      ),
+    ).thenAnswer((_) async {});
+
     sut = BackgroundWorkerBgService(
       dataController: MockDataController(),
       apiService: MockApiService(),
@@ -95,6 +106,7 @@ void main() {
         currentUserProvider.overrideWith((ref) => CurrentUserProvider(mockUserService)),
         foregroundUploadServiceProvider.overrideWithValue(mockForegroundUploadService),
         backgroundUploadServiceProvider.overrideWithValue(mockBackgroundUploadService),
+        backupGlanceProvider.overrideWithValue(glance),
         syncLinkedAlbumServiceProvider.overrideWithValue(mockSyncLinkedAlbumService),
       ],
     );
