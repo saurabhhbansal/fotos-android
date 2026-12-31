@@ -107,9 +107,13 @@ def scroll():
 
 
 def seek(pattern, tries=6):
-    for _ in range(tries):
+    for at in range(tries):
         if node := find(pattern):
-            return node
+            if at == 0:
+                return node
+            # (the page may still be moving)
+            time.sleep(1)
+            return find(pattern) or node
         scroll()
     return None
 
@@ -713,6 +717,8 @@ def delete_one():
     check('new pictures are backed up', until(lambda: count() >= 14, 120), count())
     fresh()
     before = lying()
+    trashed = lambda: len([f for f in drime()['files'] if f['trashed']])
+    in_drime_trash = trashed()
     shell('input tap 180 800')
     time.sleep(3)
     shot('to-delete')
@@ -723,7 +729,9 @@ def delete_one():
     allow()
     gone_ones = lambda: [sha for sha, paths in before.items() if '/.trashed-' not in ' '.join(paths) and in_trash(sha)]
     check('a deleted photo is in the trash of the phone, byte for byte', until(lambda: len(gone_ones()) == 1, 40), len(gone_ones()))
-    check('no file of the phone is gone for good', set(before) <= set(lying()))
+    missing = [path for sha in set(before) - set(lying()) for path in before[sha]]
+    check('no file of the phone is gone for good', not missing, missing)
+    check('its backup is in the trash of Drime', until(lambda: trashed() == in_drime_trash + 1, 30), trashed())
     shot('deleted')
     fresh()
 
