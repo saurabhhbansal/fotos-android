@@ -32,9 +32,15 @@ void main() {
   late _MockSmallCopies smallCopies;
   late MockFreedAssetRepository freed;
 
+  /// Items whose picture the app keeps for the locked folder
+  late List<String> keptPictures;
+
   setUpAll(() {
     registerFallbackValue(LocalAssetFactory.create());
     registerFallbackValue((id: '', size: 0));
+    registerFallbackValue(File(''));
+    registerFallbackValue(DateTime(0));
+    registerFallbackValue(HiddenForm.original);
   });
 
   setUp(() {
@@ -43,7 +49,15 @@ void main() {
     assetMediaRepository = MockAssetMediaRepository();
     smallCopies = _MockSmallCopies();
     freed = MockFreedAssetRepository();
-    sut = CleanupService(localAssetRepository, assetMediaRepository, proof, smallCopies, freed);
+    keptPictures = [];
+    sut = CleanupService(
+      localAssetRepository,
+      assetMediaRepository,
+      proof,
+      smallCopies,
+      freed,
+      keepPicture: (id, _) async => keptPictures.add(id),
+    );
   });
 
   group('CleanupService.removeStoredInDrime', () {
@@ -71,7 +85,7 @@ void main() {
             FreedAsset(id: key, remoteId: value, checksum: 'c$key', name: '$key.jpg', takenAt: DateTime(2026)),
         ],
       );
-      when(() => freed.add(any())).thenAnswer((_) async {});
+      when(() => freed.add(any(), hidden: any(named: 'hidden'))).thenAnswer((_) async {});
       when(() => localAssetRepository.getHidden(any())).thenAnswer((_) async => const {});
       when(() => freed.setCopy(any(), any())).thenAnswer((_) async {});
       when(() => freed.getEdited(any())).thenAnswer((_) async => const {});
@@ -80,8 +94,8 @@ void main() {
     test('removes only what Drime confirmed', () async {
       answer(['a', 'c']);
 
-      expect(await sut.removeStoredInDrime(['a', 'b', 'c'], trash: false), (deleted: 2, kept: 1));
-      verify(() => assetMediaRepository.deleteAll(['a', 'c'], trash: false)).called(1);
+      expect(await sut.removeStoredInDrime(['a', 'b', 'c']), (deleted: 2, kept: 1));
+      verify(() => assetMediaRepository.deleteAll(['a', 'c'], trash: true)).called(1);
       verifyNoMoreInteractions(assetMediaRepository);
     });
 
@@ -238,8 +252,28 @@ void main() {
       expect(await sut.removeStoredInDrime(['a']), (deleted: 0, kept: 1));
       verifyZeroInteractions(assetMediaRepository);
 
+      when(() => localAssetRepository.getById(any())).thenAnswer((_) async => LocalAssetFactory.create());
+      when(() => smallCopies.forHidden(any())).thenAnswer((_) async => File('/nowhere/picture'));
       expect(await sut.removeStoredInDrime(['a'], trash: false), (deleted: 1, kept: 0));
       verify(() => assetMediaRepository.deleteAll(['a'], trash: false)).called(1);
+      verify(() => freed.add(any(), hidden: HiddenForm.original)).called(1);
+      expect(keptPictures, ['ra']);
+    });
+
+    test('Hide leaves what no picture could be kept of, and what was shown again meanwhile', () async {
+      answer(['a', 'b', 'c']);
+      when(() => localAssetRepository.getHidden(any())).thenAnswer((_) async => {'a', 'b'});
+      when(() => localAssetRepository.getById(any())).thenAnswer((_) async => LocalAssetFactory.create());
+      when(() => smallCopies.forHidden(any())).thenAnswer((_) async => File('/nowhere/picture'));
+      when(() => smallCopies.forHidden('a')).thenAnswer((_) async => null);
+      var unpictured = const <String>{};
+
+      expect(await sut.removeStoredInDrime(['a', 'b', 'c'], trash: false, onUnpictured: (ids) => unpictured = ids), (
+        deleted: 1,
+        kept: 2,
+      ));
+      expect(unpictured, {'a'});
+      verify(() => assetMediaRepository.deleteAll(['b'], trash: false)).called(1);
     });
 
     test('stopping while the small copies are made removes nothing', () async {
@@ -320,6 +354,8 @@ void main() {
       );
       when(() => freed.forgetCopies(any())).thenAnswer((_) async {});
       when(() => proof.held(any())).thenAnswer((_) async => {'rown', 'redited', 'rforeign'});
+      when(() => smallCopies.forHidden(any())).thenAnswer((_) async => File('/nowhere/picture'));
+      when(() => freed.setHidden(any(), any())).thenAnswer((_) async {});
     });
 
     test('Hide removes them for good, once Drime was asked for the originals', () async {
@@ -333,6 +369,8 @@ void main() {
       ).called(1);
       verify(() => smallCopies.remove([own.asset, edited.asset])).called(1);
       verify(() => freed.forgetCopies(['copy foreign'])).called(1);
+      verify(() => freed.setHidden(['rown', 'rforeign'], HiddenForm.smallCopy)).called(1);
+      expect(keptPictures, ['rown', 'redited', 'rforeign']);
     });
 
     test('Hide leaves them when Drime can not be asked', () async {
@@ -347,6 +385,86 @@ void main() {
       expect(await sut.foreignSmallCopies(all), ['copy foreign']);
       expect(await sut.trashSmallCopies(all), {'redited', 'rforeign', 'runclear'});
       verify(() => smallCopies.remove([own.asset, edited.asset, foreign.asset, lost.asset], trash: true)).called(1);
+    });
+  });
+
+  group('Unhide', () {
+    late Directory directory;
+    final bytes = utf8.encode('the original');
+    final checksum = base64Encode(sha256.convert(bytes).bytes);
+    FreedAsset taken(String id, HiddenForm form, {String? sum}) => FreedAsset(
+      id: id,
+      remoteId: 'r$id',
+      checksum: sum ?? checksum,
+      name: '$id.jpg',
+      albumName: 'Camera',
+      takenAt: DateTime(2026),
+      hidden: form,
+    );
+
+    setUp(() {
+      directory = Directory.systemTemp.createTempSync();
+      sut = CleanupService(
+        localAssetRepository,
+        assetMediaRepository,
+        proof,
+        smallCopies,
+        freed,
+        original: (id) async => id == 'roffline'
+            ? throw const DrimeException(0, 'gone')
+            : (File('${directory.path}/$id')..writeAsBytesSync(bytes)),
+      );
+      when(() => localAssetRepository.getIdsByChecksums(any())).thenAnswer((_) async => const []);
+      when(() => freed.getEdited(any())).thenAnswer((_) async => const {});
+      when(() => freed.forget(any())).thenAnswer((_) async {});
+      when(() => freed.endHidden(any())).thenAnswer((_) async {});
+      when(() => freed.setCopy(any(), any())).thenAnswer((_) async {});
+      when(
+        () => smallCopies.saveOriginal(
+          any(),
+          name: any(named: 'name'),
+          taken: any(named: 'taken'),
+          album: any(named: 'album'),
+        ),
+      ).thenAnswer((_) async => true);
+    });
+
+    tearDown(() => directory.deleteSync(recursive: true));
+
+    test('brings the original back into its album, only with the right content, and tries the rest later', () async {
+      when(freed.getUnhidden).thenAnswer(
+        (_) async => [
+          taken('a', .original),
+          taken('offline', .original),
+          taken('b', .original, sum: 'another'),
+          // another file of the same photo
+          taken('a', .original),
+        ],
+      );
+      expect(await sut.returnUnhidden(), 2);
+      verify(() => smallCopies.saveOriginal(any(), name: 'a.jpg', taken: DateTime(2026), album: 'Camera')).called(1);
+      verify(() => freed.forget(['ra'])).called(1);
+      verifyNoMoreInteractions(smallCopies);
+      expect(directory.listSync(), isEmpty);
+    });
+
+    test('one that is on the phone again is not written a second time', () async {
+      when(freed.getUnhidden).thenAnswer((_) async => [taken('a', .original)]);
+      when(() => localAssetRepository.getIdsByChecksums([checksum])).thenAnswer((_) async => ['7']);
+      expect(await sut.returnUnhidden(), 0);
+      verifyZeroInteractions(smallCopies);
+      verify(() => freed.forget(['ra'])).called(1);
+    });
+
+    test('a photo that was freed before gets its small copy', () async {
+      final copy = (file: File('/nowhere/copy'), name: 'a (Drime preview).jpg', taken: DateTime(2026));
+      when(freed.getUnhidden).thenAnswer((_) async => [taken('a', .smallCopy)]);
+      when(
+        () => smallCopies.ofEdited(any(), name: 'a.jpg', taken: DateTime(2026), edge: SmallCopies.edge),
+      ).thenAnswer((_) async => copy);
+      when(() => smallCopies.keep(copy)).thenAnswer((_) async => (id: '70', size: 1));
+      expect(await sut.returnUnhidden(), 0);
+      verifyInOrder([() => freed.setCopy('a', (id: '70', size: 1)), () => freed.endHidden('ra')]);
     });
   });
 
@@ -467,7 +585,7 @@ void main() {
       when(() => localAssetRepository.getHidden(any())).thenAnswer((_) async => const {});
       when(() => localAssetRepository.deleteAssets(any())).thenAnswer((_) async {});
       when(() => freed.describe(any())).thenAnswer((_) async => const []);
-      when(() => freed.add(any())).thenAnswer((_) async {});
+      when(() => freed.add(any(), hidden: any(named: 'hidden'))).thenAnswer((_) async {});
       when(() => freed.setCopy(any(), any())).thenAnswer((_) async {});
       when(() => freed.forgetCopies(any())).thenAnswer((_) async {});
       when(() => smallCopies.ofEdited(any(), name: asset.name, taken: asset.createdAt)).thenAnswer((_) async => copy);

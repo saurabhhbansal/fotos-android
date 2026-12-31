@@ -99,6 +99,9 @@ Top bar on **Photos**:
 7. Hide a photo and say no when Android asks. **Check:** **Locked Folder** says how many hidden photos are still in the phone's gallery and why. **Retry** asks again and takes them away.
 8. Switch to the list of recent apps with the locked folder open. **Check:** the app's picture shows no hidden photo.
 9. Open **Library** → **Trips** and hide a photo of an open trip. **Check:** it is gone at once, and the page stays where it was.
+10. In flight mode, hide a photo that is not backed up. **Check:** it is in **Locked Folder** at once, and leaves the gallery after the connection is back and Android's question is answered.
+11. In flight mode, open **Locked Folder**. **Check:** photos hidden on this phone have a picture.
+12. Take a photo out of **Locked Folder**. **Check:** it is in **Photos** at once, and in the phone's gallery again on Wi-Fi.
 
 ### E. Free Up Space
 1. Open your profile circle (top right) → **Free Up Space** (also available under **Settings** → **Free Up Space**).

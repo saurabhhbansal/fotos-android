@@ -104,9 +104,7 @@ enum ActionButtonType {
         !context.isInLockedView && //
             (context.isOwner || context.asset.storage == AssetState.local),
       ActionButtonType.removeFromLockFolder =>
-        context.isOwner && //
-            context.isInLockedView && //
-            context.asset.hasRemote,
+        (context.isOwner || context.asset.storage == AssetState.local) && context.isInLockedView,
       ActionButtonType.deleteLocal =>
         !context.isInLockedView && //
             context.asset.isMerged,

@@ -355,6 +355,29 @@ class DrimeServer {
                 HttpStatus.notFound,
                 'Some of these are not in your library any more. Nothing was deleted.',
               );
+      case 'POST /api/drime/hide':
+        final body = await _body(request);
+        final isHidden = body['hidden'] == true;
+        if (!isHidden && !_isUnlocked) {
+          return _fail(request, HttpStatus.unauthorized, 'The locked folder is locked.');
+        }
+        final hashes = {
+          for (final checksum in (body['checksums'] as List? ?? const []).cast<String>())
+            // (an item whose content Drime does not know has one of its own)
+            if (!checksum.startsWith('drime:')) DrimeItem.toHex(checksum),
+        }.where((hash) => library.hidden.hidesHash(hash) != isHidden).toList();
+        if (hashes.isNotEmpty) {
+          await library.edit((now) {
+            for (final hash in hashes) {
+              library.hidden.setHash(hash, isHidden, now);
+            }
+          });
+        }
+        return _reply(request, const <String, Object?>{});
+      case 'POST /api/drime/hidden-picture':
+        final body = await _body(request);
+        await _keepHiddenPicture(_entryId('${body['id']}')!, File(body['path'] as String));
+        return _reply(request, const <String, Object?>{});
       case 'POST /api/drime/unsent':
         // before somebody signs out: is there anything Drime doesn't have, also after one more try?
         if (library.hasUnsent) {
@@ -725,6 +748,9 @@ class DrimeServer {
     _pinAgain = null;
     _seen.clear();
     _notFeatured.clear();
+    if (_hiddenPictures.existsSync()) {
+      await _hiddenPictures.delete(recursive: true);
+    }
     await _forgetRecent();
   }
 
@@ -1010,6 +1036,7 @@ class DrimeServer {
     line('UserV1', person, 'UserV1|');
     // reads them now and then; what is new comes with the next sync
     unawaited(shared.refresh().catchError((_) {}));
+    unawaited(_tidyHiddenPictures().catchError((_) {}));
     final strangers = {for (final stranger in _strangers()) stranger['id']! as String: stranger}..remove(owner);
     // before the photos and albums that belong to them
     for (final stranger in strangers.values) {
@@ -1214,6 +1241,51 @@ class DrimeServer {
   /// Drime's own small picture; for a large view, or where Drime made none, the original (pictures only).
   Future<void> _thumbnail(HttpRequest request, int id) async {
     final entry = _visible(id);
+    try {
+      return await _picture(request, id, entry);
+    } on DrimeException catch (error) {
+      final kept = _hiddenPicture(id);
+      if (error.status != 0 || !(library.item(id)?.isHidden ?? false) || !kept.existsSync()) {
+        rethrow;
+      }
+      request.response.headers
+        ..set(HttpHeaders.contentTypeHeader, 'image/jpeg')
+        ..set(HttpHeaders.cacheControlHeader, 'no-store')
+        ..contentLength = await kept.length();
+      await request.response.addStream(kept.openRead());
+      await request.response.close();
+    }
+  }
+
+  // Pictures of hidden photos, for when Drime can't be reached
+
+  Directory get _hiddenPictures => Directory('${directory.path}/hidden-pictures');
+  File _hiddenPicture(int id) => File('${_hiddenPictures.path}/$id.jpg');
+
+  Future<void> _keepHiddenPicture(int id, File picture) async {
+    await _hiddenPictures.create(recursive: true);
+    await picture.copy('${_hiddenPicture(id).path}.new');
+    await File('${_hiddenPicture(id).path}.new').rename(_hiddenPicture(id).path);
+    await picture.delete();
+  }
+
+  /// Those of photos that are shown again, or gone for good
+  Future<void> _tidyHiddenPictures() async {
+    if (!_hiddenPictures.existsSync() || !library.isKnown) {
+      return;
+    }
+    for (final file in _hiddenPictures.listSync().whereType<File>()) {
+      final id = int.tryParse(file.uri.pathSegments.last.split('.').first);
+      final item = id == null ? null : library.item(id);
+      // (one that was just sent may not be listed yet)
+      final isNew = DateTime.now().difference(file.lastModifiedSync()) < const Duration(minutes: 10);
+      if (item == null && !isNew || item != null && !item.isHidden) {
+        await file.delete();
+      }
+    }
+  }
+
+  Future<void> _picture(HttpRequest request, int id, DrimeEntry entry) async {
     final large = request.uri.queryParameters['size'] != 'thumbnail';
     if (request.uri.queryParameters['edited'] != 'false') {
       if (_editOf(entry) case final edit? when await _editedPicture(request, entry, edit, isSmall: !large)) {

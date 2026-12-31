@@ -104,6 +104,16 @@ class DrimeHidden {
     _add(entry.id, entry.fileHash, (hidden: hidden, at: _after(last, now)));
   }
 
+  bool hidesHash(String hash) => _hashes[hash]?.hidden ?? false;
+
+  /// A photo that Drime does not have yet. true: something changed.
+  bool setHash(String hash, bool hidden, DateTime now) {
+    if (hidesHash(hash) == hidden) {
+      return false;
+    }
+    return _later(_hashes, hash, (hidden: hidden, at: _after(_hashes[hash]?.at, now)));
+  }
+
   Map<String, dynamic> toJson() => {
     'version': 2,
     'entries': [

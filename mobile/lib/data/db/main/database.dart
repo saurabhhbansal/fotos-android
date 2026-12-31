@@ -23,6 +23,7 @@ import 'package:immich_mobile/data/db/main/table/local/backed_up_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/backup_issue.dart';
 import 'package:immich_mobile/data/db/main/table/local/former_album_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/freed_asset.dart';
+import 'package:immich_mobile/data/db/main/table/local/hidden_here.dart';
 import 'package:immich_mobile/data/db/main/table/local/likely_same_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/trashed_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/trashed_asset.drift.dart';
@@ -96,6 +97,7 @@ import 'package:sqlite_async/sqlite_async.dart';
     BackedUpAssetEntity,
     BackupIssueEntity,
     LikelySameAssetEntity,
+    HiddenHereEntity,
   ],
   include: {
     'package:immich_mobile/data/db/main/query/merged_asset.drift',
@@ -179,7 +181,7 @@ class Drift extends $Drift {
   }
 
   @override
-  int get schemaVersion => 45;
+  int get schemaVersion => 46;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -451,6 +453,14 @@ class Drift extends $Drift {
               },
               from44To45: (m, v45) async {
                 await m.create(v45.phoneOnlyAsset);
+              },
+              from45To46: (m, v46) async {
+                await m.create(v46.hiddenHereEntity);
+                await m.addColumn(v46.freedAssetEntity, v46.freedAssetEntity.hidden);
+                for (final view in [v46.hiddenLocalAsset, v46.phoneOnlyAsset]) {
+                  await m.drop(view);
+                  await m.create(view);
+                }
               },
             ),
           );

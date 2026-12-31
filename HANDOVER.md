@@ -125,3 +125,9 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 - Archive is gone. Photos that were archived are in the library again; the mark stays in `fotos-android.json`.
 - Delete asks Drime first whether it can be reached and still knows the photos. If it fails in between, the message says what is where, and a
   second Delete finishes it.
+- Hiding works at once, also without a connection: `hidden_here_entity` holds the checksums hidden on this phone. The gallery question, the
+  upload and the mark in Drime follow in the background (`HideFinisher`). The gallery file goes only once Drime has the photo and its picture.
+- `freed_asset_entity.hidden` says that a photo left the gallery because it was hidden, and in which form. Unhide puts it back into the
+  gallery, at once on unmetered networks, else later (`HideFinisher.putBack`).
+- `hidden-pictures/<id>.jpg` keeps a picture of hidden photos on the phone, shown only while Drime can't be reached. It goes when the photo is
+  no longer hidden.

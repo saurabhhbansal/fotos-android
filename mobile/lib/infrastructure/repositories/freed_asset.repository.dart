@@ -52,7 +52,8 @@ class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepos
     return found.values.toList();
   }
 
-  Future<void> add(Iterable<FreedAsset> assets) async {
+  /// [hidden]: Hide takes them.
+  Future<void> add(Iterable<FreedAsset> assets, {HiddenForm? hidden}) async {
     if (assets.isEmpty) {
       return;
     }
@@ -75,6 +76,7 @@ class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepos
             freedAt: Value(asset.freedAt),
             copyId: Value(asset.copyId),
             copySize: Value(asset.copySize),
+            hidden: Value(hidden ?? asset.hidden),
           ),
       ], mode: InsertMode.insertOrReplace);
     });
@@ -104,6 +106,35 @@ class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepos
       found.addAll(await query.map((row) => row.toDto()).get());
     }
     return found;
+  }
+
+  /// Hide takes the small copies of these items off the phone.
+  Future<void> setHidden(Iterable<String> remoteIds, HiddenForm form) async {
+    for (final slice in remoteIds.slices(kDriftMaxChunk)) {
+      final query = _db.freedAssetEntity.update()
+        ..where((row) => _isMine(row.accountId) & row.remoteId.isIn(slice) & row.hidden.isNull());
+      await query.write(FreedAssetEntityCompanion(hidden: Value(form)));
+    }
+  }
+
+  /// What Hide took off this phone, of photos that are shown again since
+  Future<List<FreedAsset>> getUnhidden() {
+    final (freed, remote) = (_db.freedAssetEntity, _db.remoteAssetEntity);
+    final query = freed.select().join([innerJoin(remote, remote.id.equalsExp(freed.remoteId), useColumns: false)])
+      ..where(
+        _isMine(freed.accountId) &
+            freed.hidden.isNotNull() &
+            remote.visibility.equalsValue(AssetVisibility.locked).not() &
+            remote.deletedAt.isNull(),
+      )
+      ..orderBy([OrderingTerm.asc(freed.takenAt)]);
+    return query.map((row) => row.readTable(freed).toDto()).get();
+  }
+
+  /// The small copies of this item are back.
+  Future<void> endHidden(String remoteId) async {
+    final query = _db.freedAssetEntity.update()..where((row) => _isMine(row.accountId) & row.remoteId.equals(remoteId));
+    await query.write(const FreedAssetEntityCompanion(hidden: Value(null)));
   }
 
   /// The small copies that belong to a photo, whoever is signed in

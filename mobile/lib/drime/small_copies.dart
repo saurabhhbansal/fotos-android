@@ -50,6 +50,18 @@ class SmallCopies {
     return isMade ? (file: file, name: nameOf(asset.name), taken: asset.createdAt) : null;
   }
 
+  /// The picture of a hidden photo that the app keeps for itself. null: this phone can't make one.
+  Future<File?> forHidden(String localId, {bool isVideo = false}) async {
+    final file = File('${(await _directory).path}/hidden-$localId.jpg');
+    final isMade = await _phone.edit(
+      PictureSource(localId: localId, isVideo: isVideo),
+      PictureEdit(crop: const [0, 0, 1, 1], colors: const [], mirrored: false, rotation: 0),
+      file.path,
+      edge,
+    );
+    return isMade ? file : null;
+  }
+
   /// The photo as it was edited in the app, which takes the place of the original in the same way. [edge]: how large at
   /// most; null: as it is
   Future<SmallCopy> ofEdited(File picture, {required String name, required DateTime taken, int? edge}) async {
@@ -69,8 +81,12 @@ class SmallCopies {
   }
 
   /// An original from Drime, as Restore Originals brings it back. false: Android did not take it.
-  Future<bool> saveOriginal(File file, {required String name, required DateTime taken}) async =>
-      await _phone.save(file.path, name, taken.millisecondsSinceEpoch, 'Fotos') != null;
+  /// [album]: the phone's album it was in
+  Future<bool> saveOriginal(File file, {required String name, required DateTime taken, String? album}) async {
+    final isFolder =
+        album != null && album.isNotEmpty && album != folder && !album.contains('/') && !album.startsWith('.');
+    return await _phone.save(file.path, name, taken.millisecondsSinceEpoch, isFolder ? album : 'Fotos') != null;
+  }
 
   /// Off the phone again: the original stays after all.
   Future<void> takeBack(String id, String name) async {

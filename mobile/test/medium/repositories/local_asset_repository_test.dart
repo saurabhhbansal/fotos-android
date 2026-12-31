@@ -175,6 +175,25 @@ void main() {
       expect(await sut.getHidden(['1', '2', '3', '4', 'unknown']), {'2', '3'});
     });
 
+    test('a photo that was hidden before Drime had it, until Drime has it', () async {
+      for (final id in ['1', '2']) {
+        await ctx.newLocalAsset(id: id, checksum: 'sum');
+      }
+      await ctx.newLocalAsset(id: '3', checksum: 'open');
+      await sut.hideHere(['sum', 'sum']);
+      expect(await sut.getHidden(['1', '2', '3']), {'1', '2'});
+      expect(await sut.getHiddenFiles(), {'1': null, '2': null});
+      final only = await ctx.db.select(ctx.db.phoneOnlyAsset).get();
+      expect(only.map((row) => row.assetId), ['3']);
+
+      // it arrives there, hidden
+      final photo = await ctx.newRemoteAsset(ownerId: userId, checksum: 'sum', visibility: .locked);
+      expect(await sut.getHiddenFiles(), {'1': photo.id, '2': photo.id});
+      // and what another device says about it later counts
+      await ctx.db.delete(ctx.db.remoteAssetEntity).go();
+      expect(await sut.getHidden(['1']), isEmpty);
+    });
+
     test('finds the files of hidden photos, also those of folders that the backup does not read', () async {
       final locked = await ctx.newRemoteAsset(ownerId: userId, visibility: .locked);
       final deleted = await ctx.newRemoteAsset(ownerId: userId, visibility: .locked, deletedAt: DateTime(2026));

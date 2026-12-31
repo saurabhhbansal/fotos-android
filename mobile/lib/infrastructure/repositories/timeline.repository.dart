@@ -388,12 +388,34 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
     joinLocal: true,
   );
 
-  TimelineQuery locked(String userId, GroupAssetsBy groupBy) => _remoteQueryBuilder(
-    filter: (row) =>
-        row.deletedAt.isNull() & row.visibility.equalsValue(AssetVisibility.locked) & row.ownerId.equals(userId),
+  TimelineQuery locked(String userId, GroupAssetsBy groupBy) => (
+    bucketSource: () => _watchLockedBucket(userId, groupBy),
+    assetSource: (offset, count) => _db.mergedAssetDrift
+        .lockedAsset(userId: userId, limit: (_) => Limit(count, offset))
+        .map(
+          (row) => switch (row.toDto()) {
+            final RemoteAsset asset => asset.copyWith(visibility: AssetVisibility.locked),
+            final asset => asset,
+          },
+        )
+        .get(),
     origin: TimelineOrigin.lockedFolder,
-    groupBy: groupBy,
   );
+
+  Stream<List<Bucket>> _watchLockedBucket(String userId, GroupAssetsBy groupBy) {
+    final isGrouped = groupBy != GroupAssetsBy.none;
+    return _db.mergedAssetDrift
+        .lockedBucket(groupBy: (isGrouped ? groupBy : GroupAssetsBy.day).index, userId: userId)
+        .watch()
+        .map(
+          (rows) => isGrouped
+              ? [
+                  for (final row in rows)
+                    TimeBucket(date: row.bucketDate!.truncateDate(groupBy), assetCount: row.assetCount),
+                ]
+              : _generateBuckets(rows.fold(0, (sum, row) => sum + row.assetCount)),
+        );
+  }
 
   TimelineQuery video(String userId, GroupAssetsBy groupBy) => _remoteQueryBuilder(
     filter: (row) =>

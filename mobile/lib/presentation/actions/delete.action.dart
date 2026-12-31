@@ -15,6 +15,7 @@ import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.da
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/store.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
+import 'package:immich_mobile/providers/routes.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/repositories/permission.repository.dart';
@@ -24,16 +25,27 @@ import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:logging/logging.dart';
 
-typedef _State = ({List<String> localIds, List<RemoteAsset> remote, bool trash, bool isLocalOnly});
+/// `hiddenHere`: photos of the locked folder that Drime does not have yet
+typedef _State = ({
+  List<String> localIds,
+  List<LocalAsset> hiddenHere,
+  List<RemoteAsset> remote,
+  bool trash,
+  bool isLocalOnly,
+});
 
 final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, source) {
   final assets = ref.watch(assetsActionProvider(source));
   final authUserId = ref.watch(authUserProvider).id;
 
+  final isLocked = ref.watch(inLockedViewProvider);
   final localIds = <String>[];
+  final hiddenHere = <LocalAsset>[];
   final ownedRemote = <RemoteAsset>[];
   for (final asset in assets) {
-    if (asset.localId case final localId?) {
+    if (isLocked && asset is LocalAsset) {
+      hiddenHere.add(asset);
+    } else if (asset.localId case final localId?) {
       localIds.add(localId);
     }
     if (asset case final RemoteAsset remote when remote.ownerId == authUserId) {
@@ -41,7 +53,7 @@ final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, 
     }
   }
 
-  if (localIds.isEmpty && ownedRemote.isEmpty) {
+  if (localIds.isEmpty && ownedRemote.isEmpty && hiddenHere.isEmpty) {
     return null;
   }
 
@@ -50,7 +62,13 @@ final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, 
   final trash = ownedRemote.isEmpty || (trashEnabled && !ownedRemote.every((asset) => asset.isTrashed));
   final isLocalOnly = assets.any((asset) => asset.isLocalOnly);
 
-  return (localIds: localIds, remote: ownedRemote, trash: trash, isLocalOnly: isLocalOnly);
+  return (
+    localIds: localIds,
+    hiddenHere: hiddenHere,
+    remote: ownedRemote,
+    trash: trash,
+    isLocalOnly: isLocalOnly,
+  );
 }, dependencies: [assetsActionProvider]);
 
 class DeleteAction extends AssetActionBuilder {
@@ -78,13 +96,24 @@ class DeleteAction extends AssetActionBuilder {
       return;
     }
 
-    final (localIds: known, :remote, :trash, :isLocalOnly) = state;
+    final (localIds: known, :hiddenHere, :remote, :trash, :isLocalOnly) = state;
     final remoteIds = remote.map((asset) => asset.id).toList(growable: false);
     final assetService = ref.read(assetServiceProvider);
     final toastService = ref.read(toastServiceProvider);
     final clearSelection = ref.read(clearSelectionProvider(source));
 
     try {
+      if (hiddenHere.isNotEmpty) {
+        final count = await _deleteHiddenHere(context, ref, hiddenHere);
+        if (count == 0 || !context.mounted) {
+          return;
+        }
+        if (remote.isEmpty) {
+          toastService.success(context.t.cleanup_deleted_assets(count: count));
+          clearSelection();
+          return;
+        }
+      }
       if (remoteIds.isNotEmpty && DrimeService.isRunning) {
         // before anything leaves the phone
         await DrimeService.instance.checkKnown(remoteIds);
@@ -122,6 +151,29 @@ class DeleteAction extends AssetActionBuilder {
     } catch (error, stack) {
       handleError(error, stack: stack, description: "Failed to delete assets");
     }
+  }
+
+  /// Not into the phone's trash, which everybody who holds the phone can open. So the person is told that it is for good.
+  Future<int> _deleteHiddenHere(BuildContext context, WidgetRef ref, List<LocalAsset> assets) async {
+    final assetService = ref.read(assetServiceProvider);
+    final cleanupService = ref.read(cleanupServiceProvider);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => ConfirmDialog(
+        title: context.t.delete_dialog_title,
+        content: context.t.delete_hidden_here(count: assets.length),
+        ok: context.t.delete_permanently,
+      ),
+    );
+    if (confirmed != true) {
+      return 0;
+    }
+    final files = await assetService.getPhoneFiles(assets);
+    final count = await cleanupService.deleteLocalAssets(files, trash: false);
+    if (count == files.length) {
+      await assetService.markHidden(assets, isHidden: false);
+    }
+    return count;
   }
 
   Future<String?> _removeLocalAssets(

@@ -32,6 +32,9 @@ class FreedAssetEntity extends Table with DriftDefaultsMixin {
 
   IntColumn get copySize => integer().nullable()();
 
+  /// What Hide took off this phone, and what comes back when the photo is shown again. null: Hide had no part in it.
+  IntColumn get hidden => intEnum<HiddenForm>().nullable()();
+
   @override
   Set<Column> get primaryKey => {accountId, id};
 }
@@ -48,5 +51,6 @@ extension FreedAssetEntityDataDomainExtension on FreedAssetEntityData {
     freedAt: freedAt,
     copyId: copyId,
     copySize: copySize,
+    hidden: hidden,
   );
 }

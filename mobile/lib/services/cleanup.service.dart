@@ -7,6 +7,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/freed_asset.model.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_proof.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
@@ -50,6 +51,9 @@ class CleanupService {
   /// Loads the original of an item in Drime.
   final Future<File> Function(String remoteId) _original;
 
+  /// Keeps a picture of a hidden photo in the app.
+  final Future<void> Function(String remoteId, File picture) _keepPicture;
+
   const CleanupService(
     this._localAssetRepository,
     this._assetMediaRepository,
@@ -58,7 +62,10 @@ class CleanupService {
     this._freed, {
     this._edited = _loadEdited,
     this._original = _loadOriginal,
+    this._keepPicture = _handOver,
   });
+
+  static Future<void> _handOver(String remoteId, File picture) => DrimeService.instance.keepPicture(remoteId, picture);
 
   static Future<File> _loadEdited(String remoteId) => _load(remoteId, isEdited: true);
   static Future<File> _loadOriginal(String remoteId) => _load(remoteId, isEdited: false);
@@ -82,6 +89,8 @@ class CleanupService {
   /// [onProven] is told which ones Drime confirmed, before they go.
   ///
   /// A hidden photo goes only with [trash] off, as Hide does it: the phone's trash can be seen, and so can a small copy.
+  /// The app keeps a picture of it before; [onUnpictured] is told of those it could not make one of, which stay. Without
+  /// [trash] nothing goes that is not hidden, or not any more.
   Future<({int deleted, int kept})> removeStoredInDrime(
     List<String> localIds, {
     Map<String, String> uploaded = const {},
@@ -90,19 +99,32 @@ class CleanupService {
     bool trash = true,
     bool smallCopies = false,
     void Function(Set<String> localIds)? onProven,
+    void Function(Set<String> localIds)? onUnpictured,
   }) async {
     final proven = await _proof.proven(localIds, uploaded: uploaded, progress: progress, isCancelled: isCancelled);
     onProven?.call(proven.keys.toSet());
     if (isCancelled?.call() ?? false) {
       return (deleted: 0, kept: 0);
     }
-    final unproven = localIds.length - proven.length;
     if (smallCopies) {
       final (:deleted, :kept) = await _replace(proven, trash: trash, isCancelled: isCancelled);
-      return (deleted: deleted, kept: unproven + kept);
+      return (deleted: deleted, kept: localIds.length - proven.length + kept);
     }
     var deleted = 0;
     var changed = 0;
+    if (!trash) {
+      final unpictured = <String>{};
+      for (final MapEntry(key: id, value: file) in proven.entries.toList()) {
+        if (isCancelled?.call() ?? false) {
+          return (deleted: 0, kept: 0);
+        }
+        if (!await _keepHiddenPicture(id, file.remoteId)) {
+          unpictured.add(id);
+          proven.remove(id);
+        }
+      }
+      onUnpictured?.call(unpictured);
+    }
     for (final part in proven.keys.toList().slices(_deleteBatchSize)) {
       final same = await _stillTrue(part, proven, isFirst: deleted == 0, trash: trash);
       if (same == null) {
@@ -111,7 +133,102 @@ class CleanupService {
       changed += part.length - same.length;
       deleted += (await _remove(same, proven, trash: trash)).gone.length;
     }
-    return (deleted: deleted, kept: unproven + changed);
+    return (deleted: deleted, kept: localIds.length - proven.length + changed);
+  }
+
+  /// What the locked folder shows of it while Drime can't be reached
+  Future<bool> _keepHiddenPicture(String localId, String remoteId) async {
+    try {
+      final asset = await _localAssetRepository.getById(localId);
+      final isEdited = (await _freed.getEdited([remoteId])).isNotEmpty;
+      final picture = isEdited
+          ? await _edited(remoteId)
+          : asset == null
+          ? null
+          : await _smallCopies.forHidden(localId, isVideo: asset.type == AssetType.video);
+      if (picture == null) {
+        return false;
+      }
+      await _keepPicture(remoteId, picture);
+      return true;
+    } catch (error, stack) {
+      _log.warning('No picture of a hidden photo could be kept', error, stack);
+      return false;
+    }
+  }
+
+  /// Unhide: what Hide took off this phone comes back, of photos that are shown again: the original as it was, or the small
+  /// copy that stood for it. Returns how many are still to come. A photo that never was here stays in Drime only.
+  Future<int> returnUnhidden() async {
+    final waiting = await _freed.getUnhidden();
+    var left = 0;
+    final done = <String>{};
+    for (final asset in waiting) {
+      // (several files of this phone can have been the same photo: it comes once)
+      if (done.contains(asset.remoteId)) {
+        continue;
+      }
+      try {
+        final isBack = switch (asset.hidden!) {
+          HiddenForm.original => await _returnOriginal(asset),
+          HiddenForm.smallCopy => await _returnSmallCopy(asset),
+        };
+        if (!isBack) {
+          left++;
+          continue;
+        }
+        done.add(asset.remoteId);
+      } catch (error, stack) {
+        _log.warning('A photo did not come back', error, stack);
+        left++;
+      }
+    }
+    return left;
+  }
+
+  Future<bool> _returnOriginal(FreedAsset asset) async {
+    if ((await _localAssetRepository.getIdsByChecksums([asset.checksum])).isEmpty) {
+      final file = await _original(asset.remoteId);
+      try {
+        final hash = base64Encode((await sha256.bind(file.openRead()).first).bytes);
+        if (hash != asset.checksum ||
+            !await _smallCopies.saveOriginal(file, name: asset.name, taken: asset.takenAt, album: asset.albumName)) {
+          return false;
+        }
+      } finally {
+        if (file.existsSync()) {
+          await file.delete();
+        }
+      }
+    }
+    await _freed.forget([asset.remoteId]);
+    return true;
+  }
+
+  Future<bool> _returnSmallCopy(FreedAsset asset) async {
+    if (asset.copyId == null && (await _localAssetRepository.getIdsByChecksums([asset.checksum])).isEmpty) {
+      final isEdited = (await _freed.getEdited([asset.remoteId])).isNotEmpty;
+      final picture = isEdited ? await _edited(asset.remoteId) : await _original(asset.remoteId);
+      try {
+        final copy = await _smallCopies.ofEdited(
+          picture,
+          name: asset.name,
+          taken: asset.takenAt,
+          edge: isEdited ? null : SmallCopies.edge,
+        );
+        final kept = await _smallCopies.keep(copy);
+        if (kept == null) {
+          return false;
+        }
+        await _freed.setCopy(asset.id, kept);
+      } finally {
+        if (picture.existsSync()) {
+          await picture.delete();
+        }
+      }
+    }
+    await _freed.endHidden(asset.remoteId);
+    return true;
   }
 
   /// null: Drime can't be asked now.
@@ -123,9 +240,9 @@ class CleanupService {
   }) async {
     try {
       final same = await _proof.stillTrue(ids, proven);
-      // (it can have been hidden while the others were compared)
-      final hidden = trash ? await _localAssetRepository.getHidden(same) : const <String>{};
-      return hidden.isEmpty ? same : same.where((id) => !hidden.contains(id)).toList();
+      // (it can have been hidden or shown while the others were compared)
+      final hidden = await _localAssetRepository.getHidden(same);
+      return same.where((id) => hidden.contains(id) != trash).toList();
     } on DrimeException catch (error, stack) {
       _log.warning('Drime could not be asked before the removal', error, stack);
       if (isFirst) {
@@ -150,7 +267,7 @@ class CleanupService {
     var hidden = const <String>{};
     if (gone.isNotEmpty) {
       hidden = await _localAssetRepository.getHidden(gone);
-      await _freed.add(records.where((asset) => gone.contains(asset.id)));
+      await _freed.add(records.where((asset) => gone.contains(asset.id)), hidden: trash ? null : HiddenForm.original);
       await _localAssetRepository.deleteAssets(gone.toList());
     }
     return (gone: gone, hidden: hidden);
@@ -360,6 +477,16 @@ class CleanupService {
       return {...unclear, for (final (:asset, state: _) in copies) asset.remoteId};
     }
     final safe = copies.where((copy) => held.contains(copy.asset.remoteId)).toList();
+    for (final (:asset, state: _) in safe) {
+      try {
+        if (await _smallCopies.forHidden(asset.copyId!) case final picture?) {
+          await _keepPicture(asset.remoteId, picture);
+        }
+      } catch (error, stack) {
+        // (the photo itself left before: this small copy is nothing to hold on to)
+        _log.warning('No picture of a hidden photo could be kept', error, stack);
+      }
+    }
     final left = [
       for (final copy in copies)
         if (!held.contains(copy.asset.remoteId)) copy.asset,
@@ -377,7 +504,12 @@ class CleanupService {
       await _freed.forgetCopies(gone);
       left.addAll((foreign..removeWhere((id, _) => gone.contains(id))).values);
     }
-    return {...unclear, for (final asset in left) asset.remoteId};
+    final staying = {...unclear, for (final asset in left) asset.remoteId};
+    await _freed.setHidden([
+      for (final (:asset, state: _) in copies)
+        if (!staying.contains(asset.remoteId)) asset.remoteId,
+    ], HiddenForm.smallCopy);
+    return staying;
   }
 
   /// Small copies of these items that this app may only remove after Android asked, by their ID in the phone's photos: from

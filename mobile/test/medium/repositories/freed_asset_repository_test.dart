@@ -59,6 +59,24 @@ void main() {
     expect(await sut.getHidden(), ['remote a']);
   });
 
+  test('knows what Hide took, once the photo is shown again', () async {
+    await ctx.newUser(id: 'me');
+    for (final (id, isLocked) in [('a', true), ('b', false), ('c', false)]) {
+      await ctx.newRemoteAsset(id: 'remote $id', ownerId: 'me', visibility: isLocked ? .locked : .timeline);
+      await ctx.newLocalAsset(id: id, checksum: id);
+      final records = await sut.describe({id: 'remote $id'});
+      await sut.add(records, hidden: id == 'c' ? null : HiddenForm.original);
+    }
+    expect((await sut.getUnhidden()).map((asset) => (asset.id, asset.hidden)), [('b', HiddenForm.original)]);
+
+    await sut.setHidden(['remote c', 'remote b'], HiddenForm.smallCopy);
+    expect((await sut.getUnhidden()).map((asset) => asset.hidden), unorderedEquals(HiddenForm.values));
+    await sut.endHidden('remote c');
+    await sut.forget(['remote b']);
+    expect(await sut.getUnhidden(), isEmpty);
+    expect(await sut.get(['remote c']), hasLength(1));
+  });
+
   test('another account does not see it, and does not take its small copy for an unknown one', () async {
     await ctx.newLocalAsset(id: '7', checksum: 'sum');
     await sut.add(await sut.describe({'7': 'remote'}));

@@ -157,6 +157,9 @@ class DrimeItem {
     return _own(entry);
   }
 
+  static String toHex(String base64) =>
+      base64Decode(base64).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+
   static String toBase64(String hex) =>
       base64Encode([for (var i = 0; i < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16)]);
 }

@@ -166,6 +166,7 @@ class ServiceMocks {
     when(hearts.look).thenAnswer((_) async {});
     reset(phoneFiles);
     when(() => phoneFiles.readLike(any())).thenAnswer((_) async {});
+    when(() => phoneFiles.read(any())).thenAnswer((_) async {});
     _stubForegroundUpload();
   }
 
@@ -202,6 +203,9 @@ class ServiceMocks {
         for (final id in call.positionalArguments.first as List<String>)
           (asset: LocalAssetFactory.create(id: id), folder: null),
       ],
+    );
+    when(() => asset.service.markHidden(any(), isHidden: any(named: 'isHidden'))).thenAnswer(
+      (call) async => {for (final asset in call.positionalArguments.first as Iterable<LocalAsset>) asset.id},
     );
     when(asset.getPhoneFiles).thenAnswer(
       (call) async => [for (final asset in call.positionalArguments.first as Iterable<BaseAsset>) ?asset.localId],
