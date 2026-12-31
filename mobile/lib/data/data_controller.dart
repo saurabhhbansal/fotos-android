@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:immich_mobile/data/db/logger/database.dart';
 import 'package:immich_mobile/data/db/main/dao/person.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
-import 'package:immich_mobile/data/server/activity.dart';
 import 'package:immich_mobile/data/server/person.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/infrastructure/repositories/store.repository.dart';
@@ -65,9 +64,6 @@ class DataController {
   late final PeopleDatabaseRepository peopleDb = PeopleDatabaseRepository(_db);
   // ignore: unused-code
   late final PersonApiRepository personApi = PersonApiRepository(PeopleApi(_apiClient));
-
-  // ignore: unused-code
-  late final ActivityApiRepository activityApi = ActivityApiRepository(ActivitiesApi(_apiClient));
 
   /// Direct database access for the logic that has not yet been migrated
   // TODO(rewrite): Remove once all repositories have been migrated

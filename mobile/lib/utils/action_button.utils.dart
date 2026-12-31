@@ -27,7 +27,6 @@ import 'package:immich_mobile/presentation/actions/slideshow.action.dart';
 import 'package:immich_mobile/presentation/actions/stack.action.dart';
 import 'package:immich_mobile/presentation/actions/upload.action.dart';
 import 'package:immich_mobile/presentation/widgets/action_buttons/base_action_button.widget.dart';
-import 'package:immich_mobile/presentation/widgets/action_buttons/like_activity_action_button.widget.dart';
 import 'package:immich_mobile/routing/router.dart';
 
 class ActionButtonContext {
@@ -62,7 +61,6 @@ class ActionButtonContext {
 
 enum ActionButtonType {
   openInfo,
-  likeActivity,
   share,
   shareLink,
   cast,
@@ -127,11 +125,6 @@ enum ActionButtonType {
             context.isStacked,
       // there is no web page of this library, and nothing but this phone can reach its server
       ActionButtonType.openInBrowser || ActionButtonType.cast || ActionButtonType.setProfilePicture => false,
-      ActionButtonType.likeActivity =>
-        !context.isInLockedView &&
-            context.currentAlbum != null &&
-            context.currentAlbum!.isActivityEnabled &&
-            context.currentAlbum!.isShared,
       ActionButtonType.similarPhotos =>
         !context.isInLockedView && //
             context.asset is RemoteAsset,
@@ -175,7 +168,6 @@ enum ActionButtonType {
       ActionButtonType.setAlbumCover => ActionMenuItem(
         action: SetAlbumCoverAction(source: context.source, albumId: context.currentAlbum!.id),
       ),
-      ActionButtonType.likeActivity => LikeActivityActionButton(iconOnly: iconOnly, menuItem: menuItem),
       ActionButtonType.unstack => ActionMenuItem(action: StackAction(source: context.source)),
       ActionButtonType.openInBrowser => ActionMenuItem(
         action: OpenInBrowserAction(remoteId: context.asset.remoteId!, origin: context.timelineOrigin),

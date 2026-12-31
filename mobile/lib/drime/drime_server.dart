@@ -12,6 +12,7 @@ import 'package:immich_mobile/drime/agents/agent_catalog.dart';
 import 'package:immich_mobile/drime/agents/agent_center.dart';
 import 'package:immich_mobile/drime/agents/agent_format.dart';
 import 'package:immich_mobile/drime/agents/agent_labels.dart';
+import 'package:immich_mobile/drime/album_talk.dart';
 import 'package:immich_mobile/drime/category_rules.dart';
 import 'package:immich_mobile/drime/device_list.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
@@ -45,6 +46,7 @@ part 'drime_server_featured.dart';
 part 'drime_server_library.dart';
 part 'drime_server_shared.dart';
 part 'drime_server_smart.dart';
+part 'drime_server_talk.dart';
 
 /// Answers the calls the app makes to an Immich server from Drime, on 127.0.0.1 inside the app. The iPhone app does the
 /// same in `LocalServer.swift`.
@@ -133,6 +135,9 @@ class DrimeServer {
        shared = SharedAlbums(api.personal, library, directory: directory),
        hearts = GalleryHearts(library, directory);
 
+  /// Likes and comments in shared albums
+  late final AlbumTalk talk = AlbumTalk(shared, directory: directory);
+
   int get port => _server!.port;
 
   SmartIndex? get index => _smart;
@@ -151,6 +156,7 @@ class DrimeServer {
     await _load();
     await library.load(_account?.id);
     await shared.load(_account);
+    await talk.load(_account);
     await details.load();
     await hearts.load();
     _server = server;
@@ -830,6 +836,7 @@ class DrimeServer {
         _offered.clear();
         await library.adopt(account.id);
         await shared.clear(account);
+        await talk.clear(account);
         await _clearRead();
         await _forgetPerson();
     }
@@ -868,6 +875,7 @@ class DrimeServer {
     _wasTold = false;
     await _forgetPerson();
     await shared.clear(null);
+    await talk.clear(null);
     await _clearRead();
     await _save();
   }
@@ -880,6 +888,7 @@ class DrimeServer {
     final account = _account = await api.me();
     await library.devices.isOf(account.id);
     await shared.load(account);
+    await talk.load(account);
     await _save();
     _openSmart();
     return account;

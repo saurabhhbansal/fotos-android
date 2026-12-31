@@ -121,7 +121,9 @@ class _PendingUploadsBannerContent extends StatelessWidget {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        isWaiting ? context.t.album_waiting(count: count) : '${context.t.uploading} $count$percentLabel',
+                        isWaiting
+                            ? context.t.album_waiting(count: count)
+                            : '${context.t.uploading} $count$percentLabel',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: context.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
@@ -143,7 +145,8 @@ class _PendingUploadsBannerContent extends StatelessWidget {
                 value: isWaiting
                     ? 0
                     : isIndeterminate
-                    ? null : overallProgress,
+                    ? null
+                    : overallProgress,
                 backgroundColor: context.colorScheme.surfaceContainerHighest,
                 valueColor: AlwaysStoppedAnimation<Color>(
                   hasFailures ? context.colorScheme.error : context.colorScheme.primary,

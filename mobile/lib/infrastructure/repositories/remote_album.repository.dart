@@ -517,10 +517,10 @@ class RemoteAlbumRepository extends DatabaseAccessor<Drift> with $RemoteAlbumRep
     final (wish, local, remote) = (_db.albumWishEntity, _db.localAssetEntity, _db.remoteAssetEntity);
     final query =
         wish.select().join([
-          leftOuterJoin(local, local.id.equalsExp(wish.assetId), useColumns: false),
-          innerJoin(remote, remote.checksum.equalsExp(coalesce([local.checksum, wish.checksum])), useColumns: false),
-          innerJoin(_db.remoteAlbumEntity, _db.remoteAlbumEntity.id.equalsExp(wish.albumId), useColumns: false),
-        ])
+            leftOuterJoin(local, local.id.equalsExp(wish.assetId), useColumns: false),
+            innerJoin(remote, remote.checksum.equalsExp(coalesce([local.checksum, wish.checksum])), useColumns: false),
+            innerJoin(_db.remoteAlbumEntity, _db.remoteAlbumEntity.id.equalsExp(wish.albumId), useColumns: false),
+          ])
           ..addColumns([remote.id])
           ..where(
             remote.ownerId.equals(userId) &

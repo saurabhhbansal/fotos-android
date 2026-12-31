@@ -76,7 +76,7 @@ extension _Shared on DrimeServer {
     return {
       'id': DrimeServer.assetId(entry.id),
       'ownerId': _nobody,
-      'checksum': 'drime:${entry.id}',
+      'checksum': '${SharedAlbums.copyMark}${entry.id}',
       'originalFileName': SharedText.fileName(entry.name),
       'type': DrimeMedia.isVideo(entry) ? 'VIDEO' : 'IMAGE',
       'createdAt': taken,
@@ -291,6 +291,9 @@ extension _Shared on DrimeServer {
       final before = shared.revision;
       await shared.refresh(force: body['force'] == true);
       return DrimeServer._reply(request, {'problem': shared.problem, 'changed': shared.revision != before});
+    }
+    if (const {'activity', 'talk', 'like', 'comment', 'uncomment'}.contains(action)) {
+      return _talk(request, action, body);
     }
     if (action == 'removable') {
       final album = shared.require(_folderOf(id) ?? 0);

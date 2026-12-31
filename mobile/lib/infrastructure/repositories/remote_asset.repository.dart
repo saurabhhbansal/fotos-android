@@ -66,6 +66,20 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
     return _assetSelectable(id).getSingleOrNull();
   }
 
+  /// Whether this content is an own photo that is shown
+  Future<bool> isInLibrary(String userId, String checksum) async {
+    final query = _db.remoteAssetEntity.select()
+      ..where(
+        (row) =>
+            row.checksum.equals(checksum) &
+            row.ownerId.equals(userId) &
+            row.deletedAt.isNull() &
+            row.visibility.equalsValue(AssetVisibility.timeline),
+      )
+      ..limit(1);
+    return await query.getSingleOrNull() != null;
+  }
+
   Future<List<RemoteAsset>> getAllDebugForChecksum(String checksum) {
     final query = _db.remoteAssetEntity.select()..where((row) => row.checksum.equals(checksum));
 

@@ -10,6 +10,9 @@ typedef BackupFolder = ({String id, String name});
 /// in the settings; the folders say which of them that means now ([selections]).
 @immutable
 class BackupScope {
+  /// DCIM/Fotos, where photos saved from shared albums go. What was only brought back from Drime is there already.
+  static const savedFolder = 'Fotos';
+
   /// true: only [chosen]; else everything but [leftOut]. Both lists are kept when the person changes between the two.
   final bool only;
   final List<BackupFolder> chosen;
@@ -47,7 +50,7 @@ class BackupScope {
     return {
       for (final folder in all)
         folder.id: only
-            ? _has(chosen, folder, ids) || _isEditedCopies(folder, ids)
+            ? _has(chosen, folder, ids) || _isOwn(folder, ids)
                   ? BackupSelection.selected
                   : BackupSelection.none
             : _has(leftOut, folder, ids)
@@ -56,9 +59,12 @@ class BackupScope {
     };
   }
 
-  /// The folder of the small copies is only listed once it holds one that was edited, and that is a photo like any other.
-  bool _isEditedCopies(BackupFolder folder, Set<String> ids) =>
-      folder.name == SmallCopies.folder && chosen.isNotEmpty && !_has(leftOut, folder, ids);
+  /// Folders of the app count without being chosen. That of the small copies is only listed once it holds one that was
+  /// edited, and that is a photo like any other.
+  static bool _isOfApp(BackupFolder folder) => folder.name == SmallCopies.folder || folder.name == savedFolder;
+
+  bool _isOwn(BackupFolder folder, Set<String> ids) =>
+      _isOfApp(folder) && chosen.isNotEmpty && !_has(leftOut, folder, ids);
 
   /// With [folder] ticked or not in the list that counts now
   BackupScope pick(BackupFolder folder, bool isPicked, Iterable<BackupFolder> all) {
@@ -70,8 +76,7 @@ class BackupScope {
       return copyWith(leftOut: list);
     }
     // taken off by hand, so it does not come back by itself
-    final isCopies = folder.name == SmallCopies.folder;
-    return copyWith(chosen: list, leftOut: isCopies ? [...without(leftOut), if (!isPicked) folder] : null);
+    return copyWith(chosen: list, leftOut: _isOfApp(folder) ? [...without(leftOut), if (!isPicked) folder] : null);
   }
 
   static List<BackupFolder> _folders(Object? json) => [

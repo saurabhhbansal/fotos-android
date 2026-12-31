@@ -174,7 +174,18 @@ class SharedPhoto {
   /// Who added it, as far as the notes say
   final int? writer;
 
-  const SharedPhoto({required this.entry, required this.taken, this.offset, this.duration, this.motion, this.writer});
+  /// What they call themselves, for when they left the album
+  final String? writerName;
+
+  const SharedPhoto({
+    required this.entry,
+    required this.taken,
+    this.offset,
+    this.duration,
+    this.motion,
+    this.writer,
+    this.writerName,
+  });
 
   /// The time on the clock where it was taken, written as if it were UTC
   DateTime get clock {
@@ -189,7 +200,11 @@ class SharedPhoto {
   }
 
   /// The photos in the folder, oldest first. Notes about anything else are ignored.
-  static List<SharedPhoto> build(List<DrimeEntry> files, Map<int, SharedNote> notes) {
+  static List<SharedPhoto> build(
+    List<DrimeEntry> files,
+    Map<int, SharedNote> notes, {
+    Map<int?, String?> names = const {},
+  }) {
     final media = files
         .where((file) => !file.isFolder && DrimeMedia.isMedia(file) && file.hash.isNotEmpty && !file.hash.contains('/'))
         .sortedById()
@@ -237,6 +252,7 @@ class SharedPhoto {
                   : Duration(milliseconds: note!.durationMs!),
               motion: motions[file.id],
               writer: note?.writer,
+              writerName: names[note?.writer],
             ),
     ]..sort((a, b) {
       final order = a.taken.compareTo(b.taken);
@@ -251,6 +267,7 @@ class SharedPhoto {
     'duration': duration?.inMilliseconds,
     'motion': motion?.toJson(),
     'writer': writer,
+    'writerName': writerName,
   };
 
   factory SharedPhoto.fromJson(Map<String, dynamic> json) => SharedPhoto(
@@ -260,6 +277,7 @@ class SharedPhoto {
     duration: json['duration'] == null ? null : Duration(milliseconds: json['duration'] as int),
     motion: json['motion'] == null ? null : DrimeEntry.fromJson(json['motion'] as Map<String, dynamic>),
     writer: json['writer'] as int?,
+    writerName: json['writerName'] as String?,
   );
 }
 

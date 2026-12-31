@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.dart';
+import 'package:immich_mobile/presentation/widgets/album/save_shared.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/repositories/download.repository.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
@@ -24,6 +26,14 @@ class DownloadAction extends AssetActionBuilder {
     final assets = ref.watch(_stateProvider(source));
     if (assets == null) {
       return null;
+    }
+
+    if (assets.every((asset) => asset.checksum?.startsWith(SharedAlbums.copyMark) ?? false)) {
+      return .new(
+        icon: Icons.download,
+        label: context.t.save_to_library,
+        onAction: () => saveSharedPhotos(context, ref, assets),
+      );
     }
 
     return .new(icon: Icons.download, label: context.t.download, onAction: () => _download(ref, assets));

@@ -76,9 +76,11 @@ class RemoteAlbumService {
   }) async {
     // list of albums sorted ascendingly according to the selected sort mode
     final List<RemoteAlbum> sorted = switch (sortMode) {
-      AlbumSortMode.created || AlbumSortMode.mostOldest => await _sortByAssetDate(albums, aggregation: AssetDateAggregation.start),
+      AlbumSortMode.created ||
+      AlbumSortMode.mostOldest => await _sortByAssetDate(albums, aggregation: AssetDateAggregation.start),
       AlbumSortMode.title => albums.sortedBy((album) => album.name),
-      AlbumSortMode.lastModified || AlbumSortMode.mostRecent => await _sortByAssetDate(albums, aggregation: AssetDateAggregation.end),
+      AlbumSortMode.lastModified ||
+      AlbumSortMode.mostRecent => await _sortByAssetDate(albums, aggregation: AssetDateAggregation.end),
       AlbumSortMode.assetCount => albums.sortedBy((album) => album.assetCount),
     };
     final effectiveOrder = isReverse ? sortMode.defaultOrder.reverse() : sortMode.defaultOrder;
@@ -255,7 +257,11 @@ class RemoteAlbumService {
     if (ids.isEmpty) {
       return (added: 0, waiting: 0, failed: 0, notBackedUp: notBackedUp, reason: null);
     }
-    final result = await DrimeService.instance.addShared(albumId, ids, progress: (done, _) => progress?.call(done, total));
+    final result = await DrimeService.instance.addShared(
+      albumId,
+      ids,
+      progress: (done, _) => progress?.call(done, total),
+    );
     return (added: result.added, waiting: 0, failed: result.failed, notBackedUp: notBackedUp, reason: result.reason);
   }
 

@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
+import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/album/album_selector.widget.dart';
+import 'package:immich_mobile/providers/album_talk.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/shared_albums.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
@@ -45,6 +48,7 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
   @override
   Widget build(BuildContext context) {
     final albumCount = ref.watch(remoteAlbumProvider.select((state) => state.albums.length));
+    final hasShared = ref.watch(remoteAlbumProvider.select((state) => state.albums.any(canTalk)));
     final showScrollbar = albumCount > 20;
 
     final scrollView = CustomScrollView(
@@ -56,9 +60,20 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
           floating: false,
           pinned: true,
           actions: [
-            IconButton(
-              onPressed: () => context.pushRoute(const CreateAlbumRoute()),
+            if (hasShared)
+              IconButton(
+                tooltip: context.t.activity,
+                onPressed: () => context.pushRoute(ActivitiesRoute()),
+                icon: const Icon(Icons.notifications_none_rounded),
+              ),
+            PopupMenuButton<bool>(
+              tooltip: context.t.create_album,
               icon: const Icon(Icons.add_rounded),
+              onSelected: (isShared) => context.pushRoute(CreateAlbumRoute(isShared: isShared)),
+              itemBuilder: (_) => [
+                PopupMenuItem(value: false, child: Text(context.t.new_album)),
+                if (DrimeService.isRunning) PopupMenuItem(value: true, child: Text(context.t.new_shared_album)),
+              ],
             ),
           ],
           showUploadButton: false,

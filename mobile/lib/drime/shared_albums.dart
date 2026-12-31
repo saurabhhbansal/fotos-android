@@ -162,6 +162,9 @@ class SharedAlbums {
   /// Whether this is the ID of a shared album in the app
   static bool isId(String id) => id.startsWith('00000000-0000-4000-8005-');
 
+  /// The checksums of what is in shared albums begin with this in the app: it is no photo of the library.
+  static const copyMark = 'drime:';
+
   List<SharedAlbum> _albums = [];
   int? _account;
   String? _accountName;
@@ -436,7 +439,12 @@ class SharedAlbums {
     if (files.any((file) => SharedNotes.isFile(file.name))) {
       _withNotes.add(folder.id);
     }
-    final photos = SharedPhoto.build(files, SharedNotes.merge(await _readNotes(files)));
+    final notes = await _readNotes(files);
+    final photos = SharedPhoto.build(
+      files,
+      SharedNotes.merge(notes),
+      names: {for (final file in notes) file.writer: file.writerName},
+    );
     final before = album(folder.id);
     List<DrimePerson>? people = known;
     if (people == null) {

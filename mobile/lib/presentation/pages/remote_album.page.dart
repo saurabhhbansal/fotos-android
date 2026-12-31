@@ -11,6 +11,7 @@ import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/album/add_to_album.dart';
 import 'package:immich_mobile/presentation/widgets/album/pending_uploads_banner.widget.dart';
+import 'package:immich_mobile/presentation/widgets/album/save_shared.dart';
 import 'package:immich_mobile/presentation/widgets/bottom_sheet/remote_album_bottom_sheet.widget.dart';
 import 'package:immich_mobile/presentation/widgets/remote_album/album_option.widget.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline.widget.dart';
@@ -23,6 +24,7 @@ import 'package:immich_mobile/providers/shared_albums.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
+import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_mobile/widgets/common/immich_toast.dart';
 import 'package:immich_mobile/widgets/common/remote_album_sliver_app_bar.dart';
 
@@ -44,6 +46,24 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
     _album = widget.album;
     if (SharedAlbums.isId(_album.id)) {
       unawaited(refreshSharedAlbums(ref));
+    }
+  }
+
+  Future<void> _saveAll() async {
+    final photos = await ref.read(remoteAlbumServiceProvider).getAssets(_album.id);
+    if (!mounted || photos.isEmpty) {
+      return;
+    }
+    final isSure = await showDialog<bool>(
+      context: context,
+      builder: (context) => ConfirmDialog(
+        title: context.t.save_all_to_library,
+        content: context.t.save_to_library_all_confirm(count: photos.length),
+        ok: context.t.save,
+      ),
+    );
+    if (isSure == true && mounted) {
+      await saveSharedPhotos(context, ref, photos);
     }
   }
 
@@ -225,6 +245,7 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
               album: _album,
               onDeleteAlbum: () => deleteAlbum(context),
               onAddPhotos: canEdit ? () => addAssets(context) : null,
+              onSaveAll: isShared ? () => unawaited(_saveAll()) : null,
               onToggleAlbumOrder: () => toggleAlbumOrder(),
               onEditAlbum: isOwner ? () => showEditTitleAndDescription(context) : null,
               onTogglePinned: isOwner ? () => togglePinned() : null,
@@ -402,6 +423,7 @@ class _AlbumKebabMenu extends ConsumerWidget {
   final RemoteAlbum album;
   final VoidCallback? onDeleteAlbum;
   final VoidCallback? onAddPhotos;
+  final VoidCallback? onSaveAll;
   final VoidCallback? onToggleAlbumOrder;
   final VoidCallback? onEditAlbum;
   final VoidCallback? onTogglePinned;
@@ -412,6 +434,7 @@ class _AlbumKebabMenu extends ConsumerWidget {
     required this.album,
     this.onDeleteAlbum,
     this.onAddPhotos,
+    this.onSaveAll,
     this.onToggleAlbumOrder,
     this.onEditAlbum,
     this.onTogglePinned,
@@ -455,6 +478,7 @@ class _AlbumKebabMenu extends ConsumerWidget {
       iconShadows: iconShadows,
       onDeleteAlbum: isOwner ? onDeleteAlbum : null,
       onAddPhotos: onAddPhotos,
+      onSaveAll: onSaveAll,
       // (the order of a shared album is only for this phone)
       onToggleAlbumOrder: isOwner || SharedAlbums.isId(album.id) ? onToggleAlbumOrder : null,
       onEditAlbum: onEditAlbum,

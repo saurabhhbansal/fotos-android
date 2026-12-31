@@ -601,67 +601,6 @@ void main() {
       });
     });
 
-    group('likeActivity button', () {
-      test('should show when not locked, has album, activity enabled, and shared', () {
-        final album = createRemoteAlbum(isActivityEnabled: true, isShared: true);
-        final context = ActionButtonContext(
-          asset: mergedAsset,
-          isOwner: true,
-          isInLockedView: false,
-          currentAlbum: album,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.likeActivity.shouldShow(context), isTrue);
-      });
-
-      test('should not show when activity not enabled', () {
-        final album = createRemoteAlbum(isActivityEnabled: false, isShared: true);
-        final context = ActionButtonContext(
-          asset: mergedAsset,
-          isOwner: true,
-          isInLockedView: false,
-          currentAlbum: album,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.likeActivity.shouldShow(context), isFalse);
-      });
-
-      test('should not show when album not shared', () {
-        final album = createRemoteAlbum(isActivityEnabled: true, isShared: false);
-        final context = ActionButtonContext(
-          asset: mergedAsset,
-          isOwner: true,
-          isInLockedView: false,
-          currentAlbum: album,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.likeActivity.shouldShow(context), isFalse);
-      });
-
-      test('should not show when no album', () {
-        final context = ActionButtonContext(
-          asset: mergedAsset,
-          isOwner: true,
-          isInLockedView: false,
-          currentAlbum: null,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.likeActivity.shouldShow(context), isFalse);
-      });
-    });
-
     group('advancedTroubleshooting button', () {
       test('should show when in advanced troubleshooting mode', () {
         final context = ActionButtonContext(

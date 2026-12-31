@@ -8,8 +8,8 @@ import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/timeline/multiselect.provider.dart';
-import 'package:immich_mobile/services/keep_awake.dart';
 import 'package:immich_mobile/widgets/common/immich_toast.dart';
+import 'package:immich_mobile/widgets/common/progress_snack_bar.dart';
 import 'package:logging/logging.dart';
 
 /// The same for the photos chosen in a timeline. They stay chosen when nothing came of it.
@@ -32,9 +32,6 @@ Future<bool> addToAlbum(BuildContext context, WidgetRef ref, RemoteAlbum album, 
   final albums = ref.read(remoteAlbumProvider.notifier);
   final isShared = SharedAlbums.isId(album.id);
   final messenger = isShared ? ScaffoldMessenger.maybeOf(context) : null;
-  final at = ValueNotifier(0);
-  final need = Object();
-  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? bar;
   void tell(String text, ToastType type) {
     if (messenger != null && messenger.mounted) {
       messenger.showSnackBar(SnackBar(content: Text(text)));
@@ -43,32 +40,23 @@ Future<bool> addToAlbum(BuildContext context, WidgetRef ref, RemoteAlbum album, 
     }
   }
 
-  if (messenger != null) {
-    KeepAwake.set(need, isOn: true);
-    bar = messenger.showSnackBar(
-      SnackBar(
-        duration: const Duration(days: 1),
-        content: ValueListenableBuilder(
-          valueListenable: at,
-          builder: (_, done, _) => Text(
-            total == 1 ? t.share_album_adding : t.share_album_adding_of(number: done + 1 > total ? total : done + 1, total: total),
-          ),
-        ),
-      ),
-    );
-  }
   AddedToAlbum? result;
   String? problem;
   try {
-    result = await albums.addToAlbum(album.id, assets, progress: (done, _) => at.value = done);
+    result = isShared
+        ? await withProgressBar(
+            messenger,
+            text: (done) => total == 1
+                ? t.share_album_adding
+                : t.share_album_adding_of(number: done + 1 > total ? total : done + 1, total: total),
+            work: (progress) => albums.addToAlbum(album.id, assets, progress: (done, _) => progress(done)),
+          )
+        : await albums.addToAlbum(album.id, assets);
   } on DrimeException catch (error) {
     problem = error.message;
   } catch (error, stack) {
     Logger('AddToAlbum').severe('Could not add photos to an album', error, stack);
     problem = t.scaffold_body_error_occurred;
-  } finally {
-    KeepAwake.set(need, isOn: false);
-    bar?.close();
   }
   if (result == null) {
     tell(problem!, ToastType.error);

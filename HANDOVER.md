@@ -131,3 +131,18 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
   gallery, at once on unmetered networks, else later (`HideFinisher.putBack`).
 - `hidden-pictures/<id>.jpg` keeps a picture of hidden photos on the phone, shown only while Drime can't be reached. It goes when the photo is
   no longer hidden.
+
+## Albums
+
+- Photos put into an album before their backup are kept in `album_wish_entity` and join it once Drime has them, whoever sends them
+  (`SyncLinkedAlbumService.fulfilWishes`). `linked_asset_entity` remembers what was in the album of a phone folder: a photo taken out by hand
+  stays out, and an album that was deleted is made again only when "Sync albums" is switched on anew.
+- The page of a phone folder also shows photos that were freed from it (`former_local_album_asset_entity`).
+- Photos added to a shared album at the same time go in one after the other (`SharedAlbums._inTurn`), so that no note is lost. Copying an
+  album runs once; opening the page again follows it.
+- Likes and comments are Drime's own comments on files (`album_talk.dart`, the same as `AlbumTalk*.swift`; docs/devices-format.md of the
+  iPhone app, 5). They are kept in `album-talk.json` for offline and can be read from Drime again.
+- "Save to library" in a shared album writes the file to DCIM/Fotos with the time from the album's notes. That folder is always backed up
+  unless somebody takes it off by hand (`BackupScope.savedFolder`).
+- An album can't be sorted by hand; the iPhone app can't do that either.
+- `packages/ok_http` is a copy of the published package with one change: the request objects are held until Java is done with them.

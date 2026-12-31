@@ -41,7 +41,9 @@ class SyncLinkedAlbumService {
 
   /// Photos that waited for their backup join the albums they were put into.
   Future<void> fulfilWishes(String userId, {Completer<void>? cancellation}) async {
-    for (final MapEntry(key: albumId, value: ids) in (await _remoteAlbumRepository.getFulfilledWishes(userId)).entries) {
+    for (final MapEntry(key: albumId, value: ids) in (await _remoteAlbumRepository.getFulfilledWishes(
+      userId,
+    )).entries) {
       try {
         final result = await _albumApiRepository.addAssets(
           albumId,

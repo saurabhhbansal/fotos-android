@@ -450,10 +450,7 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
         ),
         child: Text(context.t.share_album_can_add),
       ),
-      PopupMenuItem(
-        value: () => unawaited(_remove(person)),
-        child: Text(context.t.remove_user),
-      ),
+      PopupMenuItem(value: () => unawaited(_remove(person)), child: Text(context.t.remove_user)),
     ],
   );
 }

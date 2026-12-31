@@ -8,10 +8,13 @@ import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/domain/services/remote_album.service.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/models/albums/album_search.model.dart';
 import 'package:immich_mobile/providers/album/album_sort_by_options.provider.dart';
 import 'package:immich_mobile/providers/album/pending_album_uploads.provider.dart';
+import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/asset_upload_progress.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
@@ -103,6 +106,15 @@ class RemoteAlbumNotifier extends Notifier<RemoteAlbumState> {
   /// Creates an album from a heterogeneous asset selection. Already-remote
   /// assets seed the album immediately; local-only assets are uploaded in the
   /// background and linked one-by-one as each upload completes.
+  /// An empty album that is shared through Drime. The app knows it after the next sync.
+  Future<RemoteAlbum> createShared(String name) async {
+    final answer = await DrimeService.instance.call('share', {'action': 'create', 'name': name});
+    await ref.read(backgroundSyncProvider).syncRemote();
+    await refresh();
+    return await _remoteAlbumService.get('${answer['album']}') ??
+        (throw const DrimeException(404, 'This shared album is no longer available.'));
+  }
+
   Future<RemoteAlbum?> createAlbumWithAssets({
     required String title,
     String? description,

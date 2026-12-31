@@ -2055,6 +2055,64 @@ void main() {
       expect((await share(party, 'removable'))['ids'], isEmpty);
     });
 
+    test('likes and comments are kept in Drime, and shown offline', () async {
+      final photos = [
+        for (var i = 0; i < 2; i++) drime.file('p$i.jpg', phone, [i, 9], taken: taken),
+      ];
+      final id = await album(photos);
+      final shared = ((await share(id, 'copy', {'job': '1'}))['state'] as Map)['album'] as String;
+      final copies = inFolder(drime.named('Goa').single).where((file) => file.name.endsWith('.jpg')).toList();
+      final ids = [for (final copy in copies) DrimeServer.assetId(copy.id)];
+      drime.say(copies.first, '👍🏽', user: 20);
+      drime.say(copies.last, 'Nice', user: 20);
+
+      final first = await share(shared, 'talk');
+      expect(first['problem'], null);
+      expect(
+        [for (final comment in first['comments'] as List) (comment['who'], comment['text'], comment['isMe'])],
+        [('Anna', null, false), ('Anna', 'Nice', false)],
+      );
+
+      List<Map> mine(Map answer) => [
+        for (final comment in answer['comments'] as List)
+          if (comment['isMe'] == true) comment as Map,
+      ];
+      final liked = mine(await share(shared, 'like', {'photos': ids, 'isOn': true}));
+      expect([liked.single['photo'], liked.single['text']], [ids.first, null], reason: 'one thumb for all of them');
+      expect(mine(await share(shared, 'like', {'photos': ids, 'isOn': true})), hasLength(1));
+      expect(mine(await share(shared, 'like', {'photos': ids, 'isOn': false})), isEmpty);
+      expect(drime.comments[copies.first.id], hasLength(1), reason: 'the thumb of somebody else stays');
+
+      final said = mine(await share(shared, 'comment', {'photo': ids.last, 'text': ' Hello\n\n\n\nthere '}));
+      expect(said.single['text'], 'Hello\n\nthere');
+      final theirs = (first['comments'] as List).last['id'];
+      await share(shared, 'uncomment', {'comment': theirs});
+      expect(drime.comments[copies.last.id], hasLength(2), reason: 'only own ones can be deleted');
+      expect(mine(await share(shared, 'uncomment', {'comment': said.single['id']})), isEmpty);
+
+      drime.failures['file-activities/${drime.named('Goa').single.id}'] = [500, 500];
+      expect((await share(shared, 'talk', {'force': true}))['comments'], hasLength(2));
+    });
+
+    test('who added what, by person and day', () async {
+      final folder = drime.folder('Party');
+      drime.sharedWithMe.add(folder.id);
+      drime.file('one.jpg', folder, [5], taken: taken);
+      drime.file('two.mp4', folder, [6], mime: 'video/mp4', taken: taken);
+      final id = await album([
+        drime.file('a.jpg', phone, [1], taken: taken),
+      ]);
+      final shared = ((await share(id, 'copy', {'job': '1'}))['state'] as Map)['album'] as String;
+      await server.shared.refresh(force: true);
+      final all = (await share('', 'activity'))['events'] as List;
+      expect(all, hasLength(2));
+      final own = all.singleWhere((event) => event['album'] == shared) as Map;
+      expect([own['isMe'], own['photos'], own['videos']], [true, hasLength(1), 0]);
+      final party = all.singleWhere((event) => event['album'] != shared) as Map;
+      expect([party['isMe'], party['photos'], party['videos']], [false, hasLength(2), 1]);
+      expect((await share(shared, 'activity'))['events'], hasLength(1));
+    });
+
     test('a new shared album starts empty', () async {
       await syncNow();
       final made = await share('', 'create', {'name': 'Weekend'});
