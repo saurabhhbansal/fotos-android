@@ -171,6 +171,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
     _foregroundUploadService.refreshIssues();
     // a run takes up by itself what is added while it goes on
     if (_run case final run? when _cancelToken?.isCompleted == false) {
+      _logger.info('A backup is running already, it takes up what is new');
       _isAsked |= isAsked;
       await getBackupStatus(userId);
       if (isAsked && _cancelToken?.isCompleted == false) {
@@ -207,11 +208,13 @@ class BackupNotifier extends StateNotifier<BackupState> {
 
     // Re-baseline the counters against the same DB read that feeds this run's candidate list,
     // otherwise a resume counts duplicate successes against the old baseline (#26215).
+    _logger.info('Backup starts, asked for: $_isAsked');
     await getBackupStatus(userId);
     if (cancelToken.isCompleted) {
       return;
     }
     await _begin();
+    _logger.info('${state.remainderCount} of ${state.totalCount} are to be backed up');
 
     await _foregroundUploadService.uploadCandidates(
       userId,
