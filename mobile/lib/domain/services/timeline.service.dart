@@ -25,7 +25,6 @@ enum TimelineOrigin {
   remoteAssets,
   favorite,
   trash,
-  archive,
   lockedFolder,
   video,
   place,
@@ -70,8 +69,6 @@ class TimelineFactory {
   TimelineService favorite(String userId) => TimelineService(_timelineRepository.favorite(userId, groupBy));
 
   TimelineService trash(String userId) => TimelineService(_timelineRepository.trash(userId, groupBy));
-
-  TimelineService archive(String userId) => TimelineService(_timelineRepository.archived(userId, groupBy));
 
   TimelineService lockedFolder(String userId) => TimelineService(_timelineRepository.locked(userId, groupBy));
 

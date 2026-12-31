@@ -5,33 +5,39 @@ import 'dart:io';
 import 'package:immich_mobile/drime/drime_api.dart';
 
 /// Why a hidden photo is still on this phone
-enum HideTrouble { notTried, refused, offline, wifi, upload, unconfirmed, copy }
+enum HideTrouble { notTried, refused, offline, wifi, upload, unconfirmed, copy, picture }
 
 /// The phone and Drime, as far as [HideFinisher] needs them
 abstract interface class HidePlace {
   Future<bool> isReachable();
 
-  /// Files of hidden photos on this phone → their item in Drime, also those that another device hid
-  Future<Map<String, String>> files();
+  /// Files of hidden photos on this phone → their item in Drime (null while it has none), also those that another device hid
+  Future<Map<String, String?>> files();
 
   /// Hidden items with a small copy on this phone
   Future<Set<String>> copies();
 
   /// Takes files off this phone that Drime confirms now. Returns which of them it confirmed: one of those that is still
-  /// here was not given up by Android or the person. [uploaded]: file → the item it was just sent as. Throws a
-  /// [DrimeException] if Drime can't be asked.
-  Future<Set<String>> remove(List<String> localIds, {Map<String, String> uploaded = const {}});
+  /// here was not given up by Android or the person. `unpictured`: no picture of them could be kept in the app, so they
+  /// stay. [uploaded]: file → the item it was just sent as. Throws a [DrimeException] if Drime can't be asked.
+  Future<({Set<String> confirmed, Set<String> unpictured})> remove(
+    List<String> localIds, {
+    Map<String, String> uploaded = const {},
+  });
 
-  /// Sends the file that Drime did not confirm once more. Returns those sent, with their item. [wait]: those that wait for
+  /// Sends the files that Drime does not have, or did not confirm once more. Returns those sent, with their item. [wait]: those that wait for
   /// Wi-Fi, as the settings of the backup say; null when somebody asked for it.
-  Future<Map<String, String>> send(Map<String, String> files, {Set<String>? wait});
+  Future<Map<String, String>> send(Map<String, String?> files, {Set<String>? wait});
 
   /// Takes small copies off this phone. Returns those that stay.
   Future<Set<String>> removeCopies(Set<String> remoteIds);
+
+  /// Brings back what Hide took off this phone, of photos that are shown again. How many are still to come
+  Future<int> putBack();
 }
 
-/// Hidden photos that are still on this phone, where every app can see them: because Drime could not confirm its copy,
-/// somebody said no, the app ended in between, or another device hid them. They are tried again, and the locked folder says
+/// Hidden photos that are still on this phone, where every app can see them: just hidden, because Drime could not confirm
+/// its copy, somebody said no, the app ended in between, or another device hid them. They are tried again, and the locked folder says
 /// how many there are and why.
 ///
 /// - A file goes only after Drime confirmed the same bytes. When it has no such copy, it gets the file once more before.
@@ -54,6 +60,7 @@ class HideFinisher {
   bool _isRefused = false;
   Set<String> _waiting = const {};
   Future<void>? _run;
+  Future<int>? _back;
 
   HideFinisher(this._place, {required this._file, this._now = DateTime.now}) {
     try {
@@ -88,8 +95,27 @@ class HideFinisher {
     });
   }
 
-  /// Hide has just tried it: not again right away
-  void postpone() {
+  /// Hide: takes these photos off the phone now, on any network. Returns what is still here of them: [files], and items in
+  /// Drime ([remoteIds]) with a small copy.
+  Future<({int files, int copies})> hide(Set<String> files, Set<String> remoteIds) async {
+    while (_run != null) {
+      await _run;
+    }
+    _isRefused = false;
+    await _start((id) => files.contains(id) || remoteIds.contains(id));
+    return (files: _waiting.intersection(files).length, copies: _waiting.intersection(remoteIds).length);
+  }
+
+  /// Unhide: brings back what Hide took off this phone. How many are still to come: they are tried again.
+  Future<int> putBack() async {
+    // one at a time, or a photo would come twice
+    while (_back != null) {
+      await _back;
+    }
+    return _back = _place.putBack().whenComplete(() => _back = null);
+  }
+
+  void _postpone() {
     _last = _now();
     _save();
   }
@@ -108,14 +134,14 @@ class HideFinisher {
     if (_isRefused || isEarly) {
       return look();
     }
-    return _start(isAsked: false);
+    return _start((_) => false);
   }
 
   /// "Try Again": all of them, now
   Future<void> tryAgain() async {
     await _run;
     _isRefused = false;
-    return _start(isAsked: true);
+    return _start((_) => true);
   }
 
   /// Only counts them
@@ -124,7 +150,7 @@ class HideFinisher {
     changed?.call();
   }
 
-  Future<void> _start({required bool isAsked}) => _run ??= _work(isAsked).whenComplete(() {
+  Future<void> _start(bool Function(String id) isAsked) => _run ??= _work(isAsked).whenComplete(() {
     _run = null;
     changed?.call();
   });
@@ -134,11 +160,16 @@ class HideFinisher {
     if (isAsked || why == null) {
       return true;
     }
-    final hasFailed = const {HideTrouble.upload, HideTrouble.unconfirmed, HideTrouble.copy}.contains(why.trouble);
+    final hasFailed = const {
+      HideTrouble.upload,
+      HideTrouble.unconfirmed,
+      HideTrouble.copy,
+      HideTrouble.picture,
+    }.contains(why.trouble);
     return !hasFailed || why.at.isAfter(_now()) || _now().difference(why.at) >= pauseAfterFailure;
   }
 
-  Future<void> _work(bool isAsked) async {
+  Future<void> _work(bool Function(String id) isAsked) async {
     final files = await _place.files();
     final copies = await _place.copies();
     _waiting = {...files.keys, ...copies};
@@ -148,15 +179,15 @@ class HideFinisher {
       _save();
       return;
     }
-    postpone();
+    _postpone();
     if (!await _place.isReachable()) {
-      _note(_waiting.where((id) => _isDue(id, isAsked)).toList(), HideTrouble.offline);
+      _note(_waiting.where((id) => _isDue(id, isAsked(id))).toList(), HideTrouble.offline);
       return _save();
     }
 
     final due = {
       for (final MapEntry(:key, :value) in files.entries)
-        if (_isDue(key, isAsked)) key: value,
+        if (_isDue(key, isAsked(key))) key: value,
     };
     if (due.isNotEmpty) {
       try {
@@ -165,7 +196,7 @@ class HideFinisher {
         _note(due.keys, HideTrouble.offline);
       }
     }
-    final dueCopies = copies.where((id) => _isDue(id, isAsked)).toSet();
+    final dueCopies = copies.where((id) => _isDue(id, isAsked(id))).toSet();
     if (dueCopies.isNotEmpty) {
       _note(await _place.removeCopies(dueCopies), HideTrouble.copy);
     }
@@ -182,27 +213,42 @@ class HideFinisher {
     _save();
   }
 
-  Future<void> _hide(Map<String, String> due, bool isAsked) async {
-    final confirmed = await _place.remove(due.keys.toList());
+  Future<void> _hide(Map<String, String?> due, bool Function(String id) isAsked) async {
+    final known = [
+      for (final MapEntry(:key, :value) in due.entries)
+        if (value != null) key,
+    ];
+    final (:confirmed, :unpictured) = known.isEmpty
+        ? (confirmed: const <String>{}, unpictured: const <String>{})
+        : await _place.remove(known);
     // of those that are gone nobody asks
     _note(confirmed, HideTrouble.refused);
-    final missing = {
-      for (final MapEntry(:key, :value) in due.entries)
-        if (!confirmed.contains(key)) key: value,
-    };
+    _note(unpictured, HideTrouble.picture);
+    final missing = due.keys.where((id) => !confirmed.contains(id)).toSet();
     if (missing.isEmpty) {
       return;
     }
-    final wait = isAsked ? null : <String>{};
-    final sent = await _place.send(missing, wait: wait);
-    _note(missing.keys, HideTrouble.upload);
-    _note(wait ?? const {}, HideTrouble.wifi);
+    _note(missing, HideTrouble.upload);
+    final wait = <String>{};
+    final sent = {
+      ...await _send(due, missing.where(isAsked)),
+      ...await _send(due, missing.where((id) => !isAsked(id)), wait: wait),
+    };
+    _note(wait, HideTrouble.wifi);
+    // (a long video takes a while: it can have been shown again meanwhile)
+    final hidden = await _place.files();
+    sent.removeWhere((id, _) => !hidden.containsKey(id));
     if (sent.isEmpty) {
       return;
     }
     _note(sent.keys, HideTrouble.unconfirmed);
-    _note(await _place.remove(sent.keys.toList(), uploaded: sent), HideTrouble.refused);
+    final second = await _place.remove(sent.keys.toList(), uploaded: sent);
+    _note(second.confirmed, HideTrouble.refused);
+    _note(second.unpictured, HideTrouble.picture);
   }
+
+  Future<Map<String, String>> _send(Map<String, String?> due, Iterable<String> ids, {Set<String>? wait}) async =>
+      ids.isEmpty ? const {} : _place.send({for (final id in ids) id: due[id]}, wait: wait);
 
   void _note(Iterable<String> ids, HideTrouble trouble) {
     final at = _now();

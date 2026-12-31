@@ -114,3 +114,20 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 - Phone and Drime copies in the folders of other devices are matched by name and size only for showing, never for deleting or freeing.
 - Two Android phones that both use the assistants share one folder there, as two iPhones do.
 - Not tried with two real phones yet.
+
+## Hidden photos and the trash
+
+- The locked folder and the trash open with the phone's own lock (`LockedGuard`), and close when the app is left (`LockedView`). The PIN of
+  earlier versions is asked for only on a phone without a lock. A phone with neither opens them right away.
+- The trash also shows deleted photos that are hidden. Restoring one puts it back into the locked folder.
+- When the list of hidden photos in Drime can't be read, its older copies and this phone's own marks count, the backup goes on, and the locked
+  folder says so. The broken file is left alone.
+- Archive is gone. Photos that were archived are in the library again; the mark stays in `fotos-android.json`.
+- Delete asks Drime first whether it can be reached and still knows the photos. If it fails in between, the message says what is where, and a
+  second Delete finishes it.
+- Hiding works at once, also without a connection: `hidden_here_entity` holds the checksums hidden on this phone. The gallery question, the
+  upload and the mark in Drime follow in the background (`HideFinisher`). The gallery file goes only once Drime has the photo and its picture.
+- `freed_asset_entity.hidden` says that a photo left the gallery because it was hidden, and in which form. Unhide puts it back into the
+  gallery, at once on unmetered networks, else later (`HideFinisher.putBack`).
+- `hidden-pictures/<id>.jpg` keeps a picture of hidden photos on the phone, shown only while Drime can't be reached. It goes when the photo is
+  no longer hidden.

@@ -30,6 +30,5 @@ class OpenInBrowserAction extends ActionBuilder {
 String webPathFor(TimelineOrigin origin) => switch (origin) {
   .favorite => '/favorites',
   .trash => '/trash',
-  .archive => '/archive',
   _ => '',
 };

@@ -60,7 +60,7 @@ class SearchPage extends HookConsumerWidget {
         location: const SearchLocationFilter(),
         camera: const SearchCameraFilter(),
         date: const SearchDateFilter(),
-        display: const SearchDisplayFilters(isNotInAlbum: false, isArchive: false, isFavorite: false),
+        display: const SearchDisplayFilters(isNotInAlbum: false, isFavorite: false),
         rating: const SearchRatingFilter(),
         mediaType: AssetType.other,
         language: "${context.locale.languageCode}-${context.locale.countryCode}",
@@ -460,24 +460,18 @@ class SearchPage extends HookConsumerWidget {
       void handleOnSelect(Map<DisplayOption, bool> value) {
         display = display.copyWith(
           isNotInAlbum: value[DisplayOption.notInAlbum] ?? display.isNotInAlbum,
-          isArchive: value[DisplayOption.archive] ?? display.isArchive,
           isFavorite: value[DisplayOption.favorite] ?? display.isFavorite,
         );
       }
 
       void handleClear() {
         displayOptionCurrentFilterWidget.value = null;
-        search(
-          filter.value.copyWith(
-            display: const SearchDisplayFilters(isNotInAlbum: false, isArchive: false, isFavorite: false),
-          ),
-        );
+        search(filter.value.copyWith(display: const SearchDisplayFilters(isNotInAlbum: false, isFavorite: false)));
       }
 
       void handleApply() {
         final filterText = [
           if (display.isNotInAlbum) context.t.search_filter_display_option_not_in_album,
-          if (display.isArchive) context.t.archive,
           if (display.isFavorite) context.t.favorite,
         ];
         displayOptionCurrentFilterWidget.value = filterText.isNotEmpty

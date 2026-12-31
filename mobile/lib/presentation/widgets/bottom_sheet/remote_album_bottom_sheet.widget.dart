@@ -5,7 +5,6 @@ import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
-import 'package:immich_mobile/presentation/actions/archive.action.dart';
 import 'package:immich_mobile/presentation/actions/asset_debug.action.dart';
 import 'package:immich_mobile/presentation/actions/delete.action.dart';
 import 'package:immich_mobile/presentation/actions/download.action.dart';
@@ -87,10 +86,7 @@ class _RemoteAlbumBottomSheetState extends ConsumerState<RemoteAlbumBottomSheet>
         const .new(action: AssetDebugAction(source: .timeline)),
         const .new(action: ShareAction(source: .timeline)),
 
-        if (ownsAlbum) ...const [
-          .new(action: ArchiveAction(source: .timeline)),
-          .new(action: FavoriteAction(source: .timeline)),
-        ],
+        if (ownsAlbum) ...const [.new(action: FavoriteAction(source: .timeline))],
         const .new(action: DownloadAction(source: .timeline)),
         if (ownsAlbum) ...const [
           .new(action: DeleteAction(source: .timeline)),

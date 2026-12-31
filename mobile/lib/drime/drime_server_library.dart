@@ -1,7 +1,6 @@
 part of 'drime_server.dart';
 
 const _timeline = 'timeline';
-const _archive = 'archive';
 const _locked = 'locked';
 
 /// The photos, albums and memories as Immich's app wants them, and what the person changes about them
@@ -17,8 +16,6 @@ extension _Photos on DrimeServer {
       ? 'hidden'
       : item.isHidden
       ? _locked
-      : _notes.photo(item.entry, 'archived') == true
-      ? _archive
       : _timeline;
 
   /// When it was taken: as the person corrected it, else as Drime says
@@ -62,9 +59,11 @@ extension _Photos on DrimeServer {
 
   bool _isFavorite(DrimeItem item) => _notes.photo(item.entry, 'favorite') == true;
 
+  /// Not of hidden and deleted photos, and one photo alone is no stack
   Map<int, String> _stackOf() => {
     for (final stack in _notes.sets(DrimeNotes.stacks))
-      for (final entry in stack.photos) entry: stack.id,
+      if (_in(stack) case final photos when photos.length > 1)
+        for (final item in photos) item.entry.id: stack.id,
   };
 
   Map<String, Object?> _asset(DrimeItem item, String owner, Map<int, String> stackOf) {
@@ -157,7 +156,7 @@ extension _Photos on DrimeServer {
       ...asset..removeWhere((key, _) => key == 'stackId' || key == 'deletedAt'),
       'exifInfo': _exif(item)..remove('assetId'),
       'hasMetadata': true,
-      'isArchived': asset['visibility'] == _archive,
+      'isArchived': false,
       'isOffline': false,
       'isTrashed': item.isTrashed,
       'originalMimeType': item.entry.mime ?? DrimeMedia.mime(item.entry.name),
@@ -306,14 +305,9 @@ extension _Photos on DrimeServer {
             for (final file in _allFiles(item)) {
               library.hidden.set(file, true, now);
             }
-          case final String visibility:
-            if (item.isHidden) {
-              for (final file in _allFiles(item)) {
-                library.hidden.set(file, false, now);
-              }
-            }
-            if ((visibility == _archive) != (_notes.photo(item.entry, 'archived') == true)) {
-              note('archived', visibility == _archive);
+          case String() when item.isHidden:
+            for (final file in _allFiles(item)) {
+              library.hidden.set(file, false, now);
             }
         }
         for (final field in ['description', 'rating']) {
@@ -372,6 +366,9 @@ extension _Photos on DrimeServer {
         await DrimeServer._noContent(request);
       case ('POST', ['trash', 'restore', 'assets']):
         final items = _items((await DrimeServer._body(request))['ids']).where((item) => item.isTrashed).toList();
+        if (items.any((item) => item.isHidden) && !_isUnlocked) {
+          throw const DrimeException(401, 'The locked folder is locked.');
+        }
         await library.restore(items.map((item) => item.entry.id));
         await DrimeServer._reply(request, {'count': items.length});
 

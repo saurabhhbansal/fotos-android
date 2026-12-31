@@ -37,7 +37,7 @@ class MemoryPage extends ConsumerStatefulWidget {
   ConsumerState<MemoryPage> createState() => _MemoryPageState();
 }
 
-/// What is hidden, archived or deleted meanwhile leaves the memories at once.
+/// What is hidden or deleted meanwhile leaves the memories at once.
 class _MemoryPageState extends ConsumerState<MemoryPage> {
   late List<Memory> _memories = widget.memories;
   late int _memoryIndex = widget.memoryIndex;
