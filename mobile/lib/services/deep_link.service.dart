@@ -43,6 +43,7 @@ class DeepLinkService {
     final queryParams = link.uri.queryParameters;
 
     return switch (intent) {
+      "backup" => _currentUser == null ? null : const BackupRoute(),
       "memory" => await _buildMemoryDeepLink(queryParams['id'], ref),
       "asset" => await _buildAssetDeepLink(queryParams['id'] ?? '', ref),
       "album" => await _buildAlbumDeepLink(queryParams['id'] ?? ''),

@@ -42,6 +42,9 @@ const List<(String, String)> kWidgetNames = [
   ('com.immich.widget.memory', 'app.alextran.immich.widget.MemoryReceiver'),
 ];
 
+/// How the backup stands; told on its own (`BackupGlance`)
+const (String, String) kBackupWidget = ('com.immich.widget.backup', 'app.alextran.immich.widget.BackupReceiver');
+
 const int kMinMonthsToEnableScrubberSnap = 12;
 
 const int kPhotoTabIndex = 0;

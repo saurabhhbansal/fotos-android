@@ -31,6 +31,7 @@ import 'package:immich_mobile/providers/infrastructure/sync.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/api.service.dart';
 import 'package:immich_mobile/services/auth.service.dart';
+import 'package:immich_mobile/services/backup_glance.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:immich_mobile/services/localization.service.dart';
 import 'package:immich_mobile/services/widget.service.dart';
@@ -367,6 +368,8 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       var sent = 0;
       var unlinked = 0;
       Future<void>? albumSync;
+      final glance = _ref?.read(backupGlanceProvider);
+      await glance?.tell(isWorking: true);
       final isFinished = await uploadService?.uploadCandidates(
         currentUser.id,
         _cancellationToken,
@@ -388,6 +391,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       await albumSync;
       _logger.info("Background backup finished, $failed uploads failed");
       await _syncLinkedAlbums(currentUser.id);
+      await glance?.tell(isChecked: isFinished ?? true);
       // One photo that fails has its own times to be tried again. The run is repeated only if it was cut short.
       return BackupRules.afterRun(
         isFinished: isFinished ?? true,

@@ -44,7 +44,8 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
   /// Unsupported assets that are not on the server are left out, and what was deleted there ([watchDeletedInDrime]).
   Future<({int total, int remainder, int processing})> getAllCounts(String userId) async {
     // (a small copy without its original is shown, but it is not the original)
-    const sql = '''
+    const sql =
+        '''
         SELECT
         COUNT(*) AS total_count,
         COUNT(*) FILTER (WHERE lae.checksum IS NULL) AS processing_count,
@@ -100,6 +101,22 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
       remainder: (data['remainder_count'] as int?) ?? 0,
       processing: (data['processing_count'] as int?) ?? 0,
     );
+  }
+
+  /// The photos of this account in Drime, without those in the trash and the locked folder
+  Future<int> countInDrime(String userId) => _db.remoteAssetEntity
+      .count(
+        where: (row) =>
+            row.ownerId.equals(userId) & row.deletedAt.isNull() & row.visibility.equalsValue(AssetVisibility.timeline),
+      )
+      .getSingle();
+
+  /// Whether any folder of this phone was chosen for the backup
+  Future<bool> hasSelection() async {
+    final chosen = _db.localAlbumEntity.count(
+      where: (row) => row.backupSelection.equalsValue(BackupSelection.selected),
+    );
+    return await chosen.getSingle() > 0;
   }
 
   /// What the backup sends. Not what Drime has had already: it was deleted there.

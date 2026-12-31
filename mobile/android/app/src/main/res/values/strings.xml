@@ -21,6 +21,30 @@
     <item quantity="other">%d years ago</item>
   </plurals>
 
+  <string name="backup_widget_title">Backup</string>
+  <string name="backup_widget_description">Whether your photos are safe in Drime.</string>
+  <string name="glance_up_to_date">Up to Date</string>
+  <string name="glance_not_checked">Not Checked Lately</string>
+  <string name="glance_off">Backup Is Off</string>
+  <string name="glance_nothing_chosen">Nothing Chosen to Back Up</string>
+  <string name="glance_stopped">Backup Stopped</string>
+  <string name="glance_sign_in">Sign in to Drime again</string>
+  <string name="glance_open">Open Fotos</string>
+  <string name="glance_open_detail">to see your backup here</string>
+  <string name="glance_wifi">Waiting for Wi-Fi</string>
+  <string name="glance_charger">Waiting for the charger</string>
+  <string name="glance_continue">Open Fotos to continue</string>
+  <string name="glance_checked">Checked %s</string>
+  <plurals name="glance_working">
+    <item quantity="one">Backing Up %s Item</item>
+    <item quantity="other">Backing Up %s Items</item>
+  </plurals>
+  <plurals name="glance_left">
+    <item quantity="one">%s to Back Up</item>
+    <item quantity="other">%s to Back Up</item>
+  </plurals>
+  <string name="glance_saved">%s in Drime</string>
+
   <string name="bg_downloader_notification_channel_name">Uploads and downloads</string>
   <string name="bg_downloader_notification_channel_description">Progress updates for uploads and downloads</string>
 
