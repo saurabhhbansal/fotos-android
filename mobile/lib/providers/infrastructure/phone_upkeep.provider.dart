@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/small_copies.provider.dart';
 import 'package:logging/logging.dart';
@@ -18,6 +20,10 @@ class PhoneUpkeep {
   const PhoneUpkeep(this._ref);
 
   Future<void> run() async {
+    if (DrimeService.isRunning) {
+      final freed = _ref.read(driftProvider).freedAssetRepository;
+      await _try('photos that left the phone', () async => DrimeService.instance.freed(await freed.getRemoteIds()));
+    }
     await _try('small copies', () => _ref.read(smallCopiesProvider).tidy());
     // (may wait for an answer to Android's question)
     unawaited(_try('hidden photos', _finishHiding));

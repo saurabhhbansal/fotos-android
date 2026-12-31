@@ -209,6 +209,12 @@ class DrimeLibrary {
 
   /// Moved to the trash (true) or out of it (false) while a listing was on its way, which may not know that yet
   final Map<int, (DrimeEntry, String?, bool?)> _moved = {};
+
+  /// What left this phone because Drime has it (`FreedAsset`)
+  Set<int> _freed = {};
+
+  /// Those that Drime says it no longer has. true: nobody deleted them in the app, as far as it can tell
+  final Map<int, bool> _gone = {};
   List<DrimeItem>? _items;
   Map<int, DrimeItem>? _byId;
   Map<int, ({DrimeEntry? now, List<DrimeEntry> old})>? _edited;
@@ -320,6 +326,8 @@ class DrimeLibrary {
           map[entry.id] = (entry, file.last as String?);
         }
       }
+      _freed = {...?(json['freed'] as List?)?.cast<int>()};
+      (json['gone'] as Map?)?.forEach((id, isLost) => _gone[int.parse(id as String)] = isLost == true);
       _listed = DateTime.fromMillisecondsSinceEpoch(json['listed'] as int);
       _stale();
     } on FileSystemException {
@@ -327,6 +335,8 @@ class DrimeLibrary {
     } catch (_) {
       _files.clear();
       _trash.clear();
+      _freed = {};
+      _gone.clear();
       _listed = null;
     }
   }
@@ -350,6 +360,8 @@ class DrimeLibrary {
       'listed': listed.millisecondsSinceEpoch,
       'files': list(_files),
       'trash': list(_trash),
+      'freed': _freed.toList(),
+      'gone': {for (final MapEntry(:key, :value) in _gone.entries) '$key': value},
     });
   }
 
@@ -396,6 +408,8 @@ class DrimeLibrary {
     _files.clear();
     _trash.clear();
     _moved.clear();
+    _freed = {};
+    _gone.clear();
     _folders.clear();
     _stale();
     _listed = null;
@@ -678,10 +692,12 @@ class DrimeLibrary {
     // known to hold a photo of this phone, or sent while the folders were being read
     for (final file in _files.values) {
       final id = file.$1.id;
-      if ((file.$2 == null || !before.contains(id)) && !trashed.containsKey(id)) {
+      if ((file.$2 == null && !_freed.contains(id) || !before.contains(id)) && !trashed.containsKey(id)) {
         found.putIfAbsent(id, () => file);
       }
     }
+    await _findMoved(found, trashed.keys.toSet());
+    _check(generation);
     final folders = {
       for (final (entry, folder) in _files.values) entry.id: folder,
       for (final (entry, folder) in _trash.values) entry.id: folder,
@@ -715,6 +731,93 @@ class DrimeLibrary {
     if (isFirst) {
       changed?.call();
     }
+  }
+
+  /// Tells which photos left this phone because Drime has them. They stay in the library wherever their file is moved in
+  /// Drime.
+  Future<void> setFreed(Set<int> ids) async {
+    if (ids.length == _freed.length && ids.containsAll(_freed)) {
+      return;
+    }
+    _freed = ids;
+    _gone.removeWhere((id, _) => !ids.contains(id));
+    bool isKnown(int id) => _files.containsKey(id) || _trash.containsKey(id) || _gone.containsKey(id);
+    if (_listed != null && !ids.every(isKnown)) {
+      await refresh(force: true);
+      changed?.call();
+    } else {
+      _saveSoon();
+    }
+  }
+
+  /// Photos that left this phone and that Drime does not have any more, although nobody deleted them here
+  Set<int> get lost => {
+    for (final MapEntry(:key, :value) in _gone.entries)
+      if (value) key,
+  };
+
+  /// The person knows about them.
+  void forgetLost() {
+    _gone.updateAll((_, _) => false);
+    _saveSoon();
+  }
+
+  /// The files of [_freed] photos that are in none of the folders of the library: Drime is asked for each of them. Who
+  /// tidies up there often moves many into one folder, so the others are looked for beside the first.
+  Future<void> _findMoved(Map<int, (DrimeEntry, String?)> found, Set<int> trashed) async {
+    bool isMissing(int id) => !found.containsKey(id) && !trashed.contains(id) && !_moved.containsKey(id);
+    // an edited picture is moved with its photo
+    final edited = {
+      for (final (:photo, hash: _, :file) in notes.editedFiles)
+        if (_freed.contains(photo) && file.entry > 0) file.entry,
+    };
+    _gone.removeWhere((id, _) => found.containsKey(id));
+    final missing = {..._freed, ...edited}.where((id) => isMissing(id) && !_gone.containsKey(id)).toSet();
+    final seen = <int?>{};
+    while (missing.isNotEmpty) {
+      final id = missing.first;
+      missing.remove(id);
+      final DrimeEntry entry;
+      try {
+        entry = await api.entry(id);
+      } on DrimeException catch (error) {
+        if (error.status != 404 && error.status != 403) {
+          rethrow;
+        }
+        if (_freed.contains(id)) {
+          // one that lay in the trash was deleted for good, and one that was never listed may be gone for long
+          _gone[id] = _files.containsKey(id);
+        }
+        continue;
+      }
+      if (entry.deletedAt != null) {
+        continue;
+      }
+      found[id] = (entry, null);
+      final parent = entry.parentId;
+      if (!seen.add(parent)) {
+        continue;
+      }
+      try {
+        for (final other in await api.children(parent == null ? null : await api.entry(parent))) {
+          final isMotion =
+              !DrimeMedia.isVideo(entry) && DrimeApi.extension(other.name) == 'mov' && _isBeside(entry, other);
+          if (missing.remove(other.id) || isMotion) {
+            found.putIfAbsent(other.id, () => (other, null));
+          }
+        }
+      } on DrimeException catch (error) {
+        // (the folder of somebody else: only the file itself can be seen)
+        if (error.status != 404 && error.status != 403) {
+          rethrow;
+        }
+      }
+    }
+  }
+
+  static bool _isBeside(DrimeEntry a, DrimeEntry b) {
+    String stem(DrimeEntry entry) => entry.name.split('.').first.toLowerCase();
+    return stem(a) == stem(b);
   }
 
   /// Folders outside "Camera uploads" that some device of the account chose for its backups (`BackupPlace.swift`)
