@@ -92,7 +92,10 @@ void main() {
 
   testWidgets('a person is removed only after a question, and who may add is one switch', (tester) async {
     final drime = DrimeService.instance = _Drime(
-      const AlbumSharing(album: 'shared', people: [(id: 'p', email: 'a@b.de', name: 'Anna', canEdit: false)]),
+      const AlbumSharing(
+        album: 'shared',
+        people: [(id: 'p', number: 9, email: 'a@b.de', name: 'Anna', canEdit: false)],
+      ),
     );
     await tester.pumpTestWidget(context, AlbumOptionsPage(album: RemoteAlbumFactory.create()));
     await tester.pumpAndSettle();

@@ -2300,6 +2300,7 @@ void main() {
       drime.file('theirs.jpg', folder, [5], taken: taken);
       await server.shared.refresh(force: true);
       final party = '00000000-0000-4000-8005-${folder.id.toRadixString(16).padLeft(12, '0')}';
+      await letIn(folder);
       expect((await share(party, 'removable'))['ids'], isEmpty);
     });
 
@@ -2340,6 +2341,21 @@ void main() {
 
       drime.failures['file-activities/${drime.named('Goa').single.id}'] = [500, 500];
       expect((await share(shared, 'talk', {'force': true}))['comments'], hasLength(2));
+
+      Future<Map> about(int comment) async =>
+          jsonDecode(
+                (await client.post(
+                  uri('/api/drime/shared-hidden'),
+                  body: jsonEncode({'action': 'about', 'album': shared, 'asset': ids.last, 'comment': comment}),
+                )).body,
+              )
+              as Map;
+      final other = await about(theirs as int);
+      expect([other['person']['id'], other['person']['name'], other['isOwn']], [20, 'Anna', false]);
+      await hidden('hide', [('comment', theirs, 'Nice')]);
+      expect((await share(shared, 'talk'))['comments'], hasLength(1));
+      await hidden('hide', [('person', 20, 'Anna')]);
+      expect((await share(shared, 'talk'))['comments'], isEmpty);
     });
 
     test('who added what, by person and day', () async {
@@ -2352,6 +2368,7 @@ void main() {
       ]);
       final shared = ((await share(id, 'copy', {'job': '1'}))['state'] as Map)['album'] as String;
       await server.shared.refresh(force: true);
+      await letIn(folder);
       final all = (await share('', 'activity'))['events'] as List;
       expect(all, hasLength(2));
       final own = all.singleWhere((event) => event['album'] == shared) as Map;

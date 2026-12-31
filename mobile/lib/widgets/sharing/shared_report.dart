@@ -123,10 +123,12 @@ class SharedReportPage extends StatefulWidget {
   }
 
   static Future<bool> open(BuildContext context, ReportSubject subject, {ReportedComment? comment}) async =>
-      await Navigator.of(
-        context,
-        rootNavigator: true,
-      ).push(MaterialPageRoute<bool>(fullscreenDialog: true, builder: (_) => SharedReportPage(subject: subject, comment: comment))) ??
+      await Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute<bool>(
+          fullscreenDialog: true,
+          builder: (_) => SharedReportPage(subject: subject, comment: comment),
+        ),
+      ) ??
       false;
 
   @override
@@ -140,7 +142,11 @@ class _SharedReportPageState extends State<SharedReportPage> {
 
   Future<void> _send(String reason) async {
     setState(() => _isBusy = true);
-    final isDone = await hideShared(context, widget.subject.hides(isBlocked: _isBlocked, comment: widget.comment), isHidden: true);
+    final isDone = await hideShared(
+      context,
+      widget.subject.hides(isBlocked: _isBlocked, comment: widget.comment),
+      isHidden: true,
+    );
     if (!mounted) {
       return;
     }
@@ -194,13 +200,15 @@ class _SharedReportPageState extends State<SharedReportPage> {
     final reason = _reason;
     final quiet = context.textTheme.bodySmall?.copyWith(color: context.colorScheme.onSurfaceVariant);
     return Scaffold(
-      appBar: AppBar(title: Text(
+      appBar: AppBar(
+        title: Text(
           widget.comment != null
               ? t.shared_report_comment
               : widget.subject.photo == null
               ? t.shared_report_person
               : t.shared_report_photo,
-        )),
+        ),
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.only(bottom: 24),

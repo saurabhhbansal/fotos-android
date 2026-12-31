@@ -112,21 +112,18 @@ class _VideoControlsState extends ConsumerState<VideoControls> {
                   ),
                 ),
               ),
-              if (isCasting)
-                const SizedBox(width: 12)
-              else
-                IconButton(
-                  tooltip: isMuted ? context.t.video_sound_on : context.t.video_sound_off,
-                  icon: Icon(
-                    isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                    color: Colors.white,
-                    shadows: VideoControls._controlShadows,
-                  ),
-                  onPressed: () {
-                    _hideTimer.reset();
-                    ref.read(viewerMutedProvider.notifier).toggle();
-                  },
+              IconButton(
+                tooltip: isMuted ? context.t.video_sound_on : context.t.video_sound_off,
+                icon: Icon(
+                  isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                  color: Colors.white,
+                  shadows: VideoControls._controlShadows,
                 ),
+                onPressed: () {
+                  _hideTimer.reset();
+                  ref.read(viewerMutedProvider.notifier).toggle();
+                },
+              ),
             ],
           ),
           Slider(

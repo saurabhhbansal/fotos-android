@@ -733,12 +733,7 @@ class DrimeService {
     String? asset,
     int? comment,
   ]) async {
-    final reply = await call('shared-hidden', {
-      'action': 'about',
-      'album': album,
-      'asset': asset,
-      'comment': ?comment,
-    });
+    final reply = await call('shared-hidden', {'action': 'about', 'album': album, 'asset': asset, 'comment': ?comment});
     return (
       folder: reply['folder'] as int,
       album: reply['album'] as String,
