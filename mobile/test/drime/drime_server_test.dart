@@ -22,6 +22,8 @@ import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/drime_sharing.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
+import 'package:immich_mobile/drime/smart/analysis_copy.dart';
+import 'package:immich_mobile/drime/smart/analysis_parts.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
@@ -72,6 +74,9 @@ void main() {
   Future<bool> Function(({String? localId, String? path}) original, EditRecipe recipe, String path)? edit;
   FakeLooker? looker;
   late FakePhone phone;
+
+  /// The ID of this device; null: nothing is kept of the analysis
+  String? deviceId;
   final places = DrimePlaceNames(File('assets/places.bin').readAsBytesSync());
   final client = _SignedInClient();
 
@@ -91,18 +96,36 @@ void main() {
       edit: (original, recipe, path) async => edit?.call(original, recipe, path) ?? false,
       smart: looker == null
           ? null
-          : (server, account) => SmartIndex(
-              store: SmartStore('${directory.path}/smart-$account.sqlite'),
-              looker: looker!,
-              phone: phone,
-              api: server.api,
-              library: server.library,
-              isFree: () async => isFree,
-              isSettled: () => server.isSettled,
-              original: server.originalOf,
-              directory: directory,
-              now: () => now,
-            ),
+          : (server, account) {
+              final store = SmartStore('${directory.path}/smart-$account.sqlite');
+              return SmartIndex(
+                store: store,
+                looker: looker!,
+                phone: phone,
+                api: server.api,
+                library: server.library,
+                isFree: () async => isFree,
+                isSettled: () => server.isSettled,
+                original: server.originalOf,
+                directory: directory,
+                now: () => now,
+                copy: deviceId == null
+                    ? null
+                    : (photos) => AnalysisCopy(
+                        store: store,
+                        api: server.api,
+                        folder: server.shared.ownFolder,
+                        device: () async => deviceId,
+                        isFree: () async => isFree,
+                        isReadOnly: () => server.library.isReadOnly,
+                        photos: photos,
+                        directory: directory,
+                        account: account,
+                        now: () => now,
+                        handPause: const Duration(milliseconds: 1),
+                      ),
+              );
+            },
     );
     await server.start(0);
     await Store.put(StoreKey.serverEndpoint, uri('/api').toString());
@@ -117,6 +140,7 @@ void main() {
     videoPicture = null;
     edit = null;
     looker = null;
+    deviceId = null;
     phone = FakePhone();
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     now = DateTime.utc(2026, 12, 26, 12);
@@ -2419,6 +2443,269 @@ void main() {
       await index.run();
       await index.run();
       expect(eyes.looked, hasLength(7));
+    });
+
+    group('the copy in Drime', () {
+      const one = '0b7c1c0e-6f0e-8a53-aa55-6c1f0e6f5a11';
+      const two = '1b7c1c0e-6f0e-8a53-aa55-6c1f0e6f5a22';
+
+      Future<Map<String, dynamic>> people([String action = 'state']) async =>
+          jsonDecode((await client.post(uri('/api/drime/people-copy'), body: jsonEncode({'action': action}))).body)
+              as Map<String, dynamic>;
+      List<FakeFile> parts([String device = one]) => [
+        for (final file in drime.files.values)
+          if (!file.trashed && AnalysisParts.parse(file.name)?.device == device) file,
+      ];
+      String sha(int first) => sha256.convert([first, 9, 9]).toString();
+
+      /// The app on [device], installed just now
+      Future<void> install(String device) async {
+        await server.stop();
+        for (final file in directory.listSync().whereType<File>()) {
+          if (file.path.contains('smart-') || file.path.contains('analysis-')) {
+            await file.delete();
+          }
+        }
+        deviceId = device;
+        eyes.looked.clear();
+        await startServer();
+        index = server.index!;
+      }
+
+      setUp(() async {
+        await syncNow();
+        await install(one);
+      });
+
+      test('without a yes nothing about people goes there; the rest is found again at once', () async {
+        await look();
+        expect(await index.copy!.write(), true);
+        final file = parts().single;
+        expect(file.name, 'analysis-v2-$one-0001.deflate');
+        expect(drime.path(file), 'Fotos/${file.name}');
+        final part = AnalysisParts.unpack(file.data)!;
+        expect((part['version'], part['part'], part['base']), (2, 1, true));
+        expect(part['finds'], ['text']);
+        expect(part['clipModel'], isNot('mobileclip'));
+        expect(part.keys, isNot(contains('faceAlignment')));
+        expect(AnalysisParts.hasPeople(part), false);
+        final item = (part['items'] as Map)[sha(5)] as Map;
+        expect(item, {
+          'labels': isEmpty,
+          'text': 'HOTEL SUNRISE\nTotal 184.50',
+          'categories': isEmpty,
+          'faces': 0,
+          'version': 1,
+          'boxes': hasLength(2),
+          'edge': 500,
+        });
+        // nothing new: no other one
+        expect(await index.copy!.write(), true);
+        expect(parts(), hasLength(1));
+
+        await install(one);
+        phone.isHot = true;
+        await look();
+        expect(eyes.looked, isEmpty);
+        expect(await smart({'query': 'something red'}), unorderedEquals(['p5.jpg', 'p6.jpg']));
+        expect(await smart({'query': 'hotel 184'}), ['p5.jpg']);
+        expect(index.progress.done, 0, reason: 'nobody has looked for faces yet');
+        phone.isHot = false;
+        await look();
+        expect(eyes.looked, hasLength(6));
+      });
+
+      test('names and corrections are there again after a reinstall, and on another phone', () async {
+        await look();
+        await people('keep');
+        final person = (await ctx.db.peopleDatabaseRepository.watchAll().first).single.id;
+        await api.peopleApi.updatePerson(
+          person,
+          PersonUpdateDto(name: const Optional.present('Anna'), birthDate: Optional.present(DateTime.utc(1990, 5, 6))),
+        );
+        final fourth = server.library.items.firstWhere((item) => item.entry.name == 'p4.jpg').entry.id;
+        await client.post(
+          uri('/api/drime/people/$person/remove'),
+          body: jsonEncode({
+            'assetIds': [DrimeServer.assetId(fourth)],
+          }),
+        );
+        expect(await index.copy!.write(), true);
+        final part = AnalysisParts.unpack(parts().last.data)!;
+        expect(part['finds'], ['text', 'faces']);
+        final [said as Map] = part['people'] as List;
+        expect((said['id'], said['name'], said['birthDate']), (person, 'Anna', '1990-05-06'));
+        final time = DateTime.now().millisecondsSinceEpoch / 1000 - 978307200;
+        expect(said['created'], closeTo(time, 400000000));
+
+        for (final device in [one, two]) {
+          await install(device);
+          await look();
+          await people('keep');
+          await look();
+          expect((await ctx.db.peopleDatabaseRepository.watchAll().first).single.name, 'Anna');
+          final faces = index.store.faces(entry: fourth);
+          expect(faces.single.person, null);
+          expect(faces.single.notPeople, {person});
+          expect(index.store.faces(person: person), hasLength(3));
+        }
+        // the other phone writes its own, and leaves those of the first one alone
+        final before = parts().map((file) => file.id).toList();
+        expect(await index.copy!.write(), true);
+        expect(parts(two), isNotEmpty);
+        expect(parts().map((file) => file.id), before);
+      });
+
+      test('a merged person and a name that was taken away do not come back', () async {
+        eyes.pictures[4] = seen(kind: 4, faces: [seenFace(1, seed: 4), seenFace(2, seed: 4, x: 0.05)]);
+        eyes.pictures[5] = seen(kind: 5, faces: [seenFace(2, seed: 5)]);
+        eyes.pictures[6] = seen(kind: 5, faces: [seenFace(2, seed: 6)]);
+        await look();
+        await people('keep');
+        final [first, second] = index.store.people().map((person) => person.id).toList();
+        index.store
+          ..change(first, now, name: 'Anna')
+          ..change(second, now, name: 'Berta');
+        expect(await index.copy!.write(), true);
+        index.store
+          ..merge(first, [second], now)
+          ..change(first, now, name: '');
+        // as if another device had written it
+        final file = parts().last;
+        drime.file(AnalysisParts.name(two, 1), drime.named('Fotos').single, file.data);
+        now = now.add(const Duration(days: 2));
+        await index.run();
+        expect(index.store.people().single.name, '');
+        expect(index.store.people().single.id, first);
+      });
+
+      test('after 20 parts there is one with everything, which keeps what only the parts know', () async {
+        await look();
+        await people('keep');
+        for (var i = 0; i < 21; i++) {
+          index.store.change(index.store.people().single.id, now, name: 'Name $i');
+          expect(await index.copy!.write(), true);
+          if (i == 5) {
+            // gone from the library, and in the parts only
+            index.store.forget([server.library.items.firstWhere((item) => item.entry.name == 'p6.jpg').entry.id]);
+          }
+        }
+        final all = [for (final file in parts()) AnalysisParts.unpack(file.data)!];
+        final base = all.where((part) => part['base'] == true).single;
+        expect(all, hasLength(lessThan(5)));
+        expect((base['items'] as Map).keys, containsAll([for (var i = 1; i <= 6; i++) sha(i)]));
+        expect(((base['people'] as List).single as Map)['name'], startsWith('Name'));
+      });
+
+      test('a part that can’t be loaded or read is not replaced', () async {
+        await look();
+        expect(await index.copy!.write(), true);
+        final folder = drime.named('Fotos').single;
+        final broken = drime.file(AnalysisParts.name(one, 2), folder, [1, 2, 3]);
+        File('${directory.path}/analysis-sent-7.json').deleteSync();
+        drime.failures['file-entries/download/${parts().first.key}'] = List.filled(9, 500, growable: true);
+        final count = drime.files.length;
+        expect(await index.copy!.write(), false);
+        expect(drime.files.length, count);
+        drime.failures.clear();
+        expect(await index.copy!.write(), true);
+        expect(broken.trashed, false);
+        expect(parts().map((file) => AnalysisParts.parse(file.name)!.part), unorderedEquals([2, 3]));
+      });
+
+      test('from an iPhone comes who is on a photo, not what its models see', () async {
+        final face = seenFace(1);
+        drime.file(
+          AnalysisParts.name(two, 1),
+          drime.folder('Fotos'),
+          AnalysisParts.pack({
+            'version': 2,
+            'device': two,
+            'part': 1,
+            'base': true,
+            'items': {
+              for (final first in [1, 2])
+                sha(first): {
+                  'labels': {'beach': 0.8},
+                  'text': 'from the iPhone',
+                  'categories': <String>[],
+                  'faces': 1,
+                  'version': 1,
+                },
+            },
+            'faces': {
+              for (final first in [1, 2])
+                sha(first): [
+                  {
+                    'x': face.x,
+                    'y': face.y,
+                    'w': face.width,
+                    'h': face.height,
+                    'q': 0.9,
+                    'v': 'AAAA',
+                    'k': 'ghostface1',
+                    'p': 'person-$two',
+                    'm': true,
+                  },
+                ],
+            },
+            'clip': {sha(1): 'AACAPwEC'},
+            'people': [
+              {'id': 'person-$two', 'name': 'Carla', 'hidden': false, 'favorite': false, 'created': 820000000.5},
+            ],
+            'faceAlignment': 3,
+          }),
+        );
+        drime.folder('Shared', drime.folder('Fotos'));
+        await people('keep');
+        await look();
+        expect(eyes.looked, hasLength(6));
+        expect(await smart({'query': 'from the iPhone'}), isEmpty);
+        expect(index.store.people().single.name, 'Carla');
+        expect(index.store.faces(person: 'person-$two'), hasLength(4), reason: 'the others look like these two');
+        final update = PersonUpdateDto(name: const Optional.present('Carla B'));
+        expect((await api.peopleApi.updatePerson('person-$two', update))?.name, 'Carla B');
+      });
+
+      test('people are taken out of everything in Drime, for good, when somebody asks for it', () async {
+        mayErase = true;
+        await look();
+        await people('keep');
+        expect(await index.copy!.write(), true);
+        expect((await people())['isThere'], true);
+        final folder = drime.named('Fotos').single;
+        drime.file(AnalysisParts.name(two, 3), folder, parts().last.data);
+        final older = drime.file('analysis-v1.lzfse', folder, [1, 2, 3]);
+        final state = await people('erase');
+        expect(state, {
+          'isPossible': true,
+          'isKept': false,
+          'isErasing': false,
+          'isThere': false,
+          'isOlderThere': true,
+        });
+        for (final device in [one, two]) {
+          expect(parts(device), isNotEmpty);
+          for (final file in parts(device)) {
+            final part = AnalysisParts.unpack(file.data)!;
+            expect(AnalysisParts.hasPeople(part), false);
+            expect(part['items'], isNotEmpty);
+          }
+        }
+        expect(drime.files.values.where((file) => file.trashed && AnalysisParts.parse(file.name) != null), isEmpty);
+        expect(older.trashed, false);
+        expect(index.store.people(), isNotEmpty, reason: 'those on this phone stay');
+      });
+
+      test('nothing is sent without Wi-Fi, or from a phone that only looks', () async {
+        await look();
+        isFree = false;
+        expect(await index.copy!.write(), false);
+        isFree = true;
+        server.library.isReadOnly = true;
+        expect(await index.copy!.write(), false);
+        expect(parts().where((file) => AnalysisParts.unpack(file.data)!['part'] != 1), isEmpty);
+      });
     });
 
     test('names stay when somebody signs out and in again', () async {

@@ -2,11 +2,12 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:immich_mobile/drime/smart/analysis_parts.dart';
 import 'package:immich_mobile/drime/smart/people.dart';
 import 'package:immich_mobile/drime/smart/smart_reader.dart';
 import 'package:sqlite3/sqlite3.dart';
 
-/// What the models said about the pictures, and the people somebody named. On this phone only.
+/// What the models said about the pictures, and the people somebody named. A copy can be in Drime (`AnalysisCopy`).
 ///
 /// Names and corrections are the person's: tables and columns are only ever added.
 class SmartStore {
@@ -14,12 +15,16 @@ class SmartStore {
   static const version = 1;
 
   final Database _db;
+  final String path;
+
+  /// Told when somebody changed something about people by hand
+  void Function()? changedByHand;
 
   /// Of all pictures, ready to be compared with a sentence
   final Map<int, Int8List> _vectors = {};
   Map<int, String>? _texts;
 
-  SmartStore(String path) : _db = sqlite3.open(path) {
+  SmartStore(this.path) : _db = sqlite3.open(path) {
     _db.execute('''
       PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS picture (
@@ -35,6 +40,12 @@ class SmartStore {
         id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', birth_date TEXT, hidden INTEGER NOT NULL DEFAULT 0,
         created INTEGER NOT NULL, changed INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS phone_photo (id INTEGER PRIMARY KEY AUTOINCREMENT, checksum TEXT NOT NULL UNIQUE);
+      CREATE TABLE IF NOT EXISTS told_face (
+        checksum TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, width REAL NOT NULL, height REAL NOT NULL,
+        person TEXT, manual INTEGER NOT NULL DEFAULT 0, not_people TEXT NOT NULL DEFAULT '[]');
+      CREATE INDEX IF NOT EXISTS told_face_checksum ON told_face (checksum);
+      CREATE TABLE IF NOT EXISTS joined (id TEXT PRIMARY KEY, target TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS unnamed (id TEXT PRIMARY KEY);
     ''');
     if (_db.select('PRAGMA table_info(picture)').every((column) => column['name'] != 'checksum')) {
       _db.execute('ALTER TABLE picture ADD COLUMN checksum TEXT');
@@ -47,7 +58,10 @@ class SmartStore {
   void close() => _db.close();
 
   void clear() {
-    _db.execute('DELETE FROM picture; DELETE FROM face; DELETE FROM person; DELETE FROM phone_photo;');
+    _db.execute(
+      'DELETE FROM picture; DELETE FROM face; DELETE FROM person; DELETE FROM phone_photo; '
+      'DELETE FROM told_face; DELETE FROM joined; DELETE FROM unnamed;',
+    );
     _vectors.clear();
     _texts = null;
   }
@@ -186,6 +200,9 @@ class SmartStore {
         SeenFace(x: old.x, y: old.y, width: old.width, height: old.height, quality: old.quality, vector: old.vector),
         old,
       );
+    }
+    if (checksum != null) {
+      _applyTold(entry, checksum);
     }
   });
 
@@ -362,11 +379,21 @@ class SmartStore {
       ..execute('UPDATE face SET person = ?${isManual ? ', manual = 1' : ''} WHERE person = ?', [into, from])
       ..execute("UPDATE face SET not_people = replace(not_people, ?, ?) WHERE not_people != '[]'", [from, into])
       ..execute('DELETE FROM person WHERE id = ?', [from])
+      ..execute('INSERT OR REPLACE INTO joined (id, target) VALUES (?, ?)', [from, into])
       ..execute('UPDATE person SET changed = ? WHERE id = ?', [time, into]);
   }
 
+  T _byHand<T>(T Function() change) {
+    final result = change();
+    changedByHand?.call();
+    return result;
+  }
+
   /// Somebody says that these are all the same person. The one that stays keeps its name, or gets the first one there is.
-  void merge(String into, Iterable<String> others, DateTime now) => _together(() {
+  void merge(String into, Iterable<String> others, DateTime now) =>
+      _byHand(() => _together(() => _merge(into, others, now)));
+
+  void _merge(String into, Iterable<String> others, DateTime now) {
     final known = {for (final person in people()) person.id: person};
     if (!known.containsKey(into)) {
       return;
@@ -377,23 +404,37 @@ class SmartStore {
     for (final from in parts) {
       _join(from, into, now.millisecondsSinceEpoch, isManual: true);
     }
-    change(into, now, name: name, birthDate: birth);
-  });
+    _change(into, now, name: name, birthDate: birth);
+  }
 
-  void change(String person, DateTime now, {String? name, DateTime? birthDate, bool? isHidden}) => _db.execute(
-    'UPDATE person SET name = coalesce(?, name), birth_date = coalesce(?, birth_date), hidden = coalesce(?, hidden), '
-    'changed = ? WHERE id = ?',
-    [
-      name,
-      birthDate?.toIso8601String().substring(0, 10),
-      if (isHidden == null) null else isHidden ? 1 : 0,
-      now.millisecondsSinceEpoch,
-      person,
-    ],
-  );
+  void change(String person, DateTime now, {String? name, DateTime? birthDate, bool? isHidden}) =>
+      _byHand(() => _together(() => _change(person, now, name: name, birthDate: birthDate, isHidden: isHidden)));
+
+  void _change(String person, DateTime now, {String? name, DateTime? birthDate, bool? isHidden}) {
+    if (name != null) {
+      // a name that was taken away does not come back from a copy
+      _db.execute(name.isEmpty ? 'INSERT OR IGNORE INTO unnamed (id) VALUES (?)' : 'DELETE FROM unnamed WHERE id = ?', [
+        person,
+      ]);
+    }
+    _db.execute(
+      'UPDATE person SET name = coalesce(?, name), birth_date = coalesce(?, birth_date), hidden = coalesce(?, hidden), '
+      'changed = ? WHERE id = ?',
+      [
+        name,
+        birthDate?.toIso8601String().substring(0, 10),
+        if (isHidden == null) null else isHidden ? 1 : 0,
+        now.millisecondsSinceEpoch,
+        person,
+      ],
+    );
+  }
 
   /// Somebody says that this person is not on these pictures.
-  void remove(String person, Iterable<int> entries, DateTime now) => _together(() {
+  void remove(String person, Iterable<int> entries, DateTime now) =>
+      _byHand(() => _together(() => _remove(person, entries, now)));
+
+  void _remove(String person, Iterable<int> entries, DateTime now) {
     for (final entry in entries) {
       for (final face in faces(entry: entry).where((face) => face.person == person)) {
         _db.execute('UPDATE face SET person = NULL, manual = 0, not_people = ? WHERE id = ?', [
@@ -403,12 +444,15 @@ class SmartStore {
       }
     }
     _db.execute('UPDATE person SET changed = ? WHERE id = ?', [now.millisecondsSinceEpoch, person]);
-  });
+  }
 
   // Changes somebody else makes for the person, which can be taken back
 
   /// These faces are [person], as if somebody had said so. `create`: makes the person, with this name.
-  void assign(Iterable<int> faces, String person, DateTime now, {String? create}) => _together(() {
+  void assign(Iterable<int> faces, String person, DateTime now, {String? create}) =>
+      _byHand(() => _together(() => _assign(faces, person, now, create)));
+
+  void _assign(Iterable<int> faces, String person, DateTime now, String? create) {
     final time = now.millisecondsSinceEpoch;
     if (create != null) {
       _db.execute('INSERT OR IGNORE INTO person (id, name, created, changed) VALUES (?, ?, ?, ?)', [
@@ -422,7 +466,7 @@ class SmartStore {
       _db.execute('UPDATE face SET person = ?, manual = 1 WHERE id = ?', [person, face]);
     }
     _db.execute('UPDATE person SET changed = ? WHERE id = ?', [time, person]);
-  });
+  }
 
   Map<int, List<Object?>> _faceRows() => {
     for (final row in _db.select('SELECT id, person, manual, not_people FROM face'))
@@ -454,7 +498,9 @@ class SmartStore {
   }
 
   /// How many faces and people are as they were again. One that was changed since stays as it is.
-  int takeBack(Map<String, dynamic> undo, DateTime now) => _together(() {
+  int takeBack(Map<String, dynamic> undo, DateTime now) => _byHand(() => _together(() => _takeBack(undo, now)));
+
+  int _takeBack(Map<String, dynamic> undo, DateTime now) {
     var count = 0;
     final time = now.millisecondsSinceEpoch;
     // first the people who are missing: a face needs somebody to go back to
@@ -494,5 +540,238 @@ class SmartStore {
       }
     }
     return count;
+  }
+
+  // From a copy in Drime
+
+  /// Who [id] is here: the one it became part of, or null if nobody knows
+  String? _here(String id) {
+    var now = id;
+    for (var i = 0; i < 20; i++) {
+      if (_db.select('SELECT 1 FROM person WHERE id = ?', [now]).isNotEmpty) {
+        return now;
+      }
+      final joined = _db.select('SELECT target FROM joined WHERE id = ?', [now]);
+      if (joined.isEmpty) {
+        return null;
+      }
+      now = joined.first['target'] as String;
+    }
+    return null;
+  }
+
+  static final _isPerson = RegExp(r'^[0-9A-Za-z-]{1,100}$');
+
+  /// Takes over people of another device or an earlier installation: what was given or taken away here stays.
+  /// [used]: those without a name who are on a photo here
+  void adoptPeople(List<Object?> people, Set<String> used, DateTime now) => _together(() {
+    final time = now.millisecondsSinceEpoch;
+    for (final person in people) {
+      if (person is! Map || person['id'] is! String || !_isPerson.hasMatch(person['id'] as String)) {
+        continue;
+      }
+      final id = person['id'] as String;
+      final name = '${person['name'] ?? ''}'.trim();
+      final birth = DateTime.tryParse('${person['birthDate'] ?? ''}')?.toIso8601String().substring(0, 10);
+      if (_db.select('SELECT 1 FROM person WHERE id = ?', [id]).isNotEmpty) {
+        if (name.isNotEmpty) {
+          _db.execute(
+            "UPDATE person SET name = ?, birth_date = coalesce(birth_date, ?), changed = ? WHERE id = ? AND name = '' "
+            'AND NOT EXISTS (SELECT 1 FROM unnamed WHERE id = person.id)',
+            [name, birth, time, id],
+          );
+        }
+      } else if ((name.isNotEmpty || person['hidden'] == true || used.contains(id)) && _here(id) == null) {
+        final created = AnalysisParts.fromApple(person['created']).millisecondsSinceEpoch;
+        _db.execute('INSERT INTO person (id, name, birth_date, hidden, created, changed) VALUES (?, ?, ?, ?, ?, ?)', [
+          id,
+          name,
+          birth,
+          if (person['hidden'] == true) 1 else 0,
+          created,
+          time,
+        ]);
+      }
+    }
   });
+
+  /// Takes over what this app saw on a photo before, or on another phone, with the faces if [faces] is given. Without them
+  /// the photo is found at once and still looked at. false: this phone looked at it already
+  bool adoptPicture(
+    int entry,
+    int size,
+    String checksum,
+    Map<String, dynamic> item,
+    Int8List vector,
+    List<Object?>? faces,
+  ) {
+    final before = _db.select('SELECT edge FROM picture WHERE entry = ? AND version = ?', [entry, version]);
+    if (before.isNotEmpty && (before.first['edge'] as int > 0 || faces == null)) {
+      return false;
+    }
+    final text = '${item['text'] ?? ''}';
+    final boxes = item['boxes'];
+    final isWhole =
+        boxes is List &&
+        (text.isEmpty ? boxes.isEmpty : boxes.length == text.split('\n').length) &&
+        boxes.every((box) => box is List && box.length == 9 && box.every((value) => value is int));
+    _db.execute(
+      'INSERT OR REPLACE INTO picture (entry, size, version, edge, vector, text, boxes, checksum) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        entry,
+        size,
+        version,
+        // (text without its place on the picture: looked at again as well)
+        if (faces == null || !isWhole) 0 else item['edge'] as int? ?? 1,
+        Uint8List.sublistView(vector),
+        isWhole ? text : '',
+        if (isWhole) jsonEncode(boxes) else '[]',
+        checksum,
+      ],
+    );
+    _vectors[entry] = vector;
+    _texts?.remove(entry);
+    if (isWhole && text.isNotEmpty) {
+      _texts?[entry] = fold(text);
+    }
+    if (faces != null && this.faces(entry: entry, withVectors: false).isEmpty) {
+      for (final face in faces) {
+        if (_told(face) case (
+          :final x,
+          :final y,
+          :final width,
+          :final height,
+          :final person,
+          :final isManual,
+          :final not,
+        )) {
+          final told = face! as Map;
+          final vector = told['k'] == AnalysisParts.faceModel ? AnalysisParts.unpackFace(told['v']) : null;
+          _db.execute(
+            'INSERT INTO face (entry, x, y, width, height, quality, vector, person, manual, not_people) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+              entry,
+              x,
+              y,
+              width,
+              height,
+              (told['q'] as num?)?.toDouble() ?? 0,
+              vector == null ? null : Uint8List.sublistView(vector),
+              person,
+              if (isManual && person != null) 1 else 0,
+              jsonEncode(not),
+            ],
+          );
+        }
+      }
+    }
+    return true;
+  }
+
+  ({double x, double y, double width, double height, String? person, bool isManual, List<String> not})? _told(
+    Object? face,
+  ) {
+    if (face is! Map ||
+        [
+          for (final key in ['x', 'y', 'w', 'h']) face[key],
+        ].any((value) => value is! num)) {
+      return null;
+    }
+    double number(String key) => (face[key]! as num).toDouble();
+    final person = face['p'];
+    return (
+      x: number('x'),
+      y: number('y'),
+      width: number('w'),
+      height: number('h'),
+      person: person is String ? _here(person) : null,
+      isManual: face['m'] == true,
+      not: [
+        for (final id in face['r'] as List? ?? const [])
+          if (id is String) _here(id) ?? id,
+      ],
+    );
+  }
+
+  /// Who is on a photo, as another device says: whose faces it found here has no person get theirs. If it was not looked at
+  /// here yet, that waits until then.
+  void tellFaces(int? entry, String checksum, List<Object?> faces) {
+    _db.execute('DELETE FROM told_face WHERE checksum = ?', [checksum]);
+    for (final face in faces) {
+      if (_told(face) case (
+        :final x,
+        :final y,
+        :final width,
+        :final height,
+        :final person,
+        :final isManual,
+        :final not,
+      ) when person != null || not.isNotEmpty) {
+        _db.execute(
+          'INSERT INTO told_face (checksum, x, y, width, height, person, manual, not_people) '
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [checksum, x, y, width, height, person, if (isManual) 1 else 0, jsonEncode(not)],
+        );
+      }
+    }
+    if (entry != null && _db.select('SELECT 1 FROM picture WHERE entry = ? AND edge > 0', [entry]).isNotEmpty) {
+      _applyTold(entry, checksum);
+    }
+  }
+
+  void _applyTold(int entry, String checksum) {
+    final told = _db.select('SELECT * FROM told_face WHERE checksum = ?', [checksum]);
+    if (told.isEmpty) {
+      return;
+    }
+    final own = faces(entry: entry, withVectors: false);
+    final on = {for (final face in own) ?face.person};
+    bool isKnown(String id) => _db.select(
+      "SELECT 1 FROM person WHERE id = ? AND (name <> '' OR birth_date IS NOT NULL OR hidden = 1 "
+      'OR EXISTS (SELECT 1 FROM unnamed WHERE id = person.id))',
+      [id],
+    ).isNotEmpty;
+    for (final row in told) {
+      final seen = SeenFace(
+        x: row['x'] as double,
+        y: row['y'] as double,
+        width: row['width'] as double,
+        height: row['height'] as double,
+        quality: 0,
+      );
+      final face = own.where((face) => _isSame(face, seen)).firstOrNull;
+      if (face == null || face.isManual || face.notPeople.isNotEmpty) {
+        continue;
+      }
+      final person = switch (row['person']) {
+        final String id => _here(id),
+        _ => null,
+      };
+      final not = (jsonDecode(row['not_people'] as String) as List).cast<String>();
+      // A group this phone made itself, which nobody has named, gives way to somebody who is known.
+      if (face.person case final group? when group != person) {
+        if (isKnown(group) || (person == null ? not.isEmpty : !isKnown(person))) {
+          continue;
+        }
+        _db.execute('UPDATE face SET person = NULL WHERE id = ?', [face.id]);
+        on.remove(group);
+      }
+      if (person != null && on.add(person)) {
+        _db.execute('UPDATE face SET person = ?, manual = ?, not_people = ? WHERE id = ?', [
+          person,
+          row['manual'],
+          jsonEncode(not),
+          face.id,
+        ]);
+      } else if (not.isNotEmpty) {
+        _db.execute('UPDATE face SET not_people = ? WHERE id = ?', [jsonEncode(not), face.id]);
+      }
+    }
+    _db.execute('DELETE FROM told_face WHERE checksum = ?', [checksum]);
+  }
+
+  /// Several changes as one, which is much quicker
+  void together(void Function() change) => _together(change);
 }

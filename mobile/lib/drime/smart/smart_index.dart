@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
+import 'package:immich_mobile/drime/smart/analysis_copy.dart';
 import 'package:immich_mobile/drime/smart/people.dart';
 import 'package:immich_mobile/drime/smart/pixels.dart';
 import 'package:immich_mobile/drime/smart/smart_brain.dart';
@@ -70,6 +71,12 @@ class SmartIndex {
   Map<int, ({DrimeItem item, PhonePhoto photo})> _onlyHere = const {};
   bool _isAsked = false;
 
+  /// What is kept of it in Drime
+  late final AnalysisCopy? copy;
+
+  /// Pictures looked at since the last part was sent there
+  int _unsent = 0;
+
   /// Told when there is something new to show
   void Function()? changed;
 
@@ -89,7 +96,18 @@ class SmartIndex {
     required Directory directory,
     this.now = DateTime.now,
     this.isSettled = _always,
-  }) : _budget = File('${directory.path}/smart-day.json');
+    AnalysisCopy Function(Iterable<DrimeItem> Function() photos)? copy,
+  }) : _budget = File('${directory.path}/smart-day.json') {
+    this.copy = copy?.call(() => library.items.where((item) => !item.isMotion).followedBy(phoneItems))
+      ?..onRead = _showRead;
+  }
+
+  Future<void> _showRead() async {
+    if (!_isClosed) {
+      await sortPeople();
+      changed?.call();
+    }
+  }
 
   static bool _always() => true;
 
@@ -98,6 +116,7 @@ class SmartIndex {
     _again?.cancel();
     await _running;
     await looker.close();
+    await copy?.close();
     store.close();
   }
 
@@ -226,7 +245,7 @@ class SmartIndex {
 
   /// The content of a photo on the phone is its number, so its size says nothing more.
   static bool _isSame(({int size, int edge})? done, DrimeItem item) =>
-      done != null && (item.entry.id < 0 || done.size == item.entry.size);
+      done != null && done.edge > 0 && (item.entry.id < 0 || done.size == item.entry.size);
 
   /// Goes on until there is nothing left to do, or it is no good moment.
   Future<void> run() {
@@ -249,6 +268,15 @@ class SmartIndex {
     _again?.cancel();
     if (_isClosed) {
       return;
+    }
+    if (copy case final copy?) {
+      await copy.finishErasing();
+      if (await copy.readIfDue()) {
+        await _showRead();
+      }
+      if (_isClosed) {
+        return;
+      }
     }
     final done = store.done();
     final present = {for (final item in library.items) item.entry.id};
@@ -301,18 +329,35 @@ class SmartIndex {
         isOver = true;
         break;
       }
+      _unsent++;
       if (++count % _portion == 0) {
         await sortPeople();
         changed?.call();
+        _send();
       }
     }
     if (count > 0 && !_isClosed) {
       await sortPeople();
       changed?.call();
     }
+    if (_unsent >= 100 || (copy?.isDue ?? false)) {
+      _send();
+    }
     if (isOver && !_isClosed) {
       _again = Timer(_pause, () => unawaited(run()));
     }
+  }
+
+  /// Nothing waits for it: a slow connection would hold up everything.
+  void _send() {
+    final had = _unsent;
+    unawaited(
+      copy?.write().then((isSent) {
+        if (isSent) {
+          _unsent -= had;
+        }
+      }),
+    );
   }
 
   Future<bool> _isGoodMoment() async {

@@ -398,6 +398,8 @@ class DrimeServer {
       case 'POST /api/drime/backup/cancel':
         _cancelled.add('${(await _body(request))['job']}');
         return _reply(request, const <String, Object?>{});
+      case 'POST /api/drime/people-copy':
+        return _peopleCopy(request);
       case 'POST /api/drime/phone':
         await _phoneChanged();
         return _reply(request, const <String, Object?>{});

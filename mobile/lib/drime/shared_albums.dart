@@ -379,6 +379,9 @@ class SharedAlbums {
     return create ? api.folder(named.any((entry) => entry.name == _name) ? _spare : _name, null) : null;
   }
 
+  /// The app's own folder itself; null: there is none, and it is not to be made
+  Future<DrimeEntry?> ownFolder({required bool create}) => _home(create: create);
+
   /// A folder of the app that is not shared. The one for shared albums is made as well: by it every app knows the folder
   /// they lie in.
   Future<DrimeEntry> appFolder(String name) async {

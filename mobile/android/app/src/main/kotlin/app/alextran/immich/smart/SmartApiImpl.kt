@@ -1,5 +1,6 @@
 package app.alextran.immich.smart
 
+import android.annotation.SuppressLint
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -20,6 +21,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.exifinterface.media.ExifInterface
@@ -432,6 +434,9 @@ class SmartApiImpl(context: Context) : SmartApi {
       power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE
     return PhoneState(battery.isCharging, power.isPowerSaveMode, isHot)
   }
+
+  @SuppressLint("HardwareIds") // the app's own one, not that of the phone
+  override fun androidId(): String? = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID)
 
   override fun model(name: String): PackedFile? = try {
     ctx.assets.openFd("models/$name").use {

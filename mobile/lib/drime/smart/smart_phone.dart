@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:immich_mobile/drime/drime_server.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/smart/onnx.dart';
@@ -22,6 +24,20 @@ class AndroidSmartPhone implements SmartPhone {
   final Map<String, String> headers;
 
   AndroidSmartPhone({required this.database, required this.headers, SmartApi? api}) : _api = api ?? SmartApi();
+
+  /// This phone, also after the app was installed again (`docs/devices-format.md` of the iPhone app): a UUID made from the
+  /// ID that Android gives this app here. Another phone and another app have another one.
+  Future<String?> deviceId() async => switch (await _api.androidId()) {
+    final id? when id.isNotEmpty => deviceIdOf(id),
+    _ => null,
+  };
+
+  static String deviceIdOf(String androidId) {
+    final hex = sha256.convert(utf8.encode('fotos-device:$androidId')).toString();
+    // (the digits that say it is one made from something else)
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-8${hex.substring(13, 16)}-a${hex.substring(17, 20)}-'
+        '${hex.substring(20, 32)}';
+  }
 
   /// The models that are in the app, or null if one is missing
   Future<Map<String, OnnxFile>?> models() async {

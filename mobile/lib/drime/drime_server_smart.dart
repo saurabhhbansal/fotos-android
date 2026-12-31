@@ -2,7 +2,10 @@ part of 'drime_server.dart';
 
 /// People, text in pictures and search by what is on a picture, from what this phone saw in them ([SmartIndex])
 extension _Smart on DrimeServer {
-  static final _personId = RegExp(r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$');
+  static final _personId = RegExp(
+    // those that came from an iPhone begin with a word
+    r'^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|person-[0-9A-Za-z-]{1,90})$',
+  );
 
   void _openSmart() {
     final account = _account;
@@ -139,6 +142,29 @@ extension _Smart on DrimeServer {
   }
 
   // Calls
+
+  /// People in Drime: whether they are kept there, and what is there
+  Future<void> _peopleCopy(HttpRequest request) async {
+    final copy = _smart?.copy;
+    switch ((await DrimeServer._body(request))['action']) {
+      case 'keep':
+        await copy?.keepPeople(true);
+        unawaited(_smart?.run());
+      case 'stop':
+        await copy?.keepPeople(false);
+      case 'erase':
+        await copy?.keepPeople(false);
+        await copy?.erasePeople();
+    }
+    final now = copy?.people;
+    await DrimeServer._reply(request, {
+      'isPossible': copy != null && !_viewOnly,
+      'isKept': now?.kept ?? false,
+      'isErasing': now?.erasing ?? false,
+      'isThere': now?.there ?? false,
+      'isOlderThere': now?.older ?? false,
+    });
+  }
 
   KnownPerson _person(SmartIndex smart, String id) =>
       smart.store.people().where((person) => person.id == id).firstOrNull ??
