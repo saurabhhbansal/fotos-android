@@ -118,7 +118,7 @@ class DrimeServer {
   final Map<String, Float32List> _sentences = {};
 
   /// What was looked at and shared here, by its kind, the latest first; read when it is needed
-  Map<PhotoKind, List<int>>? _recently;
+  Map<PhotoKind, List<String>>? _recently;
   Timer? _writingRecent;
 
   /// What the text on a picture says it is

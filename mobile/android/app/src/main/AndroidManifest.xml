@@ -114,6 +114,7 @@
         <data android:scheme="fotos" android:host="album" />
         <data android:scheme="fotos" android:host="people" />
         <data android:scheme="fotos" android:host="backup" />
+        <data android:scheme="fotos" android:host="search" />
       </intent-filter>
     </activity>
 

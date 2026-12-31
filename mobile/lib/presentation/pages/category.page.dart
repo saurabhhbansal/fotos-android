@@ -2,9 +2,11 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/drime/category_rules.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/asset_list_timeline.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/categories.provider.dart';
+import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 
 extension PhotoKindLook on PhotoKind {
   String title(BuildContext context) => switch (this) {
@@ -84,5 +86,25 @@ class CategoryPage extends ConsumerWidget {
     photos: ref.watch(photosOfKindProvider(kind)),
     title: kind.title(context),
     empty: context.t.kind_empty,
+    menuBuilder: kind.isHistory
+        ? (color, shadows) => IconButton(
+            tooltip: context.t.clear_history,
+            icon: Icon(Icons.delete_sweep_outlined, color: color, shadows: shadows),
+            onPressed: () => _clear(context, ref),
+          )
+        : null,
   );
+
+  Future<void> _clear(BuildContext context, WidgetRef ref) async {
+    final isSure = await showDialog<bool>(
+      context: context,
+      builder: (context) =>
+          ConfirmDialog(title: context.t.clear_history, content: context.t.clear_history_note, ok: context.t.clear),
+    );
+    if (isSure != true) {
+      return;
+    }
+    await DrimeService.instance.clearRecent(kind);
+    ref.invalidate(photosOfKindProvider(kind));
+  }
 }

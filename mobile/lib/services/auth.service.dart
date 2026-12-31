@@ -14,6 +14,7 @@ import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/repositories/auth.repository.dart';
 import 'package:immich_mobile/repositories/auth_api.repository.dart';
 import 'package:immich_mobile/services/api.service.dart';
+import 'package:immich_mobile/services/view_intent.service.dart';
 import 'package:logging/logging.dart';
 
 final authServiceProvider = Provider(
@@ -22,6 +23,7 @@ final authServiceProvider = Provider(
     ref.watch(authRepositoryProvider),
     ref.watch(apiServiceProvider),
     ref.watch(backgroundSyncProvider),
+    ref.watch(viewIntentServiceProvider),
   ),
 );
 
@@ -30,6 +32,7 @@ class AuthService {
   final AuthRepository _authRepository;
   final ApiService _apiService;
   final BackgroundSyncManager _backgroundSyncManager;
+  final ViewIntentService _shortcuts;
   final _log = Logger("AuthService");
 
   AuthService(
@@ -37,6 +40,7 @@ class AuthService {
     this._authRepository,
     this._apiService,
     this._backgroundSyncManager,
+    this._shortcuts,
   );
 
   /// Validates the provided server URL by resolving and setting the endpoint.
@@ -101,6 +105,8 @@ class AuthService {
       Store.delete(StoreKey.recentSearches),
       networkApi.clearCookies(),
       _clearPictures(),
+      // (names of albums)
+      _shortcuts.setShortcuts(const []),
       SettingsRepository.instance.clear(const [
         .networkAutoEndpointSwitching,
         .networkPreferredWifiName,

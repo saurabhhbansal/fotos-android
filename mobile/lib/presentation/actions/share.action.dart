@@ -11,6 +11,7 @@ import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.dart';
+import 'package:immich_mobile/providers/infrastructure/photos_by_name.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
@@ -109,7 +110,7 @@ Future<void> shareAssets(BuildContext context, WidgetRef ref, List<BaseAsset> as
             .then<void>(
               (result) {
                 if (result.shared > 0 && DrimeService.isRunning) {
-                  unawaited(DrimeService.instance.noteShared([for (final asset in assets) ?asset.remoteId]));
+                  unawaited(DrimeService.instance.noteShared(assets.map(photoName).toList()));
                 }
                 finish(shared: result.shared, missing: result.missing);
               },

@@ -218,6 +218,11 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
 
     // We need to replace the route if the destination is the current route
     if (!isColdStart) {
+      if (route is TabShellRoute) {
+        // (a page of the tabs is there already)
+        unawaited(ref.read(appRouterProvider).navigate(route));
+        return DeepLink.none;
+      }
       unawaited(
         ref.read(appRouterProvider).pushAndPopUntil(route, predicate: (r) => r.settings.name != route!.routeName),
       );
@@ -230,7 +235,7 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
 
     return DeepLink([
       // we need something to segue back to if the app was cold started
-      if (isColdStart) const TabShellRoute(children: [MainTimelineRoute()]),
+      if (isColdStart && route is! TabShellRoute) const TabShellRoute(children: [MainTimelineRoute()]),
       route,
     ]);
   }

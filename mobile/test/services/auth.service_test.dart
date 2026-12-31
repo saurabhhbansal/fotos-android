@@ -9,11 +9,14 @@ import 'package:immich_mobile/infrastructure/repositories/store.repository.dart'
 import 'package:immich_mobile/platform/network_api.g.dart';
 import 'package:immich_mobile/platform/remote_image_api.g.dart';
 import 'package:immich_mobile/services/auth.service.dart';
+import 'package:immich_mobile/services/view_intent.service.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:openapi/api.dart';
 
 import '../repository.mocks.dart';
 import '../service.mocks.dart';
+
+class MockViewIntentService extends Mock implements ViewIntentService {}
 
 void main() {
   late AuthService sut;
@@ -28,7 +31,9 @@ void main() {
     authRepository = MockAuthRepository();
     apiService = MockApiService();
     backgroundSyncManager = MockBackgroundSyncManager();
-    sut = AuthService(authApiRepository, authRepository, apiService, backgroundSyncManager);
+    final shortcuts = MockViewIntentService();
+    when(() => shortcuts.setShortcuts(any())).thenAnswer((_) => Future.value());
+    sut = AuthService(authApiRepository, authRepository, apiService, backgroundSyncManager, shortcuts);
 
     registerFallbackValue(Uri());
   });

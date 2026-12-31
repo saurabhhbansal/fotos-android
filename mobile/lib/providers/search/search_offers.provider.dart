@@ -1,7 +1,6 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
-import 'package:immich_mobile/drime/category_rules.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/smart/fold.dart';
@@ -9,7 +8,6 @@ import 'package:immich_mobile/drime/smart/search_offer.dart';
 import 'package:immich_mobile/infrastructure/repositories/search_api.repository.dart';
 import 'package:immich_mobile/models/search/search_filter.model.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/categories.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/photos_by_name.dart';
 
@@ -61,9 +59,4 @@ final textHitsProvider = FutureProvider.autoDispose.family<int, SearchFilter>(
 /// Those of [names] (one in a line) that are shown now
 final searchCoversProvider = FutureProvider.autoDispose.family<Map<String, BaseAsset>, String>(
   (ref, names) => photosByName(ref.watch(driftProvider), names.split('\n').where((name) => name.isNotEmpty)),
-);
-
-/// The photo looked at last, and the one shared last
-final recentCoverProvider = FutureProvider.autoDispose.family<BaseAsset?, PhotoKind>(
-  (ref, kind) async => (await ref.watch(photosOfKindProvider(kind).future)).firstOrNull,
 );

@@ -703,6 +703,8 @@ class DrimeService {
     'viewed': [id],
   }).then<void>((_) {}, onError: (_) {});
 
+  Future<void> clearRecent(PhotoKind kind) => call('categories', {'clear': kind.name});
+
   Future<void> noteShared(List<String> ids) => call('categories', {'shared': ids}).then<void>((_) {}, onError: (_) {});
 
   Future<List<List<DrimeFileCopy>>> duplicates() async => [

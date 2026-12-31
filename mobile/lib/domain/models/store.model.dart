@@ -25,6 +25,8 @@ enum StoreKey<T> {
   smartAlbums<String>._(2003),
   // `RecentSearch` of each account, until it signs out
   recentSearches<String>._(2005),
+  // `LibraryArrangement` of each account
+  libraryArrangement<String>._(2006),
   // Read-only Mode settings
   readonlyModeEnabled<bool>._(138),
 

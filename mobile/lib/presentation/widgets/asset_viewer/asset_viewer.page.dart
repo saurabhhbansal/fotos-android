@@ -22,6 +22,7 @@ import 'package:immich_mobile/presentation/widgets/asset_viewer/viewer_top_app_b
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/viewer_sound.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/current_album.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/photos_by_name.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/utils/system_ui.utils.dart';
 import 'package:immich_mobile/widgets/photo_view/photo_view.dart';
@@ -163,13 +164,12 @@ class _AssetViewerState extends ConsumerState<AssetViewer> {
   /// For "Recently Viewed": what stays on the screen for a moment, not what is only paged past. Nothing of the locked folder.
   void _noteViewed(BaseAsset? asset) {
     _viewing?.cancel();
-    final id = asset?.remoteId;
-    if (id == null ||
+    if (asset == null ||
         !DrimeService.isRunning ||
         ref.read(timelineServiceProvider).origin == TimelineOrigin.lockedFolder) {
       return;
     }
-    _viewing = Timer(const Duration(seconds: 1), () => unawaited(DrimeService.instance.noteViewed(id)));
+    _viewing = Timer(const Duration(seconds: 1), () => unawaited(DrimeService.instance.noteViewed(photoName(asset))));
   }
 
   void _onAssetInit(Duration timeStamp) {

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/platform/view_intent_api.g.dart';
+import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -22,6 +23,14 @@ class ViewIntentService {
     } catch (_) {
       // Ignore errors - view intent might not be present
       return null;
+    }
+  }
+
+  Future<void> setShortcuts(List<AppShortcut> shortcuts) async {
+    try {
+      await _viewIntentHostApi.setShortcuts(shortcuts);
+    } catch (error, stack) {
+      Logger('ViewIntentService').warning('The shortcuts could not be changed', error, stack);
     }
   }
 

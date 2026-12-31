@@ -45,11 +45,13 @@ import 'package:immich_mobile/presentation/pages/activities.page.dart';
 import 'package:immich_mobile/presentation/pages/album.page.dart';
 import 'package:immich_mobile/presentation/pages/album_folder.page.dart';
 import 'package:immich_mobile/presentation/pages/album_options.page.dart';
+import 'package:immich_mobile/presentation/pages/arrange_library.page.dart';
 import 'package:immich_mobile/presentation/pages/asset_selection_timeline.page.dart';
 import 'package:immich_mobile/presentation/pages/asset_troubleshoot.page.dart';
 import 'package:immich_mobile/presentation/pages/category.page.dart';
 import 'package:immich_mobile/presentation/pages/cleanup_preview.page.dart';
 import 'package:immich_mobile/presentation/pages/create_album.page.dart';
+import 'package:immich_mobile/presentation/pages/day.page.dart';
 import 'package:immich_mobile/presentation/pages/dev/main_timeline.page.dart';
 import 'package:immich_mobile/presentation/pages/dev/media_stat.page.dart';
 import 'package:immich_mobile/presentation/pages/device_photos.page.dart';
@@ -196,6 +198,8 @@ class AppRouter extends RootStackRouter {
     AutoRoute(page: FeaturedRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: PersonReviewRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: PeopleGroupRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: ArrangeLibraryRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: DayRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: CategoryRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: DevicePhotosRoute.page, guards: [_authGuard]),
     AutoRoute(page: TripsRoute.page, guards: [_authGuard, _duplicateGuard]),

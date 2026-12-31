@@ -3164,6 +3164,12 @@ void main() {
       expect(await photos('recentlyViewed'), ['p1.jpg']);
       expect(await photos('recentlyShared'), ['p3.jpg', 'p4.jpg']);
 
+      await ask({'clear': 'recentlyShared'});
+      expect(await photos('recentlyShared'), isEmpty);
+      await ask({
+        'shared': [id('p4.jpg'), id('p3.jpg')],
+      });
+
       await syncNow();
       await api.assetsApi.updateAssets(
         AssetBulkUpdateDto(

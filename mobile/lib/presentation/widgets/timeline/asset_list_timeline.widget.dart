@@ -16,7 +16,15 @@ class AssetListTimeline extends StatelessWidget {
   /// Said when there are none
   final String empty;
 
-  const AssetListTimeline({super.key, required this.photos, required this.title, required this.empty});
+  final Widget Function(Color? iconColor, List<Shadow> iconShadows)? menuBuilder;
+
+  const AssetListTimeline({
+    super.key,
+    required this.photos,
+    required this.title,
+    required this.empty,
+    this.menuBuilder,
+  });
 
   @override
   Widget build(BuildContext context) => switch (photos) {
@@ -30,7 +38,7 @@ class AssetListTimeline extends StatelessWidget {
           return service;
         }),
       ],
-      child: Timeline(appBar: MesmerizingSliverAppBar(title: title)),
+      child: Timeline(appBar: MesmerizingSliverAppBar(title: title, menuBuilder: menuBuilder)),
     ),
     _ => Scaffold(
       appBar: AppBar(title: Text(title)),
