@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:collection/collection.dart' show MapEquality;
 import 'package:crypto/crypto.dart';
-import 'package:flutter/foundation.dart';
 import 'package:immich_mobile/drime/catalog_rules.dart';
 import 'package:immich_mobile/drime/device_list.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
@@ -368,7 +368,7 @@ class DrimeLibrary {
   void readPhoneDates() {
     final before = _phoneDates;
     _phoneDates = null;
-    if (before != null && !mapEquals(before, _hereDates)) {
+    if (before != null && !const MapEquality<String, DateTime>().equals(before, _hereDates)) {
       _stale();
     }
   }

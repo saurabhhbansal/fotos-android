@@ -150,3 +150,16 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
   server looks up what fits (`/api/drime/find`), each rule on its own, and only what fits all of them counts.
 - iCloud Shared Albums that the iPhone app copied to "Synced Albums" are listed with the shared albums, only for looking (`synced_album.dart`).
   They belong to `SharedAlbums.icloudId` in the app, and their files never count as a backup.
+
+## Library, sharing and the viewer
+
+- The same photo in several folders, or in Drime and on the phone, shows once. Hide, delete and restore cover every copy.
+- A photo with another form of it (RAW, a Live Photo's video) shows once, and the backup sends every form.
+- "Location" off in the share options writes pictures anew without it (HEIC becomes JPEG) and cleans videos as they are (`ShareFiles.kt`).
+  What can't be cleaned is left out, and a message says so.
+- Details and captions of a photo that is not backed up yet are kept on the phone and go to Drime with it.
+- A photo on the phone is shown with up to 4,096 pixels on its longer side once it has been at rest for a moment (`SharpWhenAtRest`). Only two
+  such pictures are kept in memory.
+- Text in a picture is read by the app's own model (`POST /api/drime/text`), QR codes by ZXing (`PictureCodes.kt`), both on the phone only.
+  A link is never opened before its whole address was shown.
+- Videos start muted unless the sound was switched on. Slow motion videos play slowly, with slower sound of the same pitch.

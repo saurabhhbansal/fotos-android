@@ -89,6 +89,13 @@ Top bar on **Photos**:
    - **Favorites**, **Locked Folder**, **Duplicates**, **Trash**
    - **People**, **Places** (map), **On this device**, **Memories**, **Featured Photos**, **Trips**
 
+3. Copy a photo to a second folder of the phone. **Check:** it shows once in **Photos**.
+4. Share a photo with **Location** off. **Check:** the copy the other app gets has no place in it.
+5. Zoom into a photo that is on the phone. **Check:** it gets sharp after a moment, and swiping to the next photo stays quick.
+6. Open a photo with text and a QR code and tap the text button. **Check:** text can be marked over several lines, and a tap on a link shows the whole address before anything opens.
+7. Play a video. **Check:** it starts without sound, and a slow motion video plays slowly.
+8. Write a description for a photo that is not backed up yet. **Check:** it is still there after the backup.
+
 ### D. Locked Folder (hiding photos)
 1. Open a photo, tap **Add to**, then under **Move to** tap **Move to locked folder**.
 2. Confirm in the dialog (**Move to locked folder** → **Confirm**). The toast says *1 added to the locked folder*, and the photo is removed from the phone's gallery while remaining in Drime.
