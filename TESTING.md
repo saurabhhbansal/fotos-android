@@ -32,6 +32,9 @@ On the welcome screen you will see:
 - **Sign in with Drime** — opens your browser to sign in to Drime directly.
 - **Use an access token** — paste a Drime access token instead and tap **Connect**.
 
+Before Android asks for your photos, a page says what Fotos does with them. **Not now** is fine: then you see what is in Drime, and **Backup** offers to allow the photos later. After the question about the backup, Fotos asks
+once whether it may group people. **Check:** with **Not now** no people appear under **Library** → **People**, and the page there offers to turn it on.
+
 At the bottom of the welcome screen, **Logs** is available even before signing in (useful if sign-in fails).
 
 ### If other devices already use this Drime
@@ -145,6 +148,13 @@ Top bar on **Photos**:
 1. Open your profile circle → **Settings** → **About**.
 2. Check the version (`0.1.0-beta.1 (1)`), **Updates**, **Website**, **Report a problem**, **Source code**, and **Licenses**.
 
+### Shared albums: report, block and hide
+1. Open a shared album somebody else made, then **…** of a photo → **Report…**. **Check:** your mail app opens with the reason, and the photo is hidden if you left that switched on.
+2. Block the person who made the album. **Check:** their albums are gone from **Albums**, also on your other devices. **Blocked and hidden** at the end of the shared albums brings them back.
+
+### Delete the Drime account
+Account sheet → **About** → **Delete Drime account…**. **Check:** the page says what is lost and opens Drime's own page. You don't have to go on there.
+
 ## Reporting problems
 
 1. Open your profile circle (top right) → **Logs** (or **Logs** at the bottom of the sign-in screen).
@@ -178,4 +188,3 @@ If you don't have an Android phone, you can run Fotos on Windows using **Android
 6. **Sign in to Drime:** open **Fotos** and tap **Sign in with Drime** (opens Chrome inside the emulator and returns via `fotos://drime-connected`), or tap **Use an access token**.
    - If you also use Fotos on your iPhone with the same Drime account, tap **Only view photos here** so the emulator doesn't conflict with your phone.
 7. **If the emulator is slow or won't start:** enable **Windows Hypervisor Platform** in *Turn Windows features on or off* (and virtualization/VT-x/SVM in BIOS if disabled).
-

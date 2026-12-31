@@ -62,8 +62,9 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 | Workflow | File | Trigger | Purpose |
 | --- | --- | --- | --- |
 | Android build | `.github/workflows/android.yml` | Push touching `pubspec.yaml`, `scripts/codegen.sh`, `scripts/models.*`, or `android.yml`; or manual | Codegen, `dart analyze`, `flutter test test/drime`, build signed `app-arm64-v8a-release.apk`, verify cert, boot APK via `emulator/start.sh`, cache APK under `app-file-<sha>` |
-| App file | `.github/workflows/app-file.yml` | Manual (`commit` input, 40-char SHA) | Restores `app-file-<commit>` from cache and uploads it as `Fotos for Android` artifact (7-day retention) |
-| Emulator | `.github/workflows/emulator.yml` | Push touching `emulator/**` or `emulator.yml`; or manual | Builds/caches `android-x64` release APK wired to `serve_fake_drime.dart`, runs `emulator/run.sh` + `emulator/drive.py`, uploads screenshots, UI text dumps, `drime.log`, `emulator.log`, and `logcat.txt` |
+| Android build, for Google Play | the same, with the tick `play` | Manual | Builds the `.aab` with `scripts/play-build.sh`, looks into it with `scripts/play_check.py`, keeps it under `play-file-<sha>`. Sends nothing to Google |
+| App file | `.github/workflows/app-file.yml` | Manual (`commit` input, 40-char SHA; `play` for the `.aab`) | Restores `app-file-<commit>` from cache and uploads it as `Fotos for Android` artifact (7-day retention) |
+| Emulator | `.github/workflows/emulator.yml` | Push touching `emulator/**` or `emulator.yml`; or manual (`store`: takes the pictures for Google Play) | Builds/caches `android-x64` release APK wired to `serve_fake_drime.dart`, runs `emulator/run.sh` + `emulator/drive.py`, uploads screenshots, UI text dumps, `drime.log`, `emulator.log`, and `logcat.txt` |
 | Drime live check | `.github/workflows/drime-live.yml` | Push / manual | Tests `mobile/lib/drime/` against the real Drime account (`TEST_TOKEN_DRIME` secret) — prints counts/booleans only (public repo) |
 
 ## Verification status
@@ -114,3 +115,16 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 - Phone and Drime copies in the folders of other devices are matched by name and size only for showing, never for deleting or freeing.
 - Two Android phones that both use the assistants share one folder there, as two iPhones do.
 - Not tried with two real phones yet.
+
+## Google Play (#42 to #60)
+
+- Everything for the store is in [`docs/play-store/`](docs/play-store/README.md), with a list of what only the owner can do. Nothing is published.
+- One switch makes the build for the store: `FOTOS_STORE=play` in the environment (Gradle) and as `--dart-define` (`isFromPlay` in `app_update.dart`). It has no update check and no link to the website's start page.
+- `scripts/play_check.py` holds the list of permissions. A package that brings a new one stops the build for the store.
+- Photos: `askForPhotos` shows the app's own page before Android's question. "Not now" is kept (`StoreKey.photosNotNow`) and nothing asks again by itself.
+- Faces are only looked for after a yes (`SmartStore.mayFindPeople`, table `choice`). Who had people before the question keeps them, and is asked once; until then no new faces are looked for. Without a yes a picture is marked `without_faces` and
+  looked at again after one.
+- Shared albums: whom somebody blocks and what they hide is in `shared-hidden.json` and, one file per device, in `Fotos/Shared/shared-hidden-<device>.json` in Drime, in the iPhone app's format. Never lose it: a blocked person would come back.
+- No foreground service starts by itself. A backup started with a tap is a user-initiated job (Android 14 on).
+- Casting and the backup by the name of the Wi-Fi are gone, with the permissions they needed.
+- The pages the app links to are in `fotos-website` under `/android/` (pull request 4 there). They go online with the next version; until then the links in a build from here lead nowhere.

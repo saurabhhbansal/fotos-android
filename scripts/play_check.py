@@ -37,8 +37,8 @@ PERMISSIONS = {
 }
 # Addresses that have no place in a build from the store: it is updated by Google Play alone
 FOREIGN = [b'api.github.com', b'dontkillmyapp.com']
-# Google Play: what a phone downloads may be 200 MB at most, not counting separate asset packs
-LARGEST = 200 * 1000 * 1000
+# Google Play: what a phone downloads of the app may be 500 MB at most (answer/9859372, 31 December 2026)
+LARGEST = 500 * 1000 * 1000
 
 failed = False
 
