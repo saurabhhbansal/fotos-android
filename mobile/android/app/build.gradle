@@ -47,8 +47,6 @@ android {
 
   sourceSets {
     main.java.srcDirs += 'src/main/kotlin'
-    // tips through Google's billing, or nothing of it
-    main.java.srcDirs += isForPlay ? 'src/play/kotlin' : 'src/open/kotlin'
   }
 
   buildFeatures {
@@ -121,10 +119,6 @@ dependencies {
   implementation libs.onnxruntime
   implementation libs.exifinterface
   implementation libs.kotlinx.serialization.json
-
-  if (isForPlay) {
-    implementation libs.play.billing
-  }
 
   ksp libs.glide.ksp
   coreLibraryDesugaring libs.desugar.jdk.libs

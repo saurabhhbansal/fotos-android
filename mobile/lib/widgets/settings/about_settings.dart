@@ -4,13 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart' hide Store;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/drime/app_update.dart';
-import 'package:immich_mobile/drime/tips.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/widgets/common/immich_logo.dart';
 import 'package:immich_mobile/widgets/common/immich_title_text.dart';
 import 'package:immich_mobile/widgets/settings/delete_account_page.dart';
-import 'package:immich_mobile/widgets/settings/tips_page.dart';
 import 'package:immich_ui/immich_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -77,15 +75,6 @@ class AboutSettings extends HookConsumerWidget {
           subtitle: isFromPlay ? context.t.about_support_description : context.t.about_report_description,
           onTap: () => open(fotosReportPage),
         ),
-        // (none when Google Play has nothing to sell to this person)
-        if (isFromPlay && ref.watch(tipsProvider.select((tips) => tips.products.isNotEmpty)))
-          SettingListTile(
-            leading: const Icon(Icons.favorite_border_rounded),
-            title: context.t.tips,
-            subtitle: context.t.tips_description,
-            onTap: () =>
-                unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TipsPage()))),
-          ),
         SettingListTile(
           leading: const Icon(Icons.privacy_tip_outlined),
           title: context.t.about_privacy,

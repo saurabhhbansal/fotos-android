@@ -24,7 +24,6 @@ No passwords here: the repository is public. They go only into Play Console, App
 > 4. FREE UP SPACE: picture at the top right, "Free Up Space". Only photos whose backup Drime confirmed.
 > 5. DELETE ACCOUNT: picture at the top right, "About", "Delete Drime account…". The account belongs to Drime; the page says what is lost and opens Drime's own page for it.
 > 6. LOCKED FOLDER: Library, "Locked folder". Opens with a code or fingerprint.
-> 7. TIPS: picture at the top right, "About", "Support". One-time products that can be bought again. They unlock nothing.
 >
 > AI ASSISTANTS (Settings) need the person's own Cloudflare account and are optional; they can't be tried without one.
 
