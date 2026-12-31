@@ -199,15 +199,20 @@ class ImmichAppBarDialog extends HookConsumerWidget {
             InkWell(
               onTap: () {
                 ContextHelper(context).pop();
-                unawaited(launchUrl(Uri.parse(fotosWebsite), mode: LaunchMode.externalApplication));
+                unawaited(
+                  launchUrl(Uri.parse(isFromPlay ? fotosSupport : fotosWebsite), mode: LaunchMode.externalApplication),
+                );
               },
-              child: Text('Website', style: context.textTheme.bodySmall),
+              child: Text(
+                isFromPlay ? context.t.about_support : context.t.about_website,
+                style: context.textTheme.bodySmall,
+              ),
             ),
             const SizedBox(width: 20, child: Text("•", textAlign: TextAlign.center)),
             InkWell(
               onTap: () {
                 ContextHelper(context).pop();
-                unawaited(launchUrl(Uri.parse(fotosSource), mode: LaunchMode.externalApplication));
+                unawaited(launchUrl(Uri.parse(fotosSourcePage), mode: LaunchMode.externalApplication));
               },
               child: Text(context.t.profile_drawer_github, style: context.textTheme.bodySmall),
             ),

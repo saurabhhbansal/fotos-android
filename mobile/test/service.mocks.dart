@@ -16,8 +16,6 @@ import 'package:immich_mobile/services/auth.service.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
 import 'package:immich_mobile/services/cleanup.service.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
-import 'package:immich_mobile/services/gcast.service.dart';
-import 'package:immich_mobile/services/network.service.dart';
 import 'package:immich_mobile/services/secure_storage.service.dart';
 import 'package:immich_mobile/services/server_info.service.dart';
 import 'package:immich_mobile/services/toast.service.dart';
@@ -25,8 +23,6 @@ import 'package:immich_mobile/services/widget.service.dart';
 import 'package:mocktail/mocktail.dart';
 
 class MockApiService extends Mock implements ApiService {}
-
-class MockNetworkService extends Mock implements NetworkService {}
 
 class MockAppSettingService extends Mock implements AppSettingsService {}
 
@@ -43,8 +39,6 @@ class MockAssetService extends Mock implements AssetService {}
 class MockUserService extends Mock implements UserService {}
 
 class MockRemoteAlbumService extends Mock implements RemoteAlbumService {}
-
-class MockGCastService extends Mock implements GCastService {}
 
 class MockForegroundUploadService extends Mock implements ForegroundUploadService {}
 

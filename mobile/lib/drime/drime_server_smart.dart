@@ -177,10 +177,25 @@ extension _Smart on DrimeServer {
 
   // Calls
 
-  /// People in Drime: whether they are kept there, and what is there
+  /// People: whether they may be looked for, whether they are kept in Drime, and what is there
   Future<void> _peopleCopy(HttpRequest request) async {
-    final copy = _smart?.copy;
-    switch ((await DrimeServer._body(request))['action']) {
+    final smart = _smart;
+    final copy = smart?.copy;
+    final body = await DrimeServer._body(request);
+    switch (body['action']) {
+      case 'allow':
+        await smart?.allowPeople(true, isKept: body['isKept'] == true);
+      case 'refuse':
+        await smart?.allowPeople(false);
+      case 'forget':
+        await smart?.erasePeople();
+        // names in what assistants can take back, and the portraits
+        await _agentSide.forget();
+        if (_portraits.existsSync()) {
+          await _portraits.delete(recursive: true);
+        }
+        _tellChange();
+        _agents?.libraryChanged();
       case 'keep':
         await copy?.keepPeople(true);
         unawaited(_smart?.run());
@@ -192,6 +207,10 @@ extension _Smart on DrimeServer {
     }
     final now = copy?.people;
     await DrimeServer._reply(request, {
+      // null: nobody has answered yet
+      'isAllowed': smart?.store.mayFindPeople,
+      'canFind': smart != null,
+      'isAnyoneKnown': smart?.store.hasPeople ?? false,
       'isPossible': copy != null,
       'isKept': now?.kept ?? false,
       'isErasing': now?.erasing ?? false,

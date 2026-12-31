@@ -111,7 +111,6 @@ class MediaTrashDelegate(
       // Same order as AssetType from Dart.
       1 -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
       2 -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-      3 -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
       else -> MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
     }
 

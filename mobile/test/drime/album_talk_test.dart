@@ -129,7 +129,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '');
     expect(find.text('Hello'), findsOneWidget);
-    await tester.tap(find.byType(PopupMenuButton<void>));
+    await tester.tap(find.byType(PopupMenuButton<void>).last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete comment'));
     await tester.pumpAndSettle();

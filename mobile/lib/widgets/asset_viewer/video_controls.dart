@@ -6,11 +6,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/colors.dart';
 import 'package:immich_mobile/extensions/duration_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
-import 'package:immich_mobile/models/cast/cast_manager_state.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/video_player_provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/viewer_sound.provider.dart';
-import 'package:immich_mobile/providers/cast.provider.dart';
 import 'package:immich_mobile/widgets/asset_viewer/animated_play_pause.dart';
 
 class VideoControls extends ConsumerStatefulWidget {
@@ -59,40 +57,17 @@ class _VideoControlsState extends ConsumerState<VideoControls> {
     }
   }
 
-  void _toggle(bool isCasting) {
-    if (isCasting) {
-      ref.read(castProvider.notifier).toggle();
-      return;
-    }
+  void _toggle() => ref.read(_provider.notifier).toggle();
 
-    ref.read(_provider.notifier).toggle();
-  }
-
-  void _onSeek(bool isCasting, double value) {
-    final seekTo = Duration(microseconds: value.toInt());
-
-    if (isCasting) {
-      ref.read(castProvider.notifier).seekTo(seekTo);
-      return;
-    }
-
-    ref.read(_provider.notifier).seekTo(seekTo);
-  }
+  void _onSeek(double value) => ref.read(_provider.notifier).seekTo(Duration(microseconds: value.toInt()));
 
   @override
   Widget build(BuildContext context) {
-    final cast = ref.watch(castProvider);
-    final isCasting = cast.isCasting;
-
-    final (position, duration) = isCasting
-        ? ref.watch(castProvider.select((c) => (c.currentTime, c.duration)))
-        : ref.watch(_provider.select((v) => (v.position, v.duration)));
+    final (position, duration) = ref.watch(_provider.select((v) => (v.position, v.duration)));
 
     final videoStatus = ref.watch(_provider.select((v) => v.status));
-    final isPlaying = isCasting
-        ? cast.castState == CastState.playing
-        : videoStatus == VideoPlaybackStatus.playing || videoStatus == VideoPlaybackStatus.buffering;
-    final isFinished = !isCasting && videoStatus == VideoPlaybackStatus.completed;
+    final isPlaying = videoStatus == VideoPlaybackStatus.playing || videoStatus == VideoPlaybackStatus.buffering;
+    final isFinished = videoStatus == VideoPlaybackStatus.completed;
 
     ref.listen(assetViewerProvider.select((v) => v.showingControls), (prev, showing) {
       if (showing && prev != showing) {
@@ -123,7 +98,7 @@ class _VideoControlsState extends ConsumerState<VideoControls> {
                         playing: isPlaying,
                         shadows: VideoControls._controlShadows,
                       ),
-                onPressed: () => _toggle(isCasting),
+                onPressed: _toggle,
               ),
               const Spacer(),
               IgnorePointer(
@@ -137,21 +112,18 @@ class _VideoControlsState extends ConsumerState<VideoControls> {
                   ),
                 ),
               ),
-              if (isCasting)
-                const SizedBox(width: 12)
-              else
-                IconButton(
-                  tooltip: isMuted ? context.t.video_sound_on : context.t.video_sound_off,
-                  icon: Icon(
-                    isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                    color: Colors.white,
-                    shadows: VideoControls._controlShadows,
-                  ),
-                  onPressed: () {
-                    _hideTimer.reset();
-                    ref.read(viewerMutedProvider.notifier).toggle();
-                  },
+              IconButton(
+                tooltip: isMuted ? context.t.video_sound_on : context.t.video_sound_off,
+                icon: Icon(
+                  isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                  color: Colors.white,
+                  shadows: VideoControls._controlShadows,
                 ),
+                onPressed: () {
+                  _hideTimer.reset();
+                  ref.read(viewerMutedProvider.notifier).toggle();
+                },
+              ),
             ],
           ),
           Slider(
@@ -164,7 +136,7 @@ class _VideoControlsState extends ConsumerState<VideoControls> {
             padding: EdgeInsets.zero,
             onChangeStart: (_) => notifier.hold(),
             onChangeEnd: (_) => notifier.release(),
-            onChanged: isLoaded ? (value) => _onSeek(isCasting, value) : null,
+            onChanged: isLoaded ? _onSeek : null,
           ),
         ],
       ),

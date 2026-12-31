@@ -260,12 +260,32 @@ class SmartIndex {
   ({int all, int done}) get progress {
     final done = store.done();
     final all = _open;
-    return (all: all.length, done: all.where((item) => _isSame(done[item.entry.id], item)).length);
+    final withFaces = mayFindPeople;
+    return (all: all.length, done: all.where((item) => _isSame(done[item.entry.id], item, withFaces)).length);
+  }
+
+  bool get mayFindPeople => store.mayFindPeople ?? false;
+
+  /// The person's answer. Without a yes, people who are known stay as they are and nothing new is looked at.
+  Future<void> allowPeople(bool isAllowed, {bool isKept = false}) async {
+    store.setMayFindPeople(isAllowed);
+    await copy?.keepPeople(isAllowed && isKept);
+    unawaited(run());
+  }
+
+  /// Everything about people, here and in Drime (there as soon as it can be reached)
+  Future<void> erasePeople() async {
+    await allowPeople(false);
+    store.forgetPeople();
+    await copy?.erasePeople();
   }
 
   /// The content of a photo on the phone is its number, so its size says nothing more.
-  static bool _isSame(({int size, int edge})? done, DrimeItem item) =>
-      done != null && done.edge > 0 && (item.entry.id < 0 || done.size == item.entry.size);
+  static bool _isSame(({int size, int edge, bool withFaces})? done, DrimeItem item, bool withFaces) =>
+      done != null &&
+      done.edge > 0 &&
+      (item.entry.id < 0 || done.size == item.entry.size) &&
+      (done.withFaces || !withFaces);
 
   /// Goes on until there is nothing left to do, or it is no good moment.
   Future<void> run() {
@@ -307,11 +327,12 @@ class SmartIndex {
     }
     final localIds = phone.localIds();
     _forgetGone(localIds);
+    final withFaces = mayFindPeople;
     final due = [
       for (final item in _open)
         if (!_failed.contains(item.entry.id))
           if (done[item.entry.id] case final before
-              when !_isSame(before, item) ||
+              when !_isSame(before, item, withFaces) ||
                   // seen only as a small picture, and now the photo itself is here
                   before!.edge < 1000 && localIds.containsKey(item.checksum))
             item,
@@ -407,7 +428,8 @@ class SmartIndex {
   Future<bool> _look(DrimeItem item, String? localId) async {
     final source = await sourceOf(item, localId);
     final picture = source == null ? null : await phone.pixels(source, _edge);
-    final seen = picture == null ? null : await looker.look(picture);
+    final withFaces = mayFindPeople;
+    final seen = picture == null ? null : await looker.look(picture, withFaces: withFaces);
     if (seen == null || _isClosed) {
       return false;
     }
@@ -419,6 +441,8 @@ class SmartIndex {
       localId != null && edge < _edge ? _edge : edge,
       seen,
       checksum: item.checksum.startsWith('drime:') ? null : item.checksum,
+      // (it may have been taken back meanwhile)
+      withFaces: withFaces && mayFindPeople,
     );
     return true;
   }
@@ -460,13 +484,19 @@ class SmartIndex {
   // People
 
   Future<void> sortPeople() async {
+    if (!mayFindPeople) {
+      return;
+    }
     final open = {for (final item in _open) item.entry.id};
     final faces = store.faces().where((face) => open.contains(face.photo)).toList();
     final people = store.people();
     if (faces.isEmpty) {
       return;
     }
-    store.apply(await _sort(faces, people), now());
+    final changes = await _sort(faces, people);
+    if (mayFindPeople) {
+      store.apply(changes, now());
+    }
   }
 
   /// On its own, because an isolate gets everything around it as well

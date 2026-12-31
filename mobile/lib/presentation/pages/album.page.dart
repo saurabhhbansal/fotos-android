@@ -14,6 +14,7 @@ import 'package:immich_mobile/providers/shared_albums.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/common/immich_sliver_app_bar.dart';
 import 'package:immich_mobile/widgets/common/immich_toast.dart';
+import 'package:immich_mobile/widgets/sharing/shared_invitations.dart';
 
 @RoutePage()
 class AlbumsPage extends ConsumerStatefulWidget {
@@ -92,9 +93,24 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
                 ),
               ],
             ),
+            if (ref.watch(sharedHiddenProvider).valueOrNull?.hidden.isNotEmpty ?? false)
+              PopupMenuButton<void>(
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    onTap: () => unawaited(
+                      Navigator.of(
+                        context,
+                        rootNavigator: true,
+                      ).push(MaterialPageRoute<void>(builder: (_) => const SharedHiddenPage())),
+                    ),
+                    child: Text(context.t.shared_hidden_title),
+                  ),
+                ],
+              ),
           ],
           showUploadButton: false,
         ),
+        const SliverToBoxAdapter(child: SharedInvitations()),
         AlbumSelector(
           onAlbumSelected: (album) {
             unawaited(context.router.push(RemoteAlbumRoute(album: album)));

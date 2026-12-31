@@ -1,4 +1,6 @@
-"""Makes the pictures: python3 pictures.py <folder>. phone/ goes to the emulator, drime/<phone>/ into the small Drime."""
+"""Makes the pictures: python3 pictures.py <folder>. phone/ goes to the emulator, drime/<phone>/ into the small Drime.
+
+python3 pictures.py <folder> <photos>: for the pictures in Google Play, from a folder of free photos instead of made-up ones."""
 import colorsys
 import io
 import os
@@ -33,6 +35,33 @@ def write(folder, name, data):
     with open(f'{out}/{folder}/{name}', 'wb') as file:
         file.write(data)
 
+
+def photo(path, taken):
+    """A free photo as a camera would have written it"""
+    image = Image.open(path).convert('RGB')
+    exif = Image.Exif()
+    exif[0x010F], exif[0x0110], exif[0x0132] = 'Fotos', 'Camera', taken
+    exif.get_ifd(0x8769).update({0x9003: taken, 0x9010: '+00:00', 0x9011: '+00:00'})
+    data = io.BytesIO()
+    image.save(data, 'JPEG', quality=90, exif=exif)
+    image.thumbnail((640, 640))
+    small = io.BytesIO()
+    image.save(small, 'WEBP', quality=85)
+    return data.getvalue(), small.getvalue()
+
+
+if len(sys.argv) > 2:
+    photos = sorted(name for name in os.listdir(sys.argv[2]) if name.endswith('.jpg'))
+    for i, name in enumerate(photos):
+        path = os.path.join(sys.argv[2], name)
+        if i < 21:
+            # a few days with several photos each: a full screen
+            write('phone', f'PXL_{i + 1:04}.jpg', photo(path, f'2026:12:{20 - i // 7 * 2:02} 1{i % 7}:30:00')[0])
+        else:
+            data, small = photo(path, '2026:10:01 12:00:00')
+            write('drime/Tablet', f'IMG_{i + 1:04}.jpg', data)
+            write('drime/Tablet', f'IMG_{i + 1:04}.jpg.small', small)
+    sys.exit()
 
 for i in range(24):
     data, small = picture(i, i / 24, f'Drime {i + 1}', f'2026:10:{i % 28 + 1:02} 12:00:00')

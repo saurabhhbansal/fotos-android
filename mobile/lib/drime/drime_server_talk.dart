@@ -34,7 +34,7 @@ extension _Talk on DrimeServer {
     return DrimeServer._reply(request, {
       'problem': problem,
       'comments': [
-        for (final comment in talk.of(folder))
+        for (final comment in talk.of(folder).where((comment) => !shared.hidesComment(comment.id, comment.user)))
           {
             'id': comment.id,
             'photo': DrimeServer.assetId(comment.entry),

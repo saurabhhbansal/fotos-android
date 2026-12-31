@@ -9,6 +9,7 @@ import 'package:immich_mobile/constants/locales.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/config/app_config.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
+import 'package:immich_mobile/drime/app_update.dart';
 import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
@@ -31,6 +32,7 @@ import 'package:immich_mobile/theme/theme_data.dart';
 import 'package:immich_mobile/utils/fallback_localizations.dart';
 import 'package:immich_mobile/widgets/common/immich_logo.dart';
 import 'package:immich_mobile/widgets/common/immich_title_text.dart';
+import 'package:immich_mobile/widgets/common/people_consent.dart';
 import 'package:logging/logging.dart';
 import 'package:url_launcher/url_launcher.dart' show LaunchMode, launchUrl;
 
@@ -170,11 +172,8 @@ class _BottomPanelState extends State<_BottomPanel> {
           children: [
             _ActionLink(
               icon: Icons.bug_report_outlined,
-              label: context.t.profile_drawer_github,
-              onTap: () => launchUrl(
-                Uri.parse('https://github.com/saurabhhbansal/fotos-android/issues'),
-                mode: LaunchMode.externalApplication,
-              ),
+              label: isFromPlay ? context.t.about_support : context.t.profile_drawer_github,
+              onTap: () => launchUrl(Uri.parse(fotosReportPage), mode: LaunchMode.externalApplication),
             ),
             _ActionLink(
               icon: Icons.share_outlined,
@@ -320,24 +319,9 @@ class SplashScreenPageState extends ConsumerState<SplashScreenPage> {
 
       unawaited(
         authNotifier
-            .setOpenApiServiceEndpoint()
-            .catchError((Object error, StackTrace stackTrace) {
-              log.warning('Failed to resolve server endpoint', error, stackTrace);
-              return null;
-            })
-            .then((_) async {
-              if (Store.tryGet(StoreKey.accessToken) != accessToken) {
-                return false;
-              }
-              await authNotifier.saveAuthInfo(accessToken: accessToken);
-              return true;
-            })
+            .saveAuthInfo(accessToken: accessToken)
             .then(
-              (sessionResumed) async {
-                if (!sessionResumed) {
-                  return;
-                }
-
+              (_) async {
                 try {
                   wsProvider.connect();
                   unawaited(infoProvider.getServerInfo());
@@ -392,7 +376,11 @@ class SplashScreenPageState extends ConsumerState<SplashScreenPage> {
     if (mounted && context.router.current.name == SplashScreenRoute.name) {
       // the question whether to back up waits for its answer
       final consent = SettingsRepository.instance.appConfig.backup.decided ? null : const BackupConsentRoute();
+      final navigator = context.router.root.navigatorKey.currentState;
       unawaited(context.router.replaceAll([const TabShellRoute(), ?widget.deepLink, ?consent, ?reconnect]));
+      if (navigator != null && widget.deepLink == null && consent == null && reconnect == null) {
+        unawaited(askAboutPeopleOnce(navigator));
+      }
     }
   }
 

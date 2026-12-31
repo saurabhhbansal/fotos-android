@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# run.sh <apk>: starts the emulator, the small Drime and drive.py. See README.md.
+# run.sh <apk> [folder of free photos]: starts the emulator, the small Drime and drive.py. See README.md.
 set -euo pipefail
 apk=$(realpath "$1")
+photos=${2:+$(realpath "$2")}
 cd "$(dirname "$0")"
 sdk=${ANDROID_HOME:?}
 image="system-images;android-35;google_apis;x86_64"
@@ -10,7 +11,11 @@ export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PA
 export ANDROID_AVD_HOME="$HOME/.android/avd"
 rm -rf out && mkdir -p out "$ANDROID_AVD_HOME"
 
-python3 pictures.py pictures
+rm -rf pictures
+python3 pictures.py pictures ${photos:+"$photos"}
+if [ -n "$photos" ]; then
+  export FOTOS_STEPS=store PHOTOS_PER_DAY=7
+fi
 yes 2>/dev/null | sdkmanager --install platform-tools emulator "$image" >/dev/null || true
 echo no | avdmanager create avd --force -n fotos -k "$image" -d pixel_7 >/dev/null
 # enough room to bring photos back: the app leaves 10 GB free
@@ -50,6 +55,8 @@ start() {
 
   adb reverse tcp:18080 tcp:18080
   adb reverse tcp:18081 tcp:18081
+  # Google Play takes no picture that is more than twice as high as wide
+  [ -z "$photos" ] || adb shell wm size 1080x1920
   adb shell settings put global window_animation_scale 0
   adb shell settings put global transition_animation_scale 0
   adb shell settings put secure immersive_mode_confirmations confirmed
@@ -62,6 +69,10 @@ start() {
   done
   adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null
   adb install -g "$apk" >/dev/null
+  # the photos are asked for in the app
+  for right in READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_MEDIA_VISUAL_USER_SELECTED ACCESS_MEDIA_LOCATION; do
+    adb shell pm revoke dev.saurabhbansal.fotos "android.permission.$right"
+  done
   adb shell appops set dev.saurabhbansal.fotos MANAGE_MEDIA allow
   adb logcat -c
   adb logcat -v time >out/logcat.txt &

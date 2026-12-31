@@ -7,6 +7,7 @@ import 'package:immich_mobile/extensions/datetime_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/album_talk.provider.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
+import 'package:immich_mobile/widgets/sharing/shared_report.dart';
 
 /// Initials in a circle
 class AlbumMateAvatar extends StatelessWidget {
@@ -248,10 +249,26 @@ class _CommentsState extends ConsumerState<_Comments> {
             ],
           )
         else
-          const SizedBox(width: 12),
+          PopupMenuButton<void>(
+            itemBuilder: (_) => [
+              PopupMenuItem(onTap: () => unawaited(_report(comment)), child: Text(context.t.shared_report_ask)),
+            ],
+          ),
       ],
     ),
   );
+
+  Future<void> _report(AlbumComment comment) async {
+    final isDone = await SharedReportPage.ofPhoto(
+      context,
+      widget.album,
+      widget.photo,
+      comment: (id: comment.id, text: comment.text ?? ''),
+    );
+    if (isDone && mounted) {
+      await _try(() => _talk.refresh(photo: widget.photo));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

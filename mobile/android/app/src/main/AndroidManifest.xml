@@ -10,20 +10,22 @@
   <uses-permission android:name="android.permission.MANAGE_MEDIA" />
   <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
   <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
-  <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
   <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
   <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
-  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
   <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
-  <!-- Foreground service permission -->
-  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+  <!-- A backup started with a tap: a foreground service up to Android 13 (which knows no permission for its kind) -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" android:maxSdkVersion="33"
+    tools:replace="android:maxSdkVersion" />
   <!-- a backup started with a tap, Android 14 and later -->
   <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+
+  <!-- The map's package asks for these. Fotos needs neither: "my location" on the map takes the approximate place. -->
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
+  <uses-feature android:name="android.hardware.wifi" tools:node="remove" />
 
   <application android:label="@string/app_name" android:name=".ImmichApp"
     android:icon="@mipmap/ic_launcher" android:requestLegacyExternalStorage="true"
@@ -35,7 +37,12 @@
       android:directBootAware="false"
       android:enabled="@bool/enable_system_foreground_service_default"
       android:exported="false"
-      android:foregroundServiceType="dataSync|shortService" />
+      android:foregroundServiceType="dataSync"
+      tools:replace="android:foregroundServiceType" />
+
+    <!-- Never runs in the foreground: the place is only asked for while the map is open -->
+    <service android:name="com.baseflow.geolocator.GeolocatorLocationService"
+      tools:remove="android:foregroundServiceType" />
 
     <service android:name=".background.BackupJobService" android:exported="false"
       android:permission="android.permission.BIND_JOB_SERVICE" />

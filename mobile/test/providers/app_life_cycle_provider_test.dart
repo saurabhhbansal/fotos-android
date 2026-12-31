@@ -50,9 +50,6 @@ class TestAuthNotifier extends AuthNotifier {
       isAuthenticated: true,
     );
   }
-
-  @override
-  Future<String?> setOpenApiServiceEndpoint() async => 'http://test-server.com';
 }
 
 class TestWebsocketNotifier extends WebsocketNotifier {
