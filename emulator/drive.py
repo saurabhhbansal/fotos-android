@@ -1,6 +1,7 @@
 """Uses the app as a person would and checks what comes of it. Started by run.sh."""
 import hashlib
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -619,6 +620,77 @@ def run(*steps):
             fresh()
 
 
+def store_bar():
+    """A quiet status bar"""
+    shell('settings put global sysui_demo_allowed 1')
+    for command in ('enter', 'clock -e hhmm 0941', 'notifications -e visible false', 'battery -e level 100 -e plugged false',
+                    'network -e wifi show -e level 4 -e fully true', 'network -e mobile hide'):
+        shell(f'am broadcast -a com.android.systemui.demo -e command {command}')
+    time.sleep(1)
+
+
+def store():
+    """The pictures for the entry in Google Play (docs/play-store/listing.md), with free photos"""
+    shell(f'monkey -p {APP} -c android.intent.category.LAUNCHER 1')
+    wait('Sign in with Drime', 90)
+    tap('Use an access token')
+    press(next(node for node in nodes() if node[2].get('class') == 'android.widget.EditText'))
+    shell('input text access-1')
+    time.sleep(1)
+    tap('^Connect$')
+    tap('^Continue$', 60)
+    tap('^Allow all$')
+    wait('Add this phone to your library', 60)
+    press(seek('^Back up this phone', 4))
+    wait('^Group people in your photos', 30)
+    if find('^Group people in your photos'):
+        press(seek('^Group people$', 4))
+    fresh()
+    if node := find('^Group people$'):
+        press(node)
+    if len(backed_up()) == 0:
+        tap('Backup|cloud|Back up')
+        seek('^Enable backup')
+        turn()
+    until(lambda: len(backed_up()) >= 21, 240)
+    fresh()
+    store_bar()
+    shot('store-photos')
+    scroll()
+    shot('store-photos-more')
+    fresh()
+    # the second photo of the first day
+    shell('input tap 405 620')
+    time.sleep(4)
+    shot('store-photo')
+    tap('^Edit$', 10)
+    time.sleep(3)
+    tap('^Looks$', 10)
+    time.sleep(2)
+    shot('store-editor')
+    fresh()
+    tap('Backup|cloud|Back up')
+    time.sleep(3)
+    shot('store-backup')
+    back()
+    account()
+    tap('^Free Up Space')
+    time.sleep(2)
+    press(seek('^Custom date', 4))
+    tap('^OK$', 10)
+    press(seek('^Continue', 5))
+    time.sleep(6)
+    shot('store-free-up')
+    fresh()
+    for tab in ('Search', 'Library'):
+        tap(f'^{tab}')
+        time.sleep(4)
+        shot(f'store-{tab.lower()}')
+
+
+if os.environ.get('FOTOS_STEPS') == 'store':
+    run(store)
+    sys.exit(1 if failed else 0)
 run(sign_in, without_backup, look_around, back_up, folder_pages, home, edit, home, collections, settings, people_in_drime, assistants, search, hide, locked_folder, home, free_up, bring_back, duplicates, trash, fresh, leave_after_tap, leave_by_itself, stop_in_notification)
 check('nothing was asked of Drime that it does not know', not drime()['refused'], len(drime()['refused']))
 log = (OUT / 'logcat.txt').read_text(errors='replace')
