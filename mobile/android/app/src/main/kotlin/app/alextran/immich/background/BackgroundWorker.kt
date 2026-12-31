@@ -61,9 +61,19 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
     private val activeWorker = AtomicReference<BackgroundWorker?>(null)
   }
 
+  /// Only looks at pictures. A backup goes first.
+  private val isLook = tags.contains(BackgroundWorkerApiImpl.LOOK_TAG)
+
   override fun startWork(): ListenableFuture<Result> {
     if (BackupHold.isRunning) {
-      return hold()
+      return if (isLook) Futures.immediateFuture(Result.success()) else hold()
+    }
+
+    val active = activeWorker.get()
+    if (!isLook && active != null && active.isLook) {
+      Log.i(TAG, "Pictures are being looked at, taking over in a moment")
+      active.close()
+      return Futures.immediateFuture(Result.retry())
     }
 
     if (!activeWorker.compareAndSet(null, this)) {
@@ -84,7 +94,9 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
         loader.startInitialization(ctx)
       }
 
-      showNotification()
+      if (!isLook) {
+        showNotification()
+      }
 
       loader.ensureInitializationCompleteAsync(ctx, null, Handler(Looper.getMainLooper())) {
         if (isStopped || isComplete) {
@@ -125,7 +137,11 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
    * This method acts as a bridge between the native Android background task system and Flutter.
    */
   override fun onInitialized() {
-    flutterApi?.onAndroidUpload(maxMinutesArg = RUN_MINUTES) { handleHostResult(it) }
+    if (isLook) {
+      flutterApi?.onAndroidLook(maxMinutesArg = RUN_MINUTES) { handleHostResult(it) }
+    } else {
+      flutterApi?.onAndroidUpload(maxMinutesArg = RUN_MINUTES) { handleHostResult(it) }
+    }
   }
 
   /** As a foreground service only for a backup that somebody started with a tap (Google Play) */
@@ -258,7 +274,11 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
       onSuccess = { run ->
         val needsRetry = run == BackgroundRun.RETRY
         if (run == BackgroundRun.MORE) {
-          BackgroundWorkerApiImpl.enqueueBackgroundWorker(ctx, isNext = true)
+          if (isLook) {
+            BackgroundWorkerApiImpl.enqueueLookWorker(ctx, isNext = true)
+          } else {
+            BackgroundWorkerApiImpl.enqueueBackgroundWorker(ctx, isNext = true)
+          }
         }
         // The connected worker cannot enqueue itself while it is running, so it retries in place
         if (needsRetry && !tags.contains(BackgroundWorkerApiImpl.RETRY_TAG)) {

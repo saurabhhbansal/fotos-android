@@ -36,11 +36,20 @@ typedef PhonePhoto = ({
   bool isExcluded,
 });
 
+/// Whether it is a good moment. `isOpen`: the app is in front
+typedef PhoneMoment = ({bool isCharging, bool isSaving, bool isHot, bool isOpen});
+
+/// Why pictures wait to be looked at
+enum SmartWait { saving, heat, charger, wifi, connection }
+
+/// How far it is. `perPicture`: how long one takes, if known
+typedef SmartProgress = ({int all, int done, int failed, bool isWorking, SmartWait? wait, Duration? perPicture});
+
 /// What the phone does for it
 abstract interface class SmartPhone {
   Future<Pixels?> pixels(SmartSource source, int edge);
   Future<Uint8List?> jpeg(SmartSource source, int size, {List<double>? part});
-  Future<({bool isCharging, bool isSaving, bool isHot})> state();
+  Future<PhoneMoment> state();
 
   /// The photos of this phone by the SHA-256 (base64) of their content
   Map<String, String> localIds();
@@ -52,11 +61,14 @@ abstract interface class SmartPhone {
   List<String> leftOut();
 }
 
-/// Looks at every open photo of the library once: all of them while the phone charges, else a few of the newest a day
-/// (`VisionIndexer.swift`). Hidden ones are left alone.
+/// Looks at every open photo of the library once: all of them while the phone charges, else a few of the last weeks a day,
+/// and only with the app open (`VisionIndexer.swift`). Hidden ones are left alone.
 class SmartIndex {
   static const _aDay = 200;
-  static const _edge = 1920;
+  static const _recent = Duration(days: 30);
+
+  /// People at the back of a group are a few dozen pixels across in it. The rest is read from a smaller copy.
+  static const _edge = 2560;
 
   /// People are sorted after so many pictures, so that the first ones show up soon
   static const _portion = 300;
@@ -96,6 +108,9 @@ class SmartIndex {
   Timer? _again;
   bool _isClosed = false;
   final Set<int> _failed = {};
+  bool _isWorking = false;
+  SmartWait? _wait;
+  Duration? _perPicture;
 
   SmartIndex({
     required this.store,
@@ -257,11 +272,37 @@ class SmartIndex {
   }
 
   /// Of the photos that are looked at: how many there are, and how many are done
-  ({int all, int done}) get progress {
+  SmartProgress get progress {
     final done = store.done();
     final all = _open;
     final withFaces = mayFindPeople;
-    return (all: all.length, done: all.where((item) => _isSame(done[item.entry.id], item, withFaces)).length);
+    return (
+      all: all.length,
+      done: all.where((item) => _isSame(done[item.entry.id], item, withFaces)).length,
+      failed: all.where((item) => _failed.contains(item.entry.id)).length,
+      isWorking: _isWorking,
+      wait: _wait,
+      perPicture: _perPicture,
+    );
+  }
+
+  bool get isOn => store.isOn;
+
+  /// Turned off, nothing new is looked at. What is known stays.
+  void choose({bool? isOn, bool? isOnlyCharging}) {
+    if (isOn != null) {
+      store.isOn = isOn;
+    }
+    if (isOnlyCharging != null) {
+      store.isOnlyCharging = isOnlyCharging;
+    }
+    unawaited(run());
+  }
+
+  /// Those that could not be read have another try.
+  void retryFailed() {
+    _failed.clear();
+    unawaited(run());
   }
 
   bool get mayFindPeople => store.mayFindPeople ?? false;
@@ -301,6 +342,7 @@ class SmartIndex {
         changed?.call();
       }
       await _run();
+      _isWorking = false;
     }
   }
 
@@ -327,6 +369,10 @@ class SmartIndex {
     }
     final localIds = phone.localIds();
     _forgetGone(localIds);
+    _wait = null;
+    if (!isOn) {
+      return;
+    }
     final withFaces = mayFindPeople;
     final due = [
       for (final item in _open)
@@ -338,38 +384,46 @@ class SmartIndex {
             item,
     ]..sort((a, b) => a.taken.compareTo(b.taken));
     var count = 0;
-    var isOver = false;
+    SmartWait? wait;
     var isFreeNow = await isFree();
     var asked = now();
-    while (due.isNotEmpty && !_isClosed) {
+    final watch = Stopwatch();
+    while (due.isNotEmpty && !_isClosed && isOn) {
       final item = due.removeLast();
-      if (!localIds.containsKey(item.checksum)) {
+      final isHere = localIds.containsKey(item.checksum);
+      if (!isHere) {
         if (now().difference(asked) > const Duration(seconds: 30)) {
           isFreeNow = await isFree();
           asked = now();
         }
-        if (!isFreeNow) {
-          // later, on Wi-Fi; photos of this phone go on
-          isOver = true;
+        // later, on Wi-Fi; photos of this phone go on
+        if (!isFreeNow || wait == SmartWait.connection) {
+          wait ??= SmartWait.wifi;
           continue;
         }
       }
-      if (!await _isGoodMoment()) {
-        isOver = true;
+      if (await _whyNot(item) case final why?) {
+        wait = why;
         break;
       }
+      _isWorking = true;
+      watch
+        ..reset()
+        ..start();
       try {
         if (!await _look(item, localIds[item.checksum])) {
           _failed.add(item.entry.id);
           continue;
         }
       } on DrimeException {
-        isOver = true;
-        break;
+        wait = SmartWait.connection;
+        continue;
       } on IOException {
-        isOver = true;
-        break;
+        wait = SmartWait.connection;
+        continue;
       }
+      final before = _perPicture;
+      _perPicture = before == null ? watch.elapsed : (before * 9 + watch.elapsed) ~/ 10;
       _unsent++;
       if (++count % _portion == 0) {
         await sortPeople();
@@ -377,14 +431,19 @@ class SmartIndex {
         _send();
       }
     }
-    if (count > 0 && !_isClosed) {
-      await sortPeople();
+    final isAnew = wait == null && due.isEmpty && (store.sortedWith ?? PeopleSorter.model) != PeopleSorter.model;
+    if ((count > 0 || isAnew) && !_isClosed) {
+      await sortPeople(isAnew: isAnew);
       changed?.call();
     }
+    if (!_isClosed && (isAnew || store.sortedWith == null)) {
+      store.sortedWith = PeopleSorter.model;
+    }
+    _wait = wait;
     if (_unsent >= 100 || (copy?.isDue ?? false)) {
       _send();
     }
-    if (isOver && !_isClosed) {
+    if (wait != null && !_isClosed) {
       _again = Timer(_pause, () => unawaited(run()));
     }
   }
@@ -401,15 +460,22 @@ class SmartIndex {
     );
   }
 
-  Future<bool> _isGoodMoment() async {
+  /// Why this one has to wait; null: it is a good moment.
+  Future<SmartWait?> _whyNot(DrimeItem item) async {
     final state = await phone.state();
-    if (state.isSaving || state.isHot) {
-      return false;
+    if (state.isSaving) {
+      return SmartWait.saving;
+    }
+    if (state.isHot) {
+      return SmartWait.heat;
     }
     if (state.isCharging) {
-      return true;
+      return null;
     }
     // on battery
+    if (store.isOnlyCharging || !state.isOpen || now().difference(item.taken) > _recent) {
+      return SmartWait.charger;
+    }
     final today = now().toIso8601String().substring(0, 10);
     var used = 0;
     try {
@@ -419,17 +485,22 @@ class SmartIndex {
       // none yet
     }
     if (used >= _aDay) {
-      return false;
+      return SmartWait.charger;
     }
     await _budget.writeAsString(jsonEncode({'day': today, 'count': used + 1}));
-    return true;
+    return null;
   }
 
   Future<bool> _look(DrimeItem item, String? localId) async {
     final source = await sourceOf(item, localId);
     final picture = source == null ? null : await phone.pixels(source, _edge);
     final withFaces = mayFindPeople;
-    final seen = picture == null ? null : await looker.look(picture, withFaces: withFaces);
+    final known = [
+      if (withFaces)
+        for (final face in store.faces(entry: item.entry.id, withVectors: false))
+          if (face.isPlaced) face.seen,
+    ];
+    final seen = picture == null ? null : await looker.look(picture, withFaces: withFaces, known: known);
     if (seen == null || _isClosed) {
       return false;
     }
@@ -483,25 +554,28 @@ class SmartIndex {
 
   // People
 
-  Future<void> sortPeople() async {
+  /// [isAnew]: groups without a name are formed again. What somebody did by hand stays.
+  Future<void> sortPeople({bool isAnew = false}) async {
     if (!mayFindPeople) {
       return;
     }
     final open = {for (final item in _open) item.entry.id};
-    final faces = store.faces().where((face) => open.contains(face.photo)).toList();
-    final people = store.people();
-    if (faces.isEmpty) {
+    final faces = store.faces();
+    final closed = {for (final face in faces) face.photo}.difference(open);
+    if (faces.every((face) => closed.contains(face.photo))) {
       return;
     }
-    final changes = await _sort(faces, people);
+    final changes = await _sort(faces, store.people(), closed, isAnew);
     if (mayFindPeople) {
       store.apply(changes, now());
     }
   }
 
   /// On its own, because an isolate gets everything around it as well
-  static Future<PeopleChanges> _sort(List<KnownFace> faces, List<KnownPerson> people) =>
-      Isolate.run(() => const PeopleSorter(newId: SmartStore.newId).sort(faces, people));
+  static Future<PeopleChanges> _sort(List<KnownFace> faces, List<KnownPerson> people, Set<int> closed, bool isAnew) =>
+      Isolate.run(
+        () => const PeopleSorter(newId: SmartStore.newId).sort(faces, people, closed: closed, isAnew: isAnew),
+      );
 
   /// The face that shows best who somebody is
   KnownFace? faceOf(String person) {

@@ -167,6 +167,20 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     );
   }
 
+  /// On the charger, without a backup and without a connection as well: one is not needed for photos on the phone.
+  @override
+  Future<BackgroundRun> onAndroidLook(int maxMinutes) async {
+    try {
+      final isMore = DrimeService.isRunning && await DrimeService.instance.look(maxMinutes - 1);
+      return isMore ? .more : .done;
+    } catch (error, stack) {
+      _logger.warning('Could not look at pictures', error, stack);
+      return .done;
+    } finally {
+      await _cleanup();
+    }
+  }
+
   @override
   Future<void> onIosUpload(bool isRefresh, int? maxSeconds) async {
     _logger.info('iOS background upload started with maxSeconds: ${maxSeconds}s');
@@ -265,7 +279,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       // what is left of the time is for finding people and text in the pictures
       final left = (backupTimeout ?? Duration.zero) - sw.elapsed;
       if (left.inMinutes > 0 && !_isCleanedUp && DrimeService.isRunning) {
-        await DrimeService.instance.look(left.inMinutes).catchError((_) {});
+        await DrimeService.instance.look(left.inMinutes).catchError((_) => false);
       }
       return result;
     } catch (error, stack) {

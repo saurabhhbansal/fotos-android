@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:immich_mobile/drime/smart/analysis_parts.dart';
+import 'package:immich_mobile/drime/smart/fold.dart';
 import 'package:immich_mobile/drime/smart/people.dart';
 import 'package:immich_mobile/drime/smart/smart_reader.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -62,13 +63,30 @@ class SmartStore {
   void close() => _db.close();
 
   /// Whether faces may be looked for and put into groups (`FaceConsent` of the iPhone app). null: nobody has answered yet
-  bool? get mayFindPeople => switch (_db.select("SELECT value FROM choice WHERE name = 'people'").firstOrNull) {
-    final row? => row['value'] == 1,
+  bool? get mayFindPeople => _isChosen('people');
+  void setMayFindPeople(bool isAllowed) => _choose('people', isAllowed ? 1 : 0);
+
+  /// Whether pictures are looked at
+  bool get isOn => _isChosen('look') ?? true;
+  set isOn(bool isOn) => _choose('look', isOn ? 1 : 0);
+
+  bool get isOnlyCharging => _isChosen('charger') ?? false;
+  set isOnlyCharging(bool isOnly) => _choose('charger', isOnly ? 1 : 0);
+
+  /// The face model the groups were formed with
+  int? get sortedWith => _choice('sorted');
+  set sortedWith(int? model) => _choose('sorted', model!);
+
+  int? _choice(String name) =>
+      _db.select('SELECT value FROM choice WHERE name = ?', [name]).firstOrNull?['value'] as int?;
+
+  bool? _isChosen(String name) => switch (_choice(name)) {
     null => null,
+    final value => value == 1,
   };
 
-  void setMayFindPeople(bool isAllowed) =>
-      _db.execute("INSERT OR REPLACE INTO choice (name, value) VALUES ('people', ?)", [if (isAllowed) 1 else 0]);
+  void _choose(String name, int value) =>
+      _db.execute('INSERT OR REPLACE INTO choice (name, value) VALUES (?, ?)', [name, value]);
 
   bool get hasPeople => _db.select('SELECT 1 FROM face UNION ALL SELECT 1 FROM person LIMIT 1').isNotEmpty;
 
@@ -219,20 +237,26 @@ class SmartStore {
     if (!withFaces) {
       return;
     }
-    // a face that was there before keeps its person
+    // a face that was there before keeps its person: the best overlaps first, one to one
     final before = faces(entry: entry);
-    _db.execute('DELETE FROM face WHERE entry = ?', [entry]);
-    for (final face in seen.faces) {
-      final same = before.where((old) => _isSame(old, face)).firstOrNull;
-      before.remove(same);
-      _insert(entry, face, same);
+    final pairs = [
+      for (final old in before)
+        for (final face in seen.faces)
+          if (_isSame(old, face)) (old: old, face: face, share: _share(old, face)),
+    ]..sort((a, b) => b.share.compareTo(a.share));
+    final oldOf = <SeenFace, KnownFace>{};
+    for (final (:old, :face, share: _) in pairs) {
+      if (!oldOf.containsKey(face) && !oldOf.containsValue(old)) {
+        oldOf[face] = old;
+      }
     }
-    for (final old in before.where((old) => old.isManual)) {
-      _insert(
-        entry,
-        SeenFace(x: old.x, y: old.y, width: old.width, height: old.height, quality: old.quality, vector: old.vector),
-        old,
-      );
+    _db.execute('DELETE FROM face WHERE entry = ?', [entry]);
+    // one that is not found again stays if it is somebody's, or somebody said who it is not
+    for (final old in before.where((old) => old.isPlaced && !oldOf.containsValue(old))) {
+      _insert(entry, old.seen, old);
+    }
+    for (final face in seen.faces) {
+      _insert(entry, face, oldOf[face]);
     }
     if (checksum != null) {
       _applyTold(entry, checksum);
@@ -245,6 +269,13 @@ class SmartStore {
     return across > 0 && down > 0 && across * down >= 0.4 * min(a.width * a.height, b.width * b.height);
   }
 
+  static double _share(KnownFace a, SeenFace b) {
+    final across = max(0, min(a.x + a.width, b.x + b.width) - max(a.x, b.x));
+    final down = max(0, min(a.y + a.height, b.y + b.height) - max(a.y, b.y));
+    return across * down / (a.width * a.height + b.width * b.height - across * down);
+  }
+
+  /// (what says who it is stays if the model could not tell this time)
   void _insert(int entry, SeenFace face, KnownFace? same) => _db.execute(
     'INSERT INTO face (id, entry, x, y, width, height, quality, vector, person, manual, not_people) '
     'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -256,7 +287,10 @@ class SmartStore {
       face.width,
       face.height,
       face.quality,
-      face.vector == null ? null : Uint8List.sublistView(pack(face.vector!)),
+      switch (face.vector ?? same?.vector) {
+        final vector? => Uint8List.sublistView(pack(vector)),
+        null => null,
+      },
       same?.person,
       if (same?.isManual ?? false) 1 else 0,
       jsonEncode((same?.notPeople ?? const {}).toList()),
@@ -309,12 +343,7 @@ class SmartStore {
     final packed => unpack(packed),
   };
 
-  static final _accents = {
-    for (final (i, letter) in 'àáâãäåèéêëìíîïòóôõöùúûüñçý'.split('').indexed) letter: 'aaaaaaeeeeiiiiooooouuuuncy'[i],
-  };
-
-  static String fold(String text) =>
-      text.toLowerCase().replaceAllMapped(RegExp('[à-ý]'), (match) => _accents[match[0]] ?? match[0]!);
+  static String fold(String text) => foldText(text);
 
   /// Text on the pictures, small letters without accents
   Map<int, String> get texts => _texts ??= {
@@ -390,6 +419,10 @@ class SmartStore {
     for (final id in changes.made) {
       _db.execute('INSERT INTO person (id, created, changed) VALUES (?, ?, ?)', [id, time, time]);
     }
+    // (one that somebody moved meanwhile stays where it is)
+    changes.released.forEach((face, person) {
+      _db.execute('UPDATE face SET person = NULL WHERE id = ? AND person = ? AND manual = 0', [face, person]);
+    });
     changes.given.forEach((face, person) {
       _db.execute(
         'UPDATE face SET person = ? WHERE id = ? AND person IS NULL AND manual = 0 '

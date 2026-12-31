@@ -177,6 +177,34 @@ extension _Smart on DrimeServer {
 
   // Calls
 
+  /// How far the pictures are looked at, and what somebody changes about it
+  Future<void> _looking(HttpRequest request) async {
+    final smart = _smart;
+    final body = await DrimeServer._body(request);
+    switch (body['action']) {
+      case 'choose':
+        smart?.choose(isOn: body['isOn'] as bool?, isOnlyCharging: body['isOnlyCharging'] as bool?);
+      case 'retry':
+        smart?.retryFailed();
+      case 'regroup':
+        await smart?.sortPeople(isAnew: true);
+        _tellChange();
+    }
+    final progress = smart?.progress;
+    return DrimeServer._reply(request, {
+      'isPossible': smart != null,
+      'isOn': smart?.isOn ?? false,
+      'isOnlyCharging': smart?.store.isOnlyCharging ?? false,
+      'all': progress?.all ?? 0,
+      'done': progress?.done ?? 0,
+      'failed': progress?.failed ?? 0,
+      'isWorking': progress?.isWorking ?? false,
+      'wait': progress?.wait?.name,
+      'perPicture': progress?.perPicture?.inMilliseconds,
+      'people': smart?.store.people().where((person) => !person.isHidden).length ?? 0,
+    });
+  }
+
   /// People: whether they may be looked for, whether they are kept in Drime, and what is there
   Future<void> _peopleCopy(HttpRequest request) async {
     final smart = _smart;

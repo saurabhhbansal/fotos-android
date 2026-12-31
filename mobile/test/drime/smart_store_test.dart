@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/drime/smart/people.dart';
+import 'package:immich_mobile/drime/smart/smart_reader.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
 
 import 'fake_smart.dart';
@@ -136,10 +137,132 @@ void main() {
       given: {for (final face in store.faces().where((face) => face.photo >= 50)) face.id: other},
       made: [other],
       joined: const {},
+      released: const {},
     ), now);
     expect(sizes(), hasLength(2));
     sort();
     expect(sizes(), {anna: 8});
+  });
+
+  test('who is on a photo stays when a second look does not find them', () {
+    photos(1, 4, 1);
+    sort();
+    final anna = store.people().single.id;
+    final vector = store.faces(entry: 1).single.vector;
+    store.remove(anna, [4], now);
+
+    store.put(1, 10, 2560, seen());
+    store.put(4, 10, 2560, seen());
+    expect(store.faces(entry: 1).single.person, anna);
+    expect(store.faces(entry: 4).single.notPeople, {anna});
+
+    // found, but too unclear to say who it is
+    final SeenFace(:x, :y, :width, :height) = seenFace(1);
+    store.put(1, 10, 2560, seen(faces: [SeenFace(x: x, y: y, width: width, height: height, quality: 0.6)]));
+    final face = store.faces(entry: 1).single;
+    expect((face.person, face.quality), (anna, 0.6));
+    expect(face.vector, vector);
+  });
+
+  test('two faces that are close together are not mixed up by a second look', () {
+    final (left, right) = (seenFace(1, x: 0.30), seenFace(2, x: 0.40));
+    store.put(1, 10, 1920, seen(faces: [left, right]));
+    final [a, b] = store.faces(entry: 1);
+    store
+      ..assign([a.id], 'a', now, create: 'Anna')
+      ..assign([b.id], 'b', now, create: 'Ben')
+      ..put(1, 11, 1920, seen(faces: [seenFace(2, x: 0.39), seenFace(1, x: 0.31)]));
+    expect({for (final face in store.faces(entry: 1)) (face.x * 100).round(): face.person}, {31: 'a', 39: 'b'});
+  });
+
+  group('grouped again', () {
+    void again() => store.apply(
+      const PeopleSorter(newId: SmartStore.newId).sort(store.faces(), store.people(), isAnew: true),
+      now,
+    );
+
+    test('groups nobody touched come apart, and the larger part keeps the ID', () {
+      photos(1, 5, 1);
+      photos(10, 3, 2);
+      final wrong = SmartStore.newId();
+      store.apply((
+        given: {for (final face in store.faces()) face.id: wrong},
+        made: [wrong],
+        joined: const {},
+        released: const {},
+      ), now);
+      expect(sizes(), {wrong: 8});
+      again();
+      expect(sizes()[wrong], 5);
+      expect(sizes().values.toList()..sort(), [3, 5]);
+    });
+
+    test('names, birthdays, hidden people and what was done by hand stay; only strangers are let go', () {
+      photos(1, 6, 1);
+      photos(10, 1, 2);
+      photos(20, 1, 3);
+      photos(30, 4, 4);
+      final [anna, quiet] = [SmartStore.newId(), SmartStore.newId()];
+      int face(int photo) => store.faces(entry: photo).single.id;
+      store.apply((
+        given: {
+          for (var i = 1; i < 7; i++) face(i): anna,
+          face(10): anna,
+          for (var i = 30; i < 34; i++) face(i): quiet,
+        },
+        made: [anna, quiet],
+        joined: const {},
+        released: const {},
+      ), now);
+      store
+        ..change(anna, now, name: 'Anna', birthDate: DateTime.utc(1990))
+        ..change(quiet, now, isHidden: true)
+        ..assign([face(20)], anna, now);
+      again();
+      expect(sizes(), {anna: 7, quiet: 4});
+      expect(store.faces(entry: 10).single.person, null, reason: 'the app put it there, and it is somebody else');
+      expect(store.faces(entry: 20).single.person, anna, reason: 'somebody said so');
+      final known = {for (final person in store.people()) person.id: person};
+      expect((known[anna]!.name, known[anna]!.birthDate, known[quiet]!.isHidden), ('Anna', DateTime(1990), true));
+    });
+  });
+
+  test('what was said on photos that are hidden now keeps people apart, but makes nobody', () {
+    void sorted(Set<int> closed) => store.apply(
+      const PeopleSorter(newId: SmartStore.newId).sort(store.faces(), store.people(), closed: closed),
+      now,
+    );
+    photos(1, 4, 1);
+    photos(50, 4, 1);
+    photos(90, 3, 2);
+    final [a, b] = [SmartStore.newId(), SmartStore.newId()];
+    store.apply((
+      given: {for (final face in store.faces().where((face) => face.photo < 90)) face.id: face.photo < 50 ? a : b},
+      made: [a, b],
+      joined: const {},
+      released: const {},
+    ), now);
+    // somebody said that this one is b
+    store.assign([store.faces(entry: 50).single.id], b, now);
+    store.assign([store.faces(entry: 1).single.id], a, now);
+    sorted({1, 50, 90, 91, 92});
+    expect(sizes(), {a: 4, b: 4});
+  });
+
+  test('letters with something on them count as the plain ones', () {
+    for (final (typed, name) in [
+      ('poznan lodz', 'Poznań Łódź'),
+      ('ceske budejovice', 'České Budějovice'),
+      ('istanbul sisli', 'İstanbul Şişli'),
+      ('iasi timisoara', 'Iași Timișoara'),
+      ('zoe', 'Zoe\u0308'),
+      ('tromso', 'Tromsø'),
+      ('strasse', 'Straße'),
+      ('abc 12', 'ＡＢｃ　１２'),
+      ('αθηνα', 'Αθήνα'),
+    ]) {
+      expect(SmartStore.fold(name), typed);
+    }
   });
 
   test('text and what a picture shows are found again', () {

@@ -12,8 +12,9 @@ import 'package:immich_mobile/drime/smart/smart_reader.dart';
 
 /// Looks at pictures and reads sentences; null if it can't
 abstract interface class SmartLooker {
-  /// [withFaces]: also looks for faces, which needs a yes of the person
-  Future<SeenPicture?> look(Pixels picture, {required bool withFaces});
+  /// [withFaces]: also looks for faces, which needs a yes of the person. [known]: those that are somebody's are looked at
+  /// more closely if they are not found at once.
+  Future<SeenPicture?> look(Pixels picture, {required bool withFaces, List<SeenFace> known = const []});
   Future<Float32List?> sentence(String text);
 
   /// Only the text on it
@@ -44,8 +45,8 @@ class SmartBrain implements SmartLooker {
       models.containsKey('clip.merges') && smartModels.keys.every(models.containsKey);
 
   @override
-  Future<SeenPicture?> look(Pixels picture, {required bool withFaces}) async =>
-      await _ask((picture: picture, withFaces: withFaces)) as SeenPicture?;
+  Future<SeenPicture?> look(Pixels picture, {required bool withFaces, List<SeenFace> known = const []}) async =>
+      await _ask((picture: picture, withFaces: withFaces, known: known)) as SeenPicture?;
 
   @override
   Future<Float32List?> sentence(String text) async => await _ask(text) as Float32List?;
@@ -119,8 +120,8 @@ class SmartBrain implements SmartLooker {
       Object? result;
       try {
         switch (what) {
-          case (:final Pixels picture, :final bool withFaces):
-            result = (reader ??= open()).look(picture, withFaces: withFaces);
+          case (:final Pixels picture, :final bool withFaces, :final List<SeenFace> known):
+            result = (reader ??= open()).look(picture, withFaces: withFaces, known: known);
           case (text: final Pixels picture):
             result = (reader ??= open()).read(picture);
           case final String text:

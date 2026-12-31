@@ -231,6 +231,20 @@ typedef DrimeFileCopy = ({String id, String folder, int size});
 /// `number`: of the account at Drime, by which somebody is blocked; null: Drime did not say
 typedef AlbumMember = ({String id, int? number, String email, String name, bool? canEdit});
 
+/// How far the pictures are looked at for the search and people
+typedef LookingState = ({
+  bool isPossible,
+  bool isOn,
+  bool isOnlyCharging,
+  int all,
+  int done,
+  int failed,
+  bool isWorking,
+  SmartWait? wait,
+  Duration? perPicture,
+  int people,
+});
+
 /// Somebody else in shared albums. Without an `id` they can't be blocked, only their album hidden.
 typedef SharedWho = ({int? id, String? name, String? email});
 
@@ -865,7 +879,28 @@ class DrimeService {
   }
 
   /// Waits while the server looks at pictures, which it does as long as the phone allows it, but at most [minutes].
-  Future<void> look(int minutes) => call('look', {'minutes': minutes});
+  /// true: there is more to look at, and it could go on right away.
+  Future<bool> look(int minutes) async => (await call('look', {'minutes': minutes}))['isMore'] == true;
+
+  /// How far that is. `choose` with `isOn` or `isOnlyCharging`, `retry` those that failed, `regroup` people without a name
+  Future<LookingState> looking([String action = 'state', Map<String, Object?> how = const {}]) async {
+    final reply = await call('looking', {...how, 'action': action});
+    return (
+      isPossible: reply['isPossible'] == true,
+      isOn: reply['isOn'] == true,
+      isOnlyCharging: reply['isOnlyCharging'] == true,
+      all: reply['all'] as int,
+      done: reply['done'] as int,
+      failed: reply['failed'] as int,
+      isWorking: reply['isWorking'] == true,
+      wait: SmartWait.values.asNameMap()[reply['wait']],
+      perPicture: switch (reply['perPicture']) {
+        final int time => Duration(milliseconds: time),
+        _ => null,
+      },
+      people: reply['people'] as int,
+    );
+  }
 
   /// Says that somebody is not on these photos, which Immich can't be told in one call.
   Future<void> removePerson(String person, List<String> assets) => call('people/$person/remove', {'assetIds': assets});

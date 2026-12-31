@@ -48,13 +48,16 @@ class PictureEdit {
 }
 
 class PhoneState {
-  const PhoneState({required this.isCharging, required this.isSaving, required this.isHot});
+  const PhoneState({required this.isCharging, required this.isSaving, required this.isHot, required this.isOpen});
 
   final bool isCharging;
 
   /// Battery saver is on
   final bool isSaving;
   final bool isHot;
+
+  /// The app is in front
+  final bool isOpen;
 }
 
 /// A file inside the app's package that is not compressed

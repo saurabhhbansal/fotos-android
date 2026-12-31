@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:immich_mobile/drime/smart/face_groups.dart';
+import 'package:immich_mobile/drime/smart/smart_reader.dart';
 
 /// A face as it is kept
 class KnownFace {
@@ -37,6 +38,11 @@ class KnownFace {
     this.notPeople = const {},
   });
 
+  /// Belongs to somebody, or somebody said something about it
+  bool get isPlaced => person != null || isManual || notPeople.isNotEmpty;
+
+  SeenFace get seen => SeenFace(x: x, y: y, width: width, height: height, quality: quality, vector: vector);
+
   /// How well it stands for somebody on a small picture
   double get show => quality * min(1, width / 0.12);
 }
@@ -62,8 +68,14 @@ class KnownPerson {
   bool get isShaped => name.isNotEmpty || birthDate != null || isHidden;
 }
 
-/// face → person, people that are new, and people that became part of another one: from → into
-typedef PeopleChanges = ({Map<int, String> given, List<String> made, Map<String, String> joined});
+/// face → person, people that are new, people that became part of another one (from → into), and faces that are taken out
+/// of a person first (face → that person)
+typedef PeopleChanges = ({
+  Map<int, String> given,
+  List<String> made,
+  Map<String, String> joined,
+  Map<int, String> released,
+});
 
 /// Decides whose the new faces are, like `PeopleClusterer.swift` of the iPhone app:
 /// 1. each person is described by several looks, not by one average,
@@ -72,6 +84,9 @@ typedef PeopleChanges = ({Map<int, String> given, List<String> made, Map<String,
 /// 4. people without a name who turn out to be somebody known join them.
 /// What somebody did by hand is never undone.
 class PeopleSorter {
+  /// Raised with a new face model: then the groups are formed again once.
+  static const model = 1;
+
   /// Photos needed for a new person
   static const minPhotos = 3;
 
@@ -80,6 +95,9 @@ class PeopleSorter {
   static const _join = 0.34;
   static const _lead = 0.05;
   static const _merge = 0.37;
+
+  /// Below this a face does not resemble a person at all
+  static const _different = 0.1;
   static const _pairExtra = 0.04;
 
   /// More faces of one person add nothing but time.
@@ -89,7 +107,17 @@ class PeopleSorter {
 
   const PeopleSorter({required this.newId});
 
-  PeopleChanges sort(List<KnownFace> faces, List<KnownPerson> people) {
+  /// [closed]: photos that are hidden or in the trash. They start nobody and add to nobody, but what somebody said on them
+  /// counts, and two people who are on one of them are two.
+  ///
+  /// [isAnew]: groups nobody shaped are formed again, and faces that were put to a shaped person by the app and don't
+  /// resemble them at all are let go.
+  PeopleChanges sort(
+    List<KnownFace> faces,
+    List<KnownPerson> people, {
+    Set<int> closed = const {},
+    bool isAnew = false,
+  }) {
     final hidden = {
       for (final person in people)
         if (person.isHidden) person.id,
@@ -97,17 +125,43 @@ class PeopleSorter {
     final byPerson = <String, List<KnownFace>>{};
     final photosOf = <String, Set<int>>{};
     final pool = <KnownFace>[];
+    final released = <int, String>{};
+    final shaped = _shaped(faces, people);
     for (final face in faces) {
+      final isOpen = !closed.contains(face.photo);
       if (face.person case final person?) {
+        if (isAnew && isOpen && !face.isManual && face.vector != null && !shaped.contains(person)) {
+          released[face.id] = person;
+          pool.add(face);
+          continue;
+        }
         photosOf.putIfAbsent(person, () => {}).add(face.photo);
-        if (face.vector != null) {
+        if (isOpen && face.vector != null) {
           byPerson.putIfAbsent(person, () => []).add(face);
         }
-      } else if (!face.isManual && face.vector != null) {
+      } else if (isOpen && !face.isManual && face.vector != null) {
         pool.add(face);
       }
     }
-    final looks = {for (final MapEntry(key: id, value: own) in byPerson.entries) id: _looks(own)};
+    if (isAnew) {
+      for (final MapEntry(key: person, value: own) in byPerson.entries) {
+        if (!shaped.contains(person) || hidden.contains(person)) {
+          continue;
+        }
+        final out = _strangers(own);
+        for (final face in out) {
+          released[face.id] = person;
+          pool.add(face);
+          photosOf[person]!.remove(face.photo);
+        }
+        own.removeWhere((face) => released.containsKey(face.id));
+      }
+      pool.sort((a, b) => a.id.compareTo(b.id));
+    }
+    final looks = {
+      for (final MapEntry(key: id, value: own) in byPerson.entries)
+        if (own.isNotEmpty) id: _looks(own),
+    };
     final given = <int, String>{};
     final made = <String>[];
 
@@ -146,21 +200,80 @@ class PeopleSorter {
         photos.add(pool[member].photo);
       }
     }
-    for (final (index, group) in groups.indexed) {
+    final rest = [
+      for (final (index, group) in groups.indexed)
+        if (!taken.contains(index) && group.photos.length >= minPhotos) group,
+    ]..sort((a, b) => a.count != b.count ? b.count.compareTo(a.count) : a.members.first.compareTo(b.members.first));
+    final kept = <String>{};
+    for (final group in rest) {
+      // formed anew, a group stays the person most of it was before
+      final not = {for (final member in group.members) ...pool[member].notPeople};
+      final votes = <String, int>{};
+      for (final member in group.members) {
+        if (released[pool[member].id] case final before? when !shaped.contains(before)) {
+          votes.update(before, (count) => count + 1, ifAbsent: () => 1);
+        }
+      }
       // people in the background of an event are nobody's album
-      if (!taken.contains(index) &&
-          group.photos.length >= minPhotos &&
-          group.members.any((member) => pool[member].width >= 0.04)) {
-        final id = newId();
-        made.add(id);
-        photosOf[id] = {...group.photos};
+      if (votes.isNotEmpty || group.members.any((member) => pool[member].width >= 0.04)) {
+        final old =
+            (votes.entries.where((vote) => !kept.contains(vote.key) && !not.contains(vote.key)).toList()
+                  ..sort((a, b) => a.value != b.value ? b.value.compareTo(a.value) : a.key.compareTo(b.key)))
+                .firstOrNull
+                ?.key;
+        final id = old ?? newId();
+        if (old == null) {
+          made.add(id);
+        }
+        kept.add(id);
+        photosOf.putIfAbsent(id, () => {}).addAll(group.photos);
         looks[id] = [group];
         for (final member in group.members) {
           given[pool[member].id] = id;
         }
       }
     }
-    return (given: given, made: made, joined: _joined(faces, people, made, looks, photosOf));
+    return (
+      given: given,
+      made: made,
+      joined: _joined(faces, people, shaped, {...made, ...kept}, looks, photosOf, closed),
+      released: released,
+    );
+  }
+
+  /// Those somebody shaped by hand: never taken apart, never taken in by another one
+  static Set<String> _shaped(List<KnownFace> faces, List<KnownPerson> people) => {
+    for (final person in people)
+      if (person.isShaped) person.id,
+    for (final face in faces)
+      if (face.isManual) ?face.person,
+  };
+
+  /// Faces the app put to somebody they don't resemble at all. The person is the biggest look and whatever somebody
+  /// confirmed.
+  static List<KnownFace> _strangers(List<KnownFace> faces) {
+    if (faces.length < 4 || faces.length > 6000) {
+      return const [];
+    }
+    final groups = FaceGrouping.groups(
+      [for (final face in faces) face.vector!],
+      List.generate(faces.length, (i) => i),
+      threshold: _link,
+    );
+    final biggest = groups.reduce((a, b) => b.count > a.count ? b : a);
+    if (groups.length < 2 || biggest.count < 3) {
+      return const [];
+    }
+    final core = [
+      for (final group in groups)
+        if (identical(group, biggest) || group.members.any((member) => faces[member].isManual)) group,
+    ];
+    return [
+      for (final group in groups)
+        if (!core.any((own) => own.likeness(group) >= _different))
+          for (final member in group.members)
+            if (!faces[member].isManual) faces[member],
+    ];
   }
 
   /// A look needs a few faces: a single wrong face must not bring in its friends.
@@ -184,9 +297,11 @@ class PeopleSorter {
   static Map<String, String> _joined(
     List<KnownFace> faces,
     List<KnownPerson> people,
-    List<String> made,
+    Set<String> shaped,
+    Set<String> made,
     Map<String, List<FaceGroup>> looks,
     Map<String, Set<int>> photosOf,
+    Set<int> closed,
   ) {
     final named = {
       for (final person in people)
@@ -195,12 +310,6 @@ class PeopleSorter {
     final hidden = {
       for (final person in people)
         if (person.isHidden) person.id,
-    };
-    final fixed = {
-      for (final person in people)
-        if (person.isShaped) person.id,
-      for (final face in faces)
-        if (face.isManual) ?face.person,
     };
     final refused = <String, Set<String>>{};
     for (final face in faces) {
@@ -211,11 +320,11 @@ class PeopleSorter {
         }
       }
     }
-    final loose = [
+    final loose = {
       for (final person in people)
-        if (!fixed.contains(person.id) && looks.containsKey(person.id)) person.id,
+        if (!shaped.contains(person.id) && looks.containsKey(person.id)) person.id,
       ...made,
-    ];
+    };
     final pairs = <({String into, String from, double score})>[];
     for (final from in loose) {
       final fits = [
@@ -228,7 +337,7 @@ class PeopleSorter {
       if (known.length > 1 && known[0].score - known[1].score < _lead) {
         continue;
       }
-      int size(String person) => photosOf[person]?.length ?? 0;
+      int size(String person) => photosOf[person]?.where((photo) => !closed.contains(photo)).length ?? 0;
       pairs.addAll(
         fits.where(
           (fit) =>

@@ -81,6 +81,10 @@ abstract class BackgroundWorkerFlutterApi {
   @async
   BackgroundRun onAndroidUpload(int? maxMinutes);
 
+  // Android only: time to look at pictures, on the charger
+  @async
+  BackgroundRun onAndroidLook(int maxMinutes);
+
   @async
   void cancel();
 }

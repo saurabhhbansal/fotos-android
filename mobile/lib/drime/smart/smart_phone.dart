@@ -90,9 +90,9 @@ class AndroidSmartPhone implements SmartPhone {
       jpeg((localId: null, isVideo: true, path: null, bytes: null, video: video), 512);
 
   @override
-  Future<({bool isCharging, bool isSaving, bool isHot})> state() async {
+  Future<PhoneMoment> state() async {
     final state = await _api.phoneState();
-    return (isCharging: state.isCharging, isSaving: state.isSaving, isHot: state.isHot);
+    return (isCharging: state.isCharging, isSaving: state.isSaving, isHot: state.isHot, isOpen: state.isOpen);
   }
 
   /// Whether photos are sent by themselves

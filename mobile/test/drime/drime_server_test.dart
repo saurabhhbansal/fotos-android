@@ -2921,7 +2921,7 @@ void main() {
 
     test('people reach the app, get a name and a picture, and go when they are merged or hidden', () async {
       await look();
-      expect(index.progress, (all: 6, done: 6));
+      expect((index.progress.all, index.progress.done), (6, 6));
       final people = await ctx.db.peopleDatabaseRepository.watchAll().first;
       expect(people, hasLength(1));
       final id = people.single.id;
@@ -3107,7 +3107,7 @@ void main() {
       phone.only = [here(11), here(12)];
       await look();
       expect(eyes.looked, containsAll([11, 12]));
-      expect(index.progress, (all: 8, done: 8));
+      expect((index.progress.all, index.progress.done), (8, 8));
       expect(await smart({'query': 'something red'}), unorderedEquals(['p5.jpg', 'p6.jpg', 'here12.jpg']));
       expect(await smart({'query': 'parking'}), ['here11.jpg']);
       // before the app knows what Drime has, a photo hidden there would look the same
@@ -3230,6 +3230,7 @@ void main() {
     });
 
     test('on battery only some a day, and never when hot or saving; without Wi-Fi only photos of the phone', () async {
+      now = DateTime.utc(2026, 6, 10);
       phone.isHot = true;
       await look();
       expect(eyes.looked, isEmpty);
@@ -3246,10 +3247,18 @@ void main() {
       expect(eyes.looked, [3]);
       isFree = true;
       phone.isCharging = false;
-      File('${directory.path}/smart-day.json').writeAsStringSync(jsonEncode({'day': '2026-12-26', 'count': 198}));
+      File('${directory.path}/smart-day.json').writeAsStringSync(jsonEncode({'day': '2026-06-10', 'count': 198}));
       await index.run();
       expect(eyes.looked, hasLength(3));
-      now = DateTime.utc(2026, 12, 27, 12);
+      expect(index.progress.wait, SmartWait.charger, reason: 'enough for one day');
+      now = DateTime.utc(2026, 7, 10);
+      await index.run();
+      expect(eyes.looked, hasLength(3), reason: 'on battery only photos of the last weeks');
+      now = DateTime.utc(2026, 6, 11);
+      phone.isOpen = false;
+      await index.run();
+      expect(eyes.looked, hasLength(3), reason: 'on battery only with the app open');
+      phone.isOpen = true;
       await index.run();
       expect(eyes.looked, hasLength(6));
       // seen small before, now the photo itself is on the phone

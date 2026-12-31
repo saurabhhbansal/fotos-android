@@ -476,8 +476,18 @@ class DrimeServer {
       case 'POST /api/drime/look':
         // the app's background work stays as long as this takes
         final minutes = (await _body(request))['minutes'] as int? ?? 1;
-        await _read().timeout(Duration(minutes: minutes), onTimeout: () {});
-        return _reply(request, const <String, Object?>{});
+        final before = _smart?.progress.done ?? 0;
+        // (at the same time: pictures on the phone don't need the connection the rest waits for)
+        await Future.wait([
+          _sendEdits().then((_) => details.run()),
+          ?_smart?.run(),
+        ]).timeout(Duration(minutes: minutes), onTimeout: () => const []);
+        final after = _smart?.progress;
+        return _reply(request, {
+          'isMore': after != null && after.done > before && after.done + after.failed < after.all && after.wait == null,
+        });
+      case 'POST /api/drime/looking':
+        return _looking(request);
       case 'GET /api/server/features':
         return _reply(request, {
           for (final feature in _features) feature: false,
