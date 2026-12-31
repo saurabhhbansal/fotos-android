@@ -51,6 +51,8 @@ def check(what, good, found=''):
 
 def alignment(library):
     """The smallest alignment of the loaded parts of a 64-bit library"""
+    if library[4] != 2:
+        return 0
     start, = struct.unpack_from('<Q', library, 32)
     size, count = struct.unpack_from('<HH', library, 54)
     parts = [struct.unpack_from('<IIQQQQQQ', library, start + i * size) for i in range(count)]

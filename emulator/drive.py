@@ -650,13 +650,6 @@ def store():
     wait('^Group people in your photos', 30)
     if find('^Group people in your photos'):
         press(seek('^Group people$', 4))
-    fresh()
-    if node := find('^Group people$'):
-        press(node)
-    if len(backed_up()) == 0:
-        tap('Backup|cloud|Back up')
-        seek('^Enable backup')
-        turn()
     check('all are backed up', until(lambda: len(backed_up()) >= 21, 240), len(backed_up()))
     # the timeline learns a while later that they are in Drime
     time.sleep(45)
@@ -703,10 +696,16 @@ def store_free_up():
 
 
 def store_pages():
-    for tab in ('Search', 'Library'):
-        tap(f'^{tab}')
-        time.sleep(4)
-        shot(f'store-{tab.lower()}')
+    tap('^Library')
+    time.sleep(4)
+    shot('store-library')
+    tap('^Search')
+    time.sleep(2)
+    press(next(node for node in nodes() if node[2].get('class') == 'android.widget.EditText'))
+    shell('input text mountains')
+    shell('input keyevent ENTER')
+    time.sleep(12)
+    shot('store-search')
 
 
 if IS_STORE:

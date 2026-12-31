@@ -35,6 +35,16 @@ android {
     noCompress 'onnx', 'merges'
   }
 
+  // Flutter builds the app for one kind of processor there, but packages bring their libraries for all of them:
+  // the store would offer the app to phones it can't start on
+  if (isForPlay) {
+    packaging {
+      jniLibs {
+        excludes += ['lib/armeabi-v7a/**', 'lib/x86/**', 'lib/x86_64/**']
+      }
+    }
+  }
+
   sourceSets {
     main.java.srcDirs += 'src/main/kotlin'
   }
