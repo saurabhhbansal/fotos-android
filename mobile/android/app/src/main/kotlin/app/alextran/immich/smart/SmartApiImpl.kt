@@ -176,6 +176,39 @@ class SmartApiImpl(context: Context) : SmartApi {
     return true
   }
 
+  override fun sharePicture(
+    path: String,
+    folder: String,
+    location: Boolean,
+    captions: Boolean,
+    compatible: Boolean,
+    callback: (Result<String?>) -> Unit,
+  ) {
+    editor.execute {
+      val shared = try {
+        ShareFiles.picture(path, folder, location, captions, compatible)
+      } catch (e: Exception) {
+        Log.w("Smart", "Not made for sharing: ${e.javaClass.simpleName}")
+        null
+      } catch (e: OutOfMemoryError) {
+        Log.w("Smart", "Not made for sharing: too large")
+        null
+      }
+      handler.post { callback(Result.success(shared)) }
+    }
+  }
+
+  override fun shareVideo(path: String, target: String, callback: (Result<Boolean>) -> Unit) {
+    handler.post {
+      try {
+        ShareFiles.video(ctx, path, target) { callback(Result.success(it)) }
+      } catch (e: Exception) {
+        Log.w("Smart", "Not made for sharing: ${e.javaClass.simpleName}")
+        callback(Result.success(false))
+      }
+    }
+  }
+
   private fun copyDetails(source: PictureSource, path: String) {
     val from = try {
       source.localId?.let { id ->
@@ -460,15 +493,16 @@ class SmartApiImpl(context: Context) : SmartApi {
       entry.method == java.util.zip.ZipEntry.STORED && entry.size == length && offset > 0
     }
 
-  private companion object {
-    const val SMALL_COPY = SmallCopies.MARKER
-    val COUNTER = Regex(" \\(\\d+\\)$")
+  internal companion object {
+    private const val SMALL_COPY = SmallCopies.MARKER
+    private val COUNTER = Regex(" \\(\\d+\\)$")
 
-    val executor = Executors.newFixedThreadPool(2)!!
+    private val executor = Executors.newFixedThreadPool(2)!!
 
     /** One at a time, as a whole photo takes a lot of memory */
-    val editor = Executors.newSingleThreadExecutor()!!
+    private val editor = Executors.newSingleThreadExecutor()!!
 
+    /** What is taken over from a picture that is written anew */
     val DETAILS = listOf(
       ExifInterface.TAG_DATETIME, ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED,
       ExifInterface.TAG_OFFSET_TIME, ExifInterface.TAG_OFFSET_TIME_ORIGINAL, ExifInterface.TAG_OFFSET_TIME_DIGITIZED,

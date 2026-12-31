@@ -62,6 +62,7 @@ class ActionButtonContext {
 enum ActionButtonType {
   openInfo,
   share,
+  shareOptions,
   shareLink,
   cast,
   setAlbumCover,
@@ -85,7 +86,7 @@ enum ActionButtonType {
   bool shouldShow(ActionButtonContext context) {
     return switch (this) {
       ActionButtonType.advancedInfo => context.advancedTroubleshooting,
-      ActionButtonType.share => true,
+      ActionButtonType.share || ActionButtonType.shareOptions => true,
       // Drime makes links to an album, see AlbumOptionsPage
       ActionButtonType.shareLink => false,
       ActionButtonType.download =>
@@ -150,6 +151,7 @@ enum ActionButtonType {
     return switch (this) {
       ActionButtonType.advancedInfo => ActionMenuItem(action: AssetDebugAction(source: context.source)),
       ActionButtonType.share => ActionMenuItem(action: ShareAction(source: context.source)),
+      ActionButtonType.shareOptions => ActionMenuItem(action: ShareOptionsAction(source: context.source)),
       ActionButtonType.shareLink => ActionMenuItem(action: ShareLinkAction(source: context.source)),
       ActionButtonType.slideshow => const ActionMenuItem(action: SlideshowAction()),
       ActionButtonType.removeFromFeatured => ActionMenuItem(action: RemoveFromFeaturedAction(source: context.source)),

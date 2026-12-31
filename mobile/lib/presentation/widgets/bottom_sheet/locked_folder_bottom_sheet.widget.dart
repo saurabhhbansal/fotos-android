@@ -18,6 +18,7 @@ class LockedFolderBottomSheet extends StatelessWidget {
       actions: <ActionColumnButton>[
         .new(action: AssetDebugAction(source: .timeline)),
         .new(action: ShareAction(source: .timeline)),
+        .new(action: ShareOptionsAction(source: .timeline)),
         .new(action: DeleteAction(source: .timeline)),
         .new(action: LockAction(source: .timeline)),
       ],

@@ -111,6 +111,15 @@ abstract class SmartApi {
   @async
   bool edit(PictureSource source, PictureEdit edit, String path, int? edge);
 
+  /// The picture in the form in which it is shared, written into [folder] with only those details that may go along; as a
+  /// JPEG if [compatible]. Returns the file, [path] itself if nothing has to change, or null if it can't be done.
+  @async
+  String? sharePicture(String path, String folder, bool location, bool captions, bool compatible);
+
+  /// Writes the video to [target] as H.264 in an MP4, which opens everywhere.
+  @async
+  bool shareVideo(String path, String target);
+
   /// Puts a copy of a file into the phone's photos, in the folder [folder] of DCIM, with its name and the time it was
   /// taken. Returns its ID there, or null for a kind of file Android does not take as a photo or video.
   @async

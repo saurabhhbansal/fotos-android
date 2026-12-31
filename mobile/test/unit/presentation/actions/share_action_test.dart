@@ -1,6 +1,7 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/config/share_config.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
 import 'package:immich_mobile/presentation/actions/share.action.dart';
 import 'package:immich_mobile/presentation/actions/share_link.action.dart';
@@ -30,15 +31,15 @@ void main() {
     ],
   );
 
-  List<ShareAssetType> sharedFileTypes() => verify(
+  List<ShareConfig> sharedOptions() => verify(
     () => context.repository.assetMedia.api.shareAssets(
       any(),
       any(),
-      fileType: captureAny(named: 'fileType'),
+      options: captureAny(named: 'options'),
       cancelCompleter: any(named: 'cancelCompleter'),
       onAssetDownloadProgress: any(named: 'onAssetDownloadProgress'),
     ),
-  ).captured.cast<ShareAssetType>();
+  ).captured.cast<ShareConfig>();
 
   Future<void> settle(WidgetTester tester) async {
     await tester.pump();
@@ -52,7 +53,24 @@ void main() {
       await tester.tap(find.byType(ImmichIconButton));
       await settle(tester);
 
-      expect(sharedFileTypes(), [ShareAssetType.original]);
+      expect(sharedOptions(), [const ShareConfig()]);
+    });
+
+    testWidgets('the options are chosen first, and kept', (tester) async {
+      await tester.pumpTestWidget(
+        context,
+        const ActionIconButton(action: ShareOptionsAction(source: .timeline)),
+        overrides: [
+          ...context.selected({RemoteAssetFactory.create(ownerId: context.currentUser.id)}),
+        ],
+      );
+      await tester.tap(find.byType(ImmichIconButton));
+      await settle(tester);
+      await tester.tap(find.text('Include location'));
+      await settle(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Share'));
+      await settle(tester);
+      expect(sharedOptions(), [const ShareConfig(location: false)]);
     });
 
     testWidgets('is hidden when nothing is selected', (tester) async {

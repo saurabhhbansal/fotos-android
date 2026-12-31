@@ -9,16 +9,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/constants/constants.dart';
-import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/config/share_config.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/store.repository.dart';
+import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/platform/native_sync_api.g.dart';
+import 'package:immich_mobile/platform/smart_api.g.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;
@@ -27,16 +29,35 @@ import '../test_utils.dart';
 
 class _MockNativeSyncApi extends Mock implements NativeSyncApi {}
 
+class _MockConnectivityApi extends Mock implements ConnectivityApi {}
+
+class _MockSmartApi extends Mock implements SmartApi {}
+
 class _MockPersistentStorage extends Mock implements PersistentStorage {}
 
 class _MockStorageRepository extends Mock implements StorageRepository {}
 
 class _TestAssetMediaRepository extends AssetMediaRepository {
-  _TestAssetMediaRepository(super.nativeSyncApi, super.storageRepository, this.shareCall);
+  _TestAssetMediaRepository(
+    super.nativeSyncApi,
+    super.storageRepository,
+    super.connectivity,
+    super.phone,
+    this.shareCall,
+  );
 
   final Completer<List<String>> shareCall;
   final cleanups = <List<FileSystemEntity>>[];
   final cleanupAfterShare = Completer<List<FileSystemEntity>>();
+
+  final pauses = <Duration>[];
+  void Function()? onPause;
+
+  @override
+  Future<void> pause(Duration duration) async {
+    pauses.add(duration);
+    onPause?.call();
+  }
 
   @override
   Future<void> cleanupTempFiles(List<FileSystemEntity> tempFiles) async {
@@ -55,6 +76,8 @@ void main() {
   late Directory tempRoot;
   late _MockPersistentStorage persistentStorage;
   late _MockStorageRepository storage;
+  late _MockConnectivityApi connectivity;
+  late _MockSmartApi phone;
   late _TestAssetMediaRepository repository;
   late List<String> taskDirs;
   late Set<String> failedRemoteIds;
@@ -83,8 +106,11 @@ void main() {
   setUp(() {
     tempRoot = Directory.systemTemp.createTempSync('immich-share-test');
     storage = _MockStorageRepository();
+    connectivity = _MockConnectivityApi();
+    phone = _MockSmartApi();
     shareCall = Completer<List<String>>();
-    repository = _TestAssetMediaRepository(_MockNativeSyncApi(), storage, shareCall);
+    repository = _TestAssetMediaRepository(_MockNativeSyncApi(), storage, connectivity, phone, shareCall);
+    when(() => connectivity.getCapabilities()).thenAnswer((_) async => const [NetworkCapability.wifi]);
     taskDirs = [];
     failedRemoteIds = {};
 
@@ -132,10 +158,10 @@ void main() {
     }
   });
 
-  Future<({int count, List<String> names})> share(
+  Future<({int count, int missing, List<String> names, List<String> paths})> share(
     WidgetTester tester,
     List<BaseAsset> assets, {
-    ShareAssetType fileType = ShareAssetType.original,
+    ShareConfig options = const ShareConfig(),
     Completer<void>? cancelCompleter,
     TargetPlatform platform = TargetPlatform.android,
   }) async {
@@ -154,19 +180,21 @@ void main() {
       );
 
       final result = await tester.runAsync(() async {
-        final count = await repository.shareAssets(
+        final (shared: count, :missing) = await repository.shareAssets(
           assets,
           context,
-          fileType: fileType,
+          options: options,
           cancelCompleter: cancelCompleter,
         );
         if (cancelCompleter?.isCompleted ?? false) {
-          return (count: count, names: <String>[]);
+          return (count: count, missing: missing, names: <String>[], paths: <String>[]);
         }
         final paths = await shareCall.future;
         final cleaned = await repository.cleanupAfterShare.future;
-        expect(cleaned.map((entity) => entity.path), taskDirs);
-        return (count: count, names: paths.map(p.basename).toList());
+        if (!options.needsProcessing) {
+          expect(cleaned.map((entity) => entity.path), taskDirs);
+        }
+        return (count: count, missing: missing, names: paths.map(p.basename).toList(), paths: paths);
       });
 
       return result!;
@@ -250,16 +278,79 @@ void main() {
     expect(repository.cleanups.singleOrNull, [localFile]);
   });
 
-  testWidgets('adds an ordinal when preview and video names match', (tester) async {
-    final assets = [
+  testWidgets('tries again, waits for the connection, and says how many are missing', (tester) async {
+    failedRemoteIds.addAll(['remote-1', 'remote-2']);
+    var isOnline = false;
+    when(
+      () => connectivity.getCapabilities(),
+    ).thenAnswer((_) async => isOnline ? const [NetworkCapability.wifi] : const []);
+    repository.onPause = () {
+      // without a connection no try is counted
+      if (repository.pauses.length == 20) {
+        isOnline = true;
+        failedRemoteIds.remove('remote-1');
+      }
+    };
+
+    final result = await share(tester, [
       TestUtils.createRemoteAsset(id: 'remote-1').copyWith(name: 'IMG.jpg'),
-      TestUtils.createRemoteAsset(id: 'remote-2').copyWith(name: 'IMG-preview.jpg', type: AssetType.video),
+      TestUtils.createRemoteAsset(id: 'remote-2').copyWith(name: 'IMG 2.jpg'),
+    ]);
+
+    expect((result.count, result.missing), (1, 1));
+    expect(repository.pauses.skip(20).map((pause) => pause.inSeconds), [2, 4, 8, 10]);
+  });
+
+  testWidgets('a file of the phone that can’t be read comes from Drime', (tester) async {
+    when(() => storage.getFileForAsset('local-1')).thenAnswer((_) async => null);
+    final result = await share(tester, [
+      TestUtils.createRemoteAsset(id: 'remote-1').copyWith(name: 'IMG.jpg', localId: 'local-1'),
+    ]);
+    expect(result.names, ['IMG.jpg']);
+  });
+
+  testWidgets('an edited photo has the ending of its picture, the unedited one its own', (tester) async {
+    final assets = [
+      for (final name in ['a.HEIC', 'b.png', 'c.dng', 'b.HEIC'])
+        TestUtils.createRemoteAsset(id: name).copyWith(name: name, isEdited: true),
     ];
+    expect((await share(tester, assets)).names, ['a.jpg', 'b.jpg', 'c.jpg', 'b (1).jpg']);
+  });
 
-    final result = await share(tester, assets, fileType: ShareAssetType.preview);
+  testWidgets('the unedited original has its own name', (tester) async {
+    final result = await share(tester, [
+      TestUtils.createRemoteAsset(id: 'remote-1').copyWith(name: 'a.HEIC', isEdited: true),
+    ], options: const ShareConfig(unedited: true));
+    expect(result.names, ['a.HEIC']);
+  });
 
-    expect(result.count, 2);
-    expect(result.names, ['IMG-preview.jpg', 'IMG-preview (1).jpg']);
+  testWidgets('what can’t be freed of its place is not shared', (tester) async {
+    final original = File(p.join(tempRoot.path, 'local', 'IMG.heic'));
+    original.parent.createSync();
+    original.writeAsStringSync('local');
+    when(() => storage.getFileForAsset('local-1')).thenAnswer((_) async => original);
+    when(() => phone.sharePicture(any(), any(), any(), any(), any())).thenAnswer((call) async {
+      final path = call.positionalArguments.first as String;
+      return path == original.path
+          ? (File('${call.positionalArguments[1]}/shared.jpg')..writeAsStringSync('clean')).path
+          : null;
+    });
+    final video = File(p.join(tempRoot.path, 'local', 'clip.mp4'));
+    await tester.runAsync(() => File('test/drime/fixtures/video.mp4').copy(video.path));
+    final before = video.readAsBytesSync();
+    when(() => storage.getFileForAsset('local-2')).thenAnswer((_) async => video);
+
+    final result = await share(tester, [
+      TestUtils.createLocalAsset(id: 'local-1').copyWith(name: 'IMG.heic'),
+      TestUtils.createRemoteAsset(id: 'remote-1').copyWith(name: 'IMG 2.heic'),
+      TestUtils.createLocalAsset(id: 'local-2').copyWith(name: 'clip.mp4', type: AssetType.video),
+    ], options: const ShareConfig(location: false));
+
+    expect((result.count, result.missing), (2, 1));
+    expect(result.names, ['IMG.jpg', 'clip.mp4']);
+    verify(() => phone.sharePicture(original.path, any(), false, true, false)).called(1);
+    expect(original.readAsStringSync(), 'local');
+    expect(video.readAsBytesSync(), before, reason: 'the original is never changed');
   });
 
   test('removes the share downloads and records a killed app left behind', () async {
@@ -291,7 +382,7 @@ void main() {
     final shareFile = File(await shareRecord.task.filePath())..createSync(recursive: true);
     final livePhotoFile = File(await livePhotoRecord.task.filePath())..createSync(recursive: true);
 
-    await AssetMediaRepository(_MockNativeSyncApi(), storage).cleanupStaleShareFiles();
+    await AssetMediaRepository(_MockNativeSyncApi(), storage, connectivity, phone).cleanupStaleShareFiles();
 
     expect(shareFile.parent.existsSync(), isFalse);
     expect(livePhotoFile.existsSync(), isTrue);

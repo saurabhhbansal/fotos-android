@@ -11,8 +11,6 @@ enum TextSearchType { context, filename, description, ocr }
 
 enum ActionSource { timeline, viewer }
 
-enum ShareAssetType { original, preview }
-
 enum CleanupStep { selectDate, scan, delete }
 
 enum AssetKeepType { none, photosOnly, videosOnly }

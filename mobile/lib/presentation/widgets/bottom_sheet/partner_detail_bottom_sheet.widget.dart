@@ -47,6 +47,7 @@ class _PartnerDetailBottomSheetState extends ConsumerState<PartnerDetailBottomSh
       actions: const <ActionColumnButton>[
         .new(action: AssetDebugAction(source: .timeline)),
         .new(action: ShareAction(source: .timeline)),
+        .new(action: ShareOptionsAction(source: .timeline)),
         .new(action: DownloadAction(source: .timeline)),
       ],
       slivers: [
