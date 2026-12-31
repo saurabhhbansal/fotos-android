@@ -2051,6 +2051,36 @@ void main() {
       expect(server.library.items.where((item) => !item.isTrashed), hasLength(2));
     });
 
+    test('edited, reverted and edited again: the pictures before are in the trash', () async {
+      await call({'id': id(), 'recipe': recipe.toJson()});
+      await sent(1);
+      final first = pictures().single;
+      await call({'id': id(), 'recipe': const EditRecipe().toJson()});
+      await sent(0);
+      await call({'id': id(), 'recipe': const EditRecipe(rotation: 180).toJson()});
+      await sent(1);
+      expect((first.trashed, photo.trashed), (true, false));
+      expect(pictures().single.data, [0xFF, 0xD8, 180]);
+      await server.library.refresh(force: true);
+      expect(server.library.items.where((item) => !item.isTrashed), hasLength(1));
+    });
+
+    test('an edited picture that arrived without an answer goes with the next edit', () async {
+      // Drime has the file, but the app never heard that it is all there
+      drime.brokenNames.add('IMG_E1.jpg');
+      await call({'id': id(), 'recipe': recipe.toJson()});
+      await sent(1);
+      final first = pictures().single;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(server.library.items.where((item) => !item.isTrashed), hasLength(1));
+      drime.brokenNames.clear();
+      await call({'id': id(), 'recipe': const EditRecipe(rotation: 180).toJson()});
+      await sent(1, () => first.trashed);
+      expect(photo.trashed, isFalse);
+      await server.library.refresh(force: true);
+      expect(server.library.items.where((item) => !item.isTrashed), hasLength(1));
+    });
+
     test('an edited picture whose upload failed is sent later, one time', () async {
       await call({'id': id(), 'recipe': recipe.toJson()});
       await sent(1);
