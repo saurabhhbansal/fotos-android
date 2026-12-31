@@ -21,6 +21,7 @@ import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_server.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/gallery_hearts.dart';
+import 'package:immich_mobile/drime/memory_rules.dart';
 import 'package:immich_mobile/drime/restore_originals.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/smart/analysis_copy.dart';
@@ -285,6 +286,20 @@ class AlbumSharing {
     copying: json['copying'] as String?,
   );
 }
+
+/// A memory as the server in the app knows it, with the names of its photos
+typedef FoundMemory = ({
+  String id,
+  MemoryKind kind,
+  int? year,
+  String? name,
+  String? person,
+  String? title,
+  DateTime date,
+  bool isFavorite,
+  List<String> photos,
+  String cover,
+});
 
 /// The connection of this engine to the server.
 class DrimeService {
@@ -574,8 +589,46 @@ class DrimeService {
   Future<List<String>> fitting(List<Map<String, Object?>> filters) async =>
       filters.isEmpty ? const [] : ((await call('find', {'all': filters}))['ids'] as List).cast<String>();
 
+  /// Which of these may be shown without anybody asking for them, such as on the Home Screen
+  Future<Set<String>> featurable(Iterable<String> ids) async => {
+    ...((await call('featured', {'of': ids.toList()}))['ids'] as List).cast<String>(),
+  };
+
   /// These don't come up there any more.
   Future<void> removeFromFeatured(List<String> ids) => call('featured', {'remove': ids});
+
+  Future<List<FoundMemory>> memories() async => [
+    for (final memory in ((await call('memories'))['memories'] as List).cast<Map<String, dynamic>>())
+      if (MemoryKind.values.asNameMap()[memory['kind']] case final kind?)
+        (
+          id: memory['id'] as String,
+          kind: kind,
+          year: memory['year'] as int?,
+          name: memory['name'] as String?,
+          person: memory['person'] as String?,
+          title: memory['title'] as String?,
+          date: DateTime.parse(memory['date'] as String),
+          isFavorite: memory['isFavorite'] == true,
+          photos: (memory['ids'] as List).cast<String>(),
+          cover: memory['cover'] as String,
+        ),
+  ];
+
+  /// `action`: favorite, delete, rename, less, remove, add, cover or make (see `drime_server_memories.dart`). None of them
+  /// touches a photo.
+  Future<void> changeMemory(String action, {String? id, Map<String, Object?> how = const {}}) =>
+      call('memories', {...how, 'action': action, 'id': ?id});
+
+  /// Newest first
+  Future<List<({String? title, List<String> photos})>> trips() async => [
+    for (final trip in ((await call('trips'))['trips'] as List).cast<Map<String, dynamic>>())
+      (title: trip['title'] as String?, photos: (trip['ids'] as List).cast<String>()),
+  ];
+
+  /// The people who don't come up in memories and Featured Photos. The photos stay everywhere else.
+  Future<Set<String>> quietPeople() async => {...((await call('quiet'))['people'] as List).cast<String>()};
+
+  Future<void> setQuiet(String person, bool isQuiet) => call('quiet', {'person': person, 'on': isQuiet});
 
   /// The kinds of photos there are, with their number: only those that have any
   Future<Map<PhotoKind, int>> photoKinds() async {

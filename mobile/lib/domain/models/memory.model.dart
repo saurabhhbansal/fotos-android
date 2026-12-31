@@ -1,54 +1,69 @@
-import 'dart:convert';
-
-import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/drime/memory_rules.dart';
 
-part 'memory.model.freezed.dart';
-
-// TODO(agg23): Remove enum suffix
+/// The kinds that Immich's server knows. The database still has a table for them; Fotos keeps its memories elsewhere.
 enum MemoryTypeEnum {
   // do not change this order!
   onThisDay,
   birthday,
 }
 
-@Freezed(fromJson: false, toJson: false)
-abstract class MemoryData with _$MemoryData {
-  const MemoryData._();
+/// Photos of a day, a trip, a year, a town or a person that the app put together, or that somebody chose. How they are
+/// picked is in [MemoryRules].
+class Memory {
+  final String id;
+  final MemoryKind kind;
 
-  const factory MemoryData({required int year, String? personName}) = _MemoryData;
+  /// Of the photos; of a birthday the year of birth
+  final int? year;
 
-  Map<String, dynamic> toMap() {
-    return <String, dynamic>{'year': year, 'personName': ?personName};
+  /// Of the trip, the town, the season or the person
+  final String? name;
+  final String? personId;
+
+  /// As the person called it
+  final String? title;
+  final DateTime date;
+  final bool isFavorite;
+
+  /// Oldest first
+  final List<BaseAsset> assets;
+
+  /// The one that stands for it
+  final BaseAsset cover;
+
+  const Memory({
+    required this.id,
+    required this.kind,
+    required this.date,
+    required this.assets,
+    required this.cover,
+    this.year,
+    this.name,
+    this.personId,
+    this.title,
+    this.isFavorite = false,
+  });
+
+  bool get isToday {
+    final now = DateTime.now();
+    return (date.year, date.month, date.day) == (now.year, now.month, now.day);
   }
 
-  factory MemoryData.fromMap(Map<String, dynamic> map) {
-    return MemoryData(year: map['year'] as int, personName: map['personName'] as String?);
+  Memory copyWith({List<BaseAsset>? assets, BaseAsset? cover, String? title, bool? isFavorite}) {
+    final photos = assets ?? this.assets;
+    final front = cover ?? this.cover;
+    return Memory(
+      id: id,
+      kind: kind,
+      date: date,
+      year: year,
+      name: name,
+      personId: personId,
+      title: title ?? this.title,
+      isFavorite: isFavorite ?? this.isFavorite,
+      assets: photos,
+      cover: photos.any((photo) => photo.id == front.id) || photos.isEmpty ? front : photos.first,
+    );
   }
-
-  @visibleForTesting
-  String toJson() => json.encode(toMap());
-
-  factory MemoryData.fromJson(String source) => MemoryData.fromMap(json.decode(source) as Map<String, dynamic>);
-}
-
-/// A specialized collection of assets with some novel display mechanism
-// TODO(agg23): DriftMemoryRepository currently mutates `assets`
-@freezed
-abstract class Memory with _$Memory {
-  const factory Memory({
-    required String id,
-    required DateTime createdAt,
-    required DateTime updatedAt,
-    DateTime? deletedAt,
-    required String ownerId,
-    required MemoryTypeEnum type,
-    required MemoryData data,
-    required bool isSaved,
-    required DateTime memoryAt,
-    DateTime? seenAt,
-    DateTime? showAt,
-    DateTime? hideAt,
-    required List<RemoteAsset> assets,
-  }) = _Memory;
 }

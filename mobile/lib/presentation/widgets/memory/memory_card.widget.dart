@@ -11,7 +11,7 @@ import 'package:immich_mobile/presentation/widgets/images/thumb_hash_provider.da
 import 'package:immich_mobile/presentation/widgets/memory/memory_title.widget.dart';
 
 class MemoryCard extends StatelessWidget {
-  final RemoteAsset asset;
+  final BaseAsset asset;
   final Memory memory;
   final bool showTitle;
   final bool isCurrent;
@@ -87,18 +87,22 @@ class MemoryCard extends StatelessWidget {
 }
 
 class _BlurredBackdrop extends StatelessWidget {
-  final RemoteAsset asset;
+  final BaseAsset asset;
 
   const _BlurredBackdrop({required this.asset});
 
   @override
   Widget build(BuildContext context) {
-    if (asset.thumbHash != null) {
+    final thumbHash = switch (asset) {
+      RemoteAsset(:final thumbHash) => thumbHash,
+      LocalAsset() => null,
+    };
+    if (thumbHash != null) {
       // Use a nice cheap blur hash image decoration
       return DecoratedBox(
         decoration: BoxDecoration(
           image: DecorationImage(
-            image: ThumbHashProvider(thumbHash: asset.thumbHash!),
+            image: ThumbHashProvider(thumbHash: thumbHash),
             fit: BoxFit.cover,
           ),
         ),

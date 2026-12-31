@@ -93,4 +93,7 @@ class FakePhone implements SmartPhone {
 
   @override
   List<PhonePhoto>? onlyHere() => only;
+
+  @override
+  List<String> leftOut() => const [];
 }

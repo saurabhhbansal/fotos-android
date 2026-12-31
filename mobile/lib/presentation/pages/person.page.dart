@@ -7,9 +7,11 @@ import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/models/person.model.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/presentation/actions/not_this_person.action.dart';
+import 'package:immich_mobile/presentation/actions/quiet_person.action.dart';
 import 'package:immich_mobile/presentation/widgets/bottom_sheet/general_bottom_sheet.widget.dart';
 import 'package:immich_mobile/presentation/widgets/people/person_option_sheet.widget.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline.widget.dart';
+import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
@@ -86,9 +88,9 @@ class _PersonPageState extends ConsumerState<PersonPage> {
     return showModalBottomSheet(
       context: context,
       backgroundColor: context.colorScheme.surface,
-      isScrollControlled: false,
-      builder: (sheet) {
-        return PersonOptionSheet(
+      isScrollControlled: true,
+      builder: (sheet) => Consumer(
+        builder: (_, ref, _) => PersonOptionSheet(
           onEditName: () async {
             await handleEditName(sheet);
             ContextHelper(sheet).pop();
@@ -105,9 +107,15 @@ class _PersonPageState extends ConsumerState<PersonPage> {
             ContextHelper(sheet).pop();
             await handleHide(context);
           },
+          isQuiet: ref.watch(quietPeopleProvider).valueOrNull?.contains(_person.id) ?? false,
+          onQuiet: () async {
+            final isQuiet = ref.read(quietPeopleProvider).valueOrNull?.contains(_person.id) ?? false;
+            ContextHelper(sheet).pop();
+            await setPersonQuiet(context, _person.id, isQuiet: !isQuiet);
+          },
           birthdayExists: _person.birthDate != null,
-        );
-      },
+        ),
+      ),
     );
   }
 

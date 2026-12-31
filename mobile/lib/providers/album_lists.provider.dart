@@ -5,11 +5,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
-import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart_album.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/library_changes.dart';
+import 'package:immich_mobile/providers/infrastructure/photos_by_name.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:logging/logging.dart';
 import 'package:uuid/uuid.dart';
@@ -110,12 +110,7 @@ final smartAlbumPhotosProvider = FutureProvider.autoDispose.family<List<BaseAsse
     return const [];
   }
   final ids = await DrimeService.instance.fitting(album.filters());
-  final photos = <BaseAsset>[
-    // SQLite takes no more than 32,766 of them at once
-    for (var from = 0; from < ids.length; from += 10000)
-      ...await db.remoteAssetRepository.getVisible(ids.skip(from).take(10000).toList()),
-    ...(await db.localAssetRepository.getOnlyHere(ids.where(SmartIndex.isPhoneId))).values,
-  ];
-  follow(photos.whereType<RemoteAsset>().map((photo) => photo.id));
+  final photos = (await photosByName(db, ids)).values.toList();
+  follow(photos.map(photoName));
   return photos;
 });

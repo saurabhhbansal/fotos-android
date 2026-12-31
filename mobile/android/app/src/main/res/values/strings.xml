@@ -9,6 +9,7 @@
   <string name="widget_sign_in">Open Fotos and sign in to see your photos here.</string>
   <string name="widget_empty">Your photos appear here once they are in Drime.</string>
   <string name="widget_loading">Loading…</string>
+  <string name="widget_start">Favorites and more</string>
   <string name="widget_all_photos">All Photos</string>
   <string name="widget_favorites">Favorites</string>
   <string name="widget_album">Album</string>

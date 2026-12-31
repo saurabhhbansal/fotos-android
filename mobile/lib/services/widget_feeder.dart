@@ -12,6 +12,11 @@ class WidgetFeeder {
   /// Memories are laid out for a few days, as the app may not be opened every day.
   static const days = 4;
 
+  /// What a new widget shows: favorites, and where there are only a few of them others that are fit to be seen
+  static const start = 'START';
+  static const startSize = 10;
+  static const fewFavorites = 6;
+
   static const all = 'ALL';
   static const favorites = 'FAVORITES';
 
@@ -21,7 +26,19 @@ class WidgetFeeder {
   /// Writes the small picture of an item to a file.
   final Future<void> Function(String id, File file) download;
 
-  const WidgetFeeder({required this.directory, required this.pictures, required this.download});
+  /// Which of these may be shown without having been chosen: no documents, wounds, screenshots or people who are not featured
+  final Future<Set<String>> Function(Iterable<String> ids) fit;
+
+  const WidgetFeeder({required this.directory, required this.pictures, required this.download, required this.fit});
+
+  /// Some of these that are [fit] to be seen by anybody who looks at the phone
+  Future<List<WidgetPicture>> _fit(List<WidgetPicture> pictures, int count) async {
+    if (pictures.isEmpty) {
+      return const [];
+    }
+    final those = await fit(pictures.map((picture) => picture.id));
+    return pictures.where((picture) => those.contains(picture.id)).take(count).toList();
+  }
 
   File get _index => File('${directory.path}/pictures.json');
 
@@ -66,16 +83,25 @@ class WidgetFeeder {
       }
     }
     final albums = await pictures.albums();
+    final liked = await pictures.favorites(setSize);
+    // (many are asked about, as some are left out)
+    final others = await _fit(await pictures.any(5 * setSize), setSize);
+    final likedIds = {for (final picture in liked) picture.id};
     final sets = {
-      all: await pictures.any(setSize),
-      favorites: await pictures.favorites(setSize),
+      start: [
+        ...liked.take(startSize),
+        if (liked.length < fewFavorites)
+          ...others.where((picture) => !likedIds.contains(picture.id)).take(startSize - liked.length),
+      ],
+      all: others,
+      favorites: liked,
       for (final album in albums)
         if (chosen.contains(album.id)) album.id: await pictures.ofAlbum(album.id, setSize),
     };
     final memories = {
       for (var i = 0; i < days; i++)
         if (DateTime(now.year, now.month, now.day + i) case final date)
-          day(date): await pictures.onThisDay(date, daySize),
+          day(date): await _fit(await pictures.onThisDay(date, 10 * daySize), daySize),
     };
     final laid = <String, Map<String, Object?>>{};
     final wanted = {
@@ -139,8 +165,15 @@ class WidgetFeeder {
       isChanged |= list.length != before;
     }
 
-    for (final MapEntry(:key, :value) in (index['sets'] as Map<String, dynamic>).entries) {
-      keep(value as List, key == all ? pickable : showable, (entry) => entry as String);
+    final sets = index['sets'] as Map<String, dynamic>;
+    final liked = (sets[favorites] as List? ?? const []).cast<String>().where(showable.contains).toSet();
+    for (final MapEntry(:key, :value) in sets.entries) {
+      final those = switch (key) {
+        all => pickable,
+        start => {...pickable, ...liked},
+        _ => showable,
+      };
+      keep(value as List, those, (entry) => entry as String);
     }
     for (final memory in (index['memories'] as Map<String, dynamic>).values) {
       keep(memory as List, pickable, (entry) => (entry as Map)['id'] as String);

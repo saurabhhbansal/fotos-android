@@ -1728,33 +1728,91 @@ void main() {
       expect((await ask()).$1, 403);
     });
 
-    test('photos of this day in earlier years are a memory, without those of an album left out', () async {
-      final today = DateTime.now();
-      final then = DateTime(today.year - 2, today.month, today.day, 12);
-      final photo = drime.file('a.jpg', iPhone, [1], taken: then);
-      final excluded = drime.file('b.jpg', iPhone, [2], taken: then);
-      drime.file('c.jpg', iPhone, [3], taken: then.add(const Duration(days: 40)));
-      await syncNow();
-      final album = (await api.albumsApi.createAlbum(
-        CreateAlbumDto(albumName: 'Work', assetIds: Optional.present([id(excluded)])),
-      ))!;
-      await RemoteAlbumService(
-        ctx.db.remoteAlbumRepository,
-        AlbumApiRepository(api.albumsApi),
-        MockForegroundUploadService(),
-      ).setExcludedFromTimeline(album.id, true);
-      await syncNow();
-      expect((await ctx.db.remoteAlbumRepository.get(album.id))!.isExcludedFromTimeline, isTrue);
-      expect(await ctx.db.select(ctx.db.excludedRemoteAsset).map((row) => row.assetId).get(), [id(excluded)]);
-      // also when everything is fetched anew, as on another phone
-      await ctx.db.delete(ctx.db.remoteAlbumEntity).go();
-      await call('DELETE', '/sync/ack', {});
-      await syncNow();
-      expect(await ctx.db.select(ctx.db.excludedRemoteAsset).map((row) => row.assetId).get(), [id(excluded)]);
-      expect(await ctx.db.select(ctx.db.memoryEntity).get(), hasLength(today.month == 2 && today.day == 29 ? 0 : 1));
-      final rows = await ctx.db.select(ctx.db.memoryAssetEntity).get();
-      expect(rows.map((row) => row.assetId), [id(photo)]);
-    });
+    test(
+      'memories: this day in earlier years, without excluded albums, and what the person changes about them',
+      () async {
+        final today = DateTime.now();
+        final then = DateTime(today.year - 2, today.month, today.day, 12);
+        final photos = [
+          for (var i = 0; i < 4; i++) drime.file('a$i.jpg', iPhone, [1, i], taken: then.add(Duration(minutes: i))),
+        ];
+        final excluded = drime.file('b.jpg', iPhone, [2], taken: then);
+        final screenshot = drime.file('Screenshot_1.jpg', iPhone, [3], taken: then.add(const Duration(minutes: 9)));
+        await syncNow();
+        final album = (await api.albumsApi.createAlbum(
+          CreateAlbumDto(albumName: 'Work', assetIds: Optional.present([id(excluded)])),
+        ))!;
+        await RemoteAlbumService(
+          ctx.db.remoteAlbumRepository,
+          AlbumApiRepository(api.albumsApi),
+          MockForegroundUploadService(),
+        ).setExcludedFromTimeline(album.id, true);
+        await syncNow();
+        expect((await ctx.db.remoteAlbumRepository.get(album.id))!.isExcludedFromTimeline, isTrue);
+        expect(await ctx.db.select(ctx.db.excludedRemoteAsset).map((row) => row.assetId).get(), [id(excluded)]);
+        // also when everything is fetched anew, as on another phone
+        await ctx.db.delete(ctx.db.remoteAlbumEntity).go();
+        await call('DELETE', '/sync/ack', {});
+        await syncNow();
+        expect(await ctx.db.select(ctx.db.excludedRemoteAsset).map((row) => row.assetId).get(), [id(excluded)]);
+        if (today.month == 2 && today.day == 29) {
+          return;
+        }
+
+        Future<List<Map<String, dynamic>>> memories([Map<String, Object?> change = const {}]) async {
+          if (change.isNotEmpty) {
+            expect(await call('POST', '/drime/memories', change), 200);
+          }
+          final answer = await client.post(uri('/api/drime/memories'), body: '{}');
+          return (jsonDecode(answer.body)['memories'] as List).cast<Map<String, dynamic>>();
+        }
+
+        final memory = (await memories()).single;
+        expect(memory['kind'], 'onThisDay');
+        expect(memory['year'], then.year);
+        expect(memory['ids'], photos.map(id));
+        final name = memory['id'] as String;
+        final changed = (await memories({
+          'action': 'remove',
+          'id': name,
+          'ids': [id(photos.first)],
+        })).single;
+        expect(changed['ids'], photos.skip(1).map(id));
+        expect(drime.files.values.where((file) => file.name == 'a0.jpg' && !file.trashed), hasLength(1));
+        await memories({'action': 'rename', 'id': name, 'title': 'Picnic'});
+        await memories({
+          'action': 'cover',
+          'id': name,
+          'ids': [id(photos.last)],
+        });
+        await memories({'action': 'favorite', 'id': name, 'on': true});
+        await server.stop();
+        await startServer();
+        await syncNow();
+        final kept = (await memories()).single;
+        expect(
+          [kept['title'], kept['cover'], kept['isFavorite'], kept['ids']],
+          ['Picnic', id(photos.last), true, photos.skip(1).map(id).toList()],
+        );
+
+        // hidden: only two are left
+        await call('PATCH', '/assets', {
+          'ids': [id(photos[1])],
+          'visibility': 'locked',
+        });
+        expect(await memories(), isEmpty);
+
+        final own = await memories({
+          'action': 'make',
+          'title': 'Mine',
+          'ids': [id(screenshot), id(photos[2]), id(photos[3]), id(photos[1])],
+        });
+        expect(own.single['title'], 'Mine');
+        expect(own.single['ids'], hasLength(3), reason: 'the hidden one stays out');
+        expect(await memories({'action': 'delete', 'id': own.single['id']}), isEmpty);
+        expect(await call('POST', '/drime/memories', {'action': 'make', 'title': 'Few', 'ids': <String>[]}), 400);
+      },
+    );
 
     test('search by name, kind, favourite and caption', () async {
       final beach = drime.file('beach.jpg', iPhone, [1]);
@@ -1796,10 +1854,6 @@ void main() {
 
       expect(await call('POST', '/search/metadata', {'page': 0, 'size': -5}), 200);
       expect((await client.get(uri('/api'))).statusCode, 404);
-      expect(
-        await call('PATCH', '/memories/00000000-0000-4000-8002-200101012000', {'seenAt': '2026-12-27T00:00:00Z'}),
-        404,
-      );
     });
 
     test('damaged notes on this phone: nothing hidden comes to light', () async {
@@ -2787,13 +2841,21 @@ void main() {
 
       String id(String name) => DrimeServer.assetId(drime.files.values.firstWhere((file) => file.name == name).id);
 
+      eyes.sentences['a photo of a letter'] = direction(2);
       await syncNow();
       expect(await featured(), isEmpty);
       // 2 looks like a letter, and 5 is full of text
-      eyes.sentences['a photo of a letter'] = direction(2);
       eyes.pictures[5] = seen(kind: 5, text: [for (var i = 0; i < 6; i++) 'line $i']);
       await look();
       expect(await featured(), ['p1.jpg', 'p3.jpg', 'p4.jpg', 'p6.jpg']);
+      // somebody the person doesn't want to be reminded of
+      final person = (await ctx.db.peopleDatabaseRepository.watchAll().first).single.id;
+      Future<List<dynamic>> quiet(bool isOn) async => jsonDecode(
+        (await client.post(uri('/api/drime/quiet'), body: jsonEncode({'person': person, 'on': isOn}))).body,
+      )['people'];
+      expect(await quiet(true), [person]);
+      expect(await featured(), ['p6.jpg']);
+      expect(await quiet(false), isEmpty);
       await api.assetsApi.updateAssets(
         AssetBulkUpdateDto(ids: [id('p1.jpg')], visibility: const Optional.present(openapi.AssetVisibility.locked)),
       );
@@ -2891,6 +2953,13 @@ void main() {
         taken: DateTime.utc(2026, 12, 20, first),
         latitude: null,
         longitude: null,
+        folder: 'Camera',
+        width: 300,
+        height: 400,
+        length: null,
+        isFavorite: false,
+        isLive: false,
+        isExcluded: false,
       );
       eyes.pictures[11] = seen(kind: 11, faces: [seenFace(1, seed: 11)], text: ['Parking level 7']);
       eyes.pictures[12] = seen(kind: 5);

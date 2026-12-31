@@ -25,6 +25,15 @@ typedef PhonePhoto = ({
   DateTime taken,
   double? latitude,
   double? longitude,
+  String? folder,
+  int? width,
+  int? height,
+  Duration? length,
+  bool isFavorite,
+  bool isLive,
+
+  /// In a folder that is excluded from All Photos
+  bool isExcluded,
 });
 
 /// What the phone does for it
@@ -38,6 +47,9 @@ abstract interface class SmartPhone {
 
   /// What All Photos shows from this phone alone, once each: nothing that is in Drime or hidden there. null: not known now.
   List<PhonePhoto>? onlyHere();
+
+  /// The photos in Drime (as the app calls them) that are in a folder of this phone that is excluded from All Photos
+  List<String> leftOut();
 }
 
 /// Looks at every open photo of the library once: all of them while the phone charges, else a few of the newest a day
@@ -135,17 +147,22 @@ class SmartIndex {
 
   DrimeItem? itemOf(int entry) => entry < 0 ? _onlyHere[entry]?.item : library.item(entry);
 
-  ({double latitude, double longitude})? placeOf(int entry) => switch (_onlyHere[entry]?.photo) {
-    (:final latitude?, :final longitude?, id: _, checksum: _, name: _, size: _, isVideo: _, taken: _)
-        when latitude != 0 || longitude != 0 =>
-      (latitude: latitude, longitude: longitude),
-    _ => null,
-  };
+  PhonePhoto? photoOf(int entry) => _onlyHere[entry]?.photo;
+
+  ({double latitude, double longitude})? placeOf(int entry) {
+    final photo = photoOf(entry);
+    final (latitude, longitude) = (photo?.latitude, photo?.longitude);
+    return latitude == null || longitude == null || latitude == 0 && longitude == 0
+        ? null
+        : (latitude: latitude, longitude: longitude);
+  }
 
   /// What the app calls such a photo: its content, as it finds it by that
   static String phoneId(String checksum) => '$_phonePrefix$checksum';
 
   static bool isPhoneId(String id) => id.startsWith(_phonePrefix);
+
+  static String checksumOf(String phoneId) => phoneId.substring(_phonePrefix.length);
 
   int? phoneEntry(String id) => isPhoneId(id)
       ? _onlyHere.values.where((here) => phoneId(here.item.checksum) == id).firstOrNull?.item.entry.id
@@ -173,7 +190,10 @@ class SmartIndex {
     }
 
     looked.forEach((entry, checksum) {
-      if (entry > 0 && checksum != null && library.item(entry)?.entry.id != entry && !looked.containsKey(inDrime[checksum]?.id)) {
+      if (entry > 0 &&
+          checksum != null &&
+          library.item(entry)?.entry.id != entry &&
+          !looked.containsKey(inDrime[checksum]?.id)) {
         move(entry, checksum);
       }
     });

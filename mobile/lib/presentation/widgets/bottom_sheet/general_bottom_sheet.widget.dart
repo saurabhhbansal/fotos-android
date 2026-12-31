@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
+import 'package:immich_mobile/presentation/actions/add_to_memory.action.dart';
 import 'package:immich_mobile/presentation/actions/asset_debug.action.dart';
 import 'package:immich_mobile/presentation/actions/delete.action.dart';
 import 'package:immich_mobile/presentation/actions/download.action.dart';
@@ -69,6 +70,7 @@ class _GeneralBottomSheetState extends ConsumerState<GeneralBottomSheet> {
           .new(action: EditLocationAction(source: .timeline)),
           .new(action: LockAction(source: .timeline)),
           .new(action: StackAction(source: .timeline)),
+          .new(action: AddToMemoryAction(source: .timeline)),
           .new(action: CleanupLocalAction(source: .timeline)),
           .new(action: UploadAction(source: .timeline)),
         ],

@@ -36,7 +36,7 @@ class ShareAction extends AssetActionBuilder {
     return .new(
       icon: CurrentPlatform.isAndroid ? Icons.share_rounded : Icons.ios_share_rounded,
       label: context.t.share,
-      onAction: () => _share(context, ref, assets),
+      onAction: () => shareAssets(context, ref, assets),
     );
   }
 }
@@ -63,14 +63,14 @@ class ShareOptionsAction extends AssetActionBuilder {
           builder: (_) => const ShareOptionsSheet(),
         );
         if (isSharing == true && context.mounted) {
-          await _share(context, ref, assets);
+          await shareAssets(context, ref, assets);
         }
       },
     );
   }
 }
 
-Future<void> _share(BuildContext context, WidgetRef ref, List<BaseAsset> assets) async {
+Future<void> shareAssets(BuildContext context, WidgetRef ref, List<BaseAsset> assets) async {
   final cancelCompleter = Completer<void>();
   final progress = ValueNotifier<double?>(null);
   final mediaRepository = ref.read(assetMediaRepositoryProvider);

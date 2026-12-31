@@ -18,6 +18,7 @@ final widgetServiceProvider = Provider((ref) {
       directory: Directory('${(await getApplicationSupportDirectory()).path}/widget'),
       pictures: WidgetPictureRepository(ref.read(driftProvider)),
       download: (id, file) => DrimeService.instance.download(id, file, isSmall: true),
+      fit: DrimeService.instance.featurable,
     ),
   );
 });

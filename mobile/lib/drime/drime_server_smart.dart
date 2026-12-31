@@ -47,6 +47,12 @@ extension _Smart on DrimeServer {
   static String _assetId(DrimeItem item) =>
       item.entry.id < 0 ? SmartIndex.phoneId(item.checksum) : DrimeServer.assetId(item.entry.id);
 
+  DrimeItem? _itemOf(int? entry) => switch (entry) {
+    null => null,
+    < 0 => _smart?.itemOf(entry),
+    _ => library.item(entry),
+  };
+
   int? _photoOf(String id) => DrimeServer._entryId(id) ?? _smart?.phoneEntry(id);
 
   /// Photos came to the phone or left it, or their content was read.

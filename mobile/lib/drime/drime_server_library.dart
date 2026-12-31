@@ -3,10 +3,9 @@ part of 'drime_server.dart';
 const _timeline = 'timeline';
 const _locked = 'locked';
 
-/// The photos, albums and memories as Immich's app wants them, and what the person changes about them
+/// The photos and albums as Immich's app wants them, and what the person changes about them
 extension _Photos on DrimeServer {
   static final _uuid = RegExp(r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$');
-  static final _day = RegExp(r'^00000000-0000-4000-8002-(\d{8})(\d{4})$');
 
   DrimeNotes get _notes => library.notes;
 
@@ -57,7 +56,8 @@ extension _Photos on DrimeServer {
     },
   };
 
-  bool _isFavorite(DrimeItem item) => _notes.photo(item.entry, 'favorite') == true;
+  bool _isFavorite(DrimeItem item) =>
+      _notes.photo(item.entry, 'favorite') == true || (_smart?.photoOf(item.entry.id)?.isFavorite ?? false);
 
   /// Not of hidden and deleted photos, and one photo alone is no stack
   Map<int, String> _stackOf() => {
@@ -221,55 +221,14 @@ extension _Photos on DrimeServer {
     };
   }
 
-  // Memories
-
-  /// Photos of an album the person left out of All Photos are not picked by the app either.
+  /// Photos of an album or a folder the person left out of All Photos are not picked by the app either.
   Set<int> _leftOut() => {
     for (final album in _notes.sets(DrimeNotes.albums))
       if (album['excluded'] == true) ...library.membersOf(album),
+    for (final item in _smart?.phoneItems ?? const <DrimeItem>[])
+      if (_smart!.photoOf(item.entry.id)!.isExcluded) item.entry.id,
+    for (final id in _smart?.phone.leftOut() ?? const <String>[]) ?DrimeServer._entryId(id),
   };
-
-  /// One for every earlier year that has photos of this day
-  Map<String, ({Map<String, Object?> json, List<String> photos})> _memories(String owner) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final leftOut = _leftOut();
-    final years = <int, List<DrimeItem>>{};
-    for (final item in library.items) {
-      final clock = _clock(item);
-      if (clock.month == today.month && clock.day == today.day && clock.year < today.year && clock.year > 1970) {
-        if (_isOpen(item) && _visibility(item) == _timeline && !leftOut.contains(item.entry.id)) {
-          (years[clock.year] ??= []).add(item);
-        }
-      }
-    }
-    String two(int number) => '$number'.padLeft(2, '0');
-    final day = '${today.year}${two(today.month)}${two(today.day)}';
-    return {
-      for (final MapEntry(key: year, value: photos) in years.entries)
-        if ('00000000-0000-4000-8002-$day$year' case final id)
-          id: (
-            json: {
-              'id': id,
-              'ownerId': owner,
-              'type': 'on_this_day',
-              'data': {'year': year},
-              'memoryAt': DateTime.utc(year, today.month, today.day).toIso8601String(),
-              'showAt': DateTime.utc(today.year, today.month, today.day).toIso8601String(),
-              'hideAt': DateTime.utc(today.year, today.month, today.day, 23, 59, 59).toIso8601String(),
-              'createdAt': today.toUtc().toIso8601String(),
-              'updatedAt': today.toUtc().toIso8601String(),
-              'deletedAt': null,
-              'isSaved': false,
-              'seenAt': _seen[id],
-            },
-            photos: [
-              for (final item in photos..sort((a, b) => _taken(a).compareTo(_taken(b))))
-                DrimeServer.assetId(item.entry.id),
-            ],
-          ),
-    };
-  }
 
   // Changing
 
@@ -471,18 +430,6 @@ extension _Photos on DrimeServer {
           }
         });
         await DrimeServer._noContent(request);
-
-      case ('PATCH' || 'PUT', ['memories', final id]) when _day.hasMatch(id):
-        if ((await DrimeServer._body(request))['seenAt'] case final String seen) {
-          _seen[id] = seen;
-          await _save();
-        }
-        final owner = DrimeServer.userId((await _me()).id);
-        final memory = _memories(owner)[id];
-        if (memory == null) {
-          throw const DrimeException(404, 'This memory is over.');
-        }
-        await DrimeServer._reply(request, {...memory.json, 'assets': const <Object>[]});
 
       case ('GET', ['view', 'folder', 'unique-paths']):
         await DrimeServer._reply(

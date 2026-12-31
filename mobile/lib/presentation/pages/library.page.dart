@@ -348,70 +348,11 @@ class _MemoriesCollectionCard extends ConsumerWidget {
   const _MemoriesCollectionCard();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final memories = ref.watch(allMemoriesProvider(false));
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isTablet = constraints.maxWidth > 600;
-        final widthFactor = isTablet ? 0.25 : 0.5;
-        final size = context.width * widthFactor - 20.0;
-
-        return GestureDetector(
-          onTap: () => context.pushRoute(const MemoryListRoute()),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                height: size,
-                width: size,
-                decoration: BoxDecoration(
-                  borderRadius: const BorderRadius.all(Radius.circular(20)),
-                  gradient: LinearGradient(
-                    colors: [context.colorScheme.primary.withAlpha(30), context.colorScheme.primary.withAlpha(25)],
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                  ),
-                ),
-                child: memories.widgetWhen(
-                  onLoading: () => const Center(child: CircularProgressIndicator()),
-                  onData: (memories) {
-                    return GridView.count(
-                      crossAxisCount: 2,
-                      padding: const EdgeInsets.all(12),
-                      crossAxisSpacing: 8,
-                      mainAxisSpacing: 8,
-                      physics: const NeverScrollableScrollPhysics(),
-                      children: memories.where((memory) => memory.assets.isNotEmpty).take(4).map((memory) {
-                        return ClipRRect(
-                          borderRadius: const BorderRadius.all(Radius.circular(10)),
-                          child: Thumbnail.remote(
-                            remoteId: memory.assets[0].id,
-                            thumbhash: memory.assets[0].thumbHash ?? "",
-                            fit: BoxFit.cover,
-                          ),
-                        );
-                      }).toList(),
-                    );
-                  },
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(8.0),
-                child: Text(
-                  context.t.memories,
-                  style: context.textTheme.titleSmall?.copyWith(
-                    color: context.colorScheme.onSurface,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context, WidgetRef ref) => _PhotosCollectionCard(
+    title: context.t.memories,
+    photos: ref.watch(memoriesProvider).whenData((memories) => [for (final memory in memories.take(4)) memory.cover]),
+    onTap: () => context.pushRoute(const MemoryListRoute()),
+  );
 }
 
 class _TripsCollectionCard extends ConsumerWidget {
@@ -441,7 +382,7 @@ class _FeaturedCollectionCard extends ConsumerWidget {
 
 class _PhotosCollectionCard extends StatelessWidget {
   final String title;
-  final AsyncValue<List<RemoteAsset>> photos;
+  final AsyncValue<List<BaseAsset>> photos;
   final VoidCallback onTap;
 
   const _PhotosCollectionCard({required this.title, required this.photos, required this.onTap});
@@ -482,11 +423,7 @@ class _PhotosCollectionCard extends StatelessWidget {
                       for (final photo in photos.take(4))
                         ClipRRect(
                           borderRadius: const BorderRadius.all(Radius.circular(10)),
-                          child: Thumbnail.remote(
-                            remoteId: photo.id,
-                            thumbhash: photo.thumbHash ?? "",
-                            fit: BoxFit.cover,
-                          ),
+                          child: Thumbnail.fromAsset(asset: photo),
                         ),
                     ],
                   ),

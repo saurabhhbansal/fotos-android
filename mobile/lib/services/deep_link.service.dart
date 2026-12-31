@@ -1,17 +1,15 @@
 import 'package:auto_route/auto_route.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/store.dart';
-import 'package:immich_mobile/domain/models/memory.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart' as beta_asset_service;
-import 'package:immich_mobile/domain/services/memory.service.dart';
 import 'package:immich_mobile/domain/services/remote_album.service.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/asset_viewer.page.dart';
 import 'package:immich_mobile/providers/album_talk.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart' as beta_asset_provider;
-import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
@@ -21,7 +19,6 @@ final deepLinkServiceProvider = Provider(
     ref.watch(timelineFactoryProvider),
     ref.watch(beta_asset_provider.assetServiceProvider),
     ref.watch(remoteAlbumServiceProvider),
-    MemoryService(ref.watch(driftProvider).memoryRepository),
     ref.watch(currentUserProvider),
   ),
 );
@@ -30,7 +27,6 @@ class DeepLinkService {
   final TimelineFactory _betaTimelineFactory;
   final beta_asset_service.AssetService _betaAssetService;
   final RemoteAlbumService _betaRemoteAlbumService;
-  final MemoryService _betaMemoryService;
 
   final UserDto? _currentUser;
 
@@ -38,7 +34,6 @@ class DeepLinkService {
     this._betaTimelineFactory,
     this._betaAssetService,
     this._betaRemoteAlbumService,
-    this._betaMemoryService,
     this._currentUser,
   );
 
@@ -48,7 +43,7 @@ class DeepLinkService {
     final queryParams = link.uri.queryParameters;
 
     return switch (intent) {
-      "memory" => await _buildMemoryDeepLink(queryParams['id']),
+      "memory" => await _buildMemoryDeepLink(queryParams['id'], ref),
       "asset" => await _buildAssetDeepLink(queryParams['id'] ?? '', ref),
       "album" => await _buildAlbumDeepLink(queryParams['id'] ?? ''),
       "people" => await _buildPeopleDeepLink(queryParams['id'] ?? '', ref),
@@ -84,27 +79,13 @@ class DeepLinkService {
     return null;
   }
 
-  Future<PageRouteInfo?> _buildMemoryDeepLink(String? memoryId) async {
-    List<Memory> memories = [];
-
-    if (memoryId == null) {
-      if (_currentUser == null) {
-        return null;
-      }
-
-      memories = await _betaMemoryService.getMemoryLane(_currentUser.id);
-    } else {
-      final memory = await _betaMemoryService.get(memoryId);
-      if (memory != null) {
-        memories = [memory];
-      }
-    }
-
-    if (memories.isEmpty) {
+  Future<PageRouteInfo?> _buildMemoryDeepLink(String? memoryId, WidgetRef ref) async {
+    if (_currentUser == null) {
       return null;
     }
-
-    return MemoryRoute(memories: memories, memoryIndex: 0);
+    final all = await ref.read(memoriesProvider.future);
+    final memories = memoryId == null ? all : all.where((memory) => memory.id == memoryId).toList();
+    return memories.isEmpty ? null : MemoryRoute(memories: memories, memoryIndex: 0);
   }
 
   Future<PageRouteInfo?> _buildAssetDeepLink(String assetId, WidgetRef ref, {String? albumId}) async {

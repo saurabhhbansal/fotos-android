@@ -149,7 +149,7 @@ class ImageDownloadWorker(
     val album = widgetConfig[kSelectedAlbum].orEmpty()
     val name = if (widgetConfig[kShowAlbumName] == true) widgetConfig[kSelectedAlbumName] else null
     // an album that was just chosen has no pictures here before the app was used once more
-    val (chosen, subtitle) = pack.any(album)?.let { it to name } ?: (pack.any(WidgetPack.ALL) to null)
+    val (chosen, subtitle) = pack.any(album)?.let { it to name } ?: ((pack.any(WidgetPack.START) ?: pack.any(WidgetPack.ALL)) to null)
     val (id, image) = chosen ?: return null
     return WidgetEntry(image, subtitle, assetDeeplink(id))
   }
@@ -164,7 +164,7 @@ class ImageDownloadWorker(
         assetDeeplink(memory.id)
       )
     }
-    val (id, image) = pack.any(WidgetPack.ALL) ?: return null
+    val (id, image) = pack.any(WidgetPack.START) ?: pack.any(WidgetPack.ALL) ?: return null
     return WidgetEntry(image, null, assetDeeplink(id))
   }
 

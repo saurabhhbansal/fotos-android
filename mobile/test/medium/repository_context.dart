@@ -6,8 +6,6 @@ import 'package:immich_mobile/data/db/main/table/local/album_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/trashed_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/trashed_asset.drift.dart';
-import 'package:immich_mobile/data/db/main/table/memory/asset.drift.dart';
-import 'package:immich_mobile/data/db/main/table/memory/memory.drift.dart';
 import 'package:immich_mobile/data/db/main/table/people/asset_face.drift.dart';
 import 'package:immich_mobile/data/db/main/table/people/person.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/album.drift.dart';
@@ -22,7 +20,6 @@ import 'package:immich_mobile/data/db/main/table/user/user.drift.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
-import 'package:immich_mobile/domain/models/memory.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/utils/datetime_helpers.dart';
 import 'package:immich_mobile/utils/option.dart';
@@ -383,38 +380,4 @@ class MediumRepositoryContext {
   Future<void> newLocalAlbumAsset({required String albumId, required String assetId}) => db
       .into(db.localAlbumAssetEntity)
       .insert(LocalAlbumAssetEntityCompanion(albumId: .new(albumId), assetId: .new(assetId)));
-
-  Future<MemoryEntityData> newMemory({
-    String? id,
-    String? ownerId,
-    MemoryTypeEnum? type,
-    int? year,
-    String? personName,
-    DateTime? memoryAt,
-    DateTime? showAt,
-    DateTime? hideAt,
-    DateTime? deletedAt,
-    bool? isSaved,
-  }) async {
-    id ??= TestUtils.uuid();
-    return db
-        .into(db.memoryEntity)
-        .insertReturning(
-          MemoryEntityCompanion(
-            id: .new(id),
-            ownerId: .new(TestUtils.uuid(ownerId)),
-            type: .new(type ?? MemoryTypeEnum.onThisDay),
-            data: .new(MemoryData(year: year ?? 2020, personName: personName).toJson()),
-            isSaved: .new(isSaved ?? false),
-            memoryAt: .new(TestUtils.date(memoryAt)),
-            showAt: .new(showAt),
-            hideAt: .new(hideAt),
-            deletedAt: .new(deletedAt),
-          ),
-        );
-  }
-
-  Future<void> newMemoryAsset({required String memoryId, required String assetId}) => db
-      .into(db.memoryAssetEntity)
-      .insert(MemoryAssetEntityCompanion(memoryId: .new(memoryId), assetId: .new(assetId)));
 }

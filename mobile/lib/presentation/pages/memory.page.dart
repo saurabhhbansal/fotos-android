@@ -12,9 +12,11 @@ import 'package:immich_mobile/domain/models/memory.model.dart';
 import 'package:immich_mobile/presentation/widgets/images/image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/memory/memory_bottom_info.widget.dart';
 import 'package:immich_mobile/presentation/widgets/memory/memory_card.widget.dart';
+import 'package:immich_mobile/presentation/widgets/memory/memory_menu.widget.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/haptic_feedback.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/photos_by_name.dart';
 import 'package:immich_mobile/utils/system_ui.utils.dart';
 import 'package:immich_mobile/widgets/memories/memory_epilogue.dart';
 import 'package:immich_mobile/widgets/memories/memory_progress_indicator.dart';
@@ -39,7 +41,10 @@ class MemoryPage extends ConsumerStatefulWidget {
 
 /// What is hidden or deleted meanwhile leaves the memories at once.
 class _MemoryPageState extends ConsumerState<MemoryPage> {
-  late List<Memory> _memories = widget.memories;
+  /// With what the person changed here, and whatever is hidden meanwhile
+  late List<Memory> _all = widget.memories;
+  late List<Memory> _memories = _all;
+  Set<String>? _shown;
   late int _memoryIndex = widget.memoryIndex;
   int _assetIndex = 0;
   int _version = 0;
@@ -51,7 +56,7 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
     _visible = ref
         .read(driftProvider)
         .remoteAssetRepository
-        .watchVisible(widget.memories.expand((memory) => memory.assets).map((asset) => asset.id))
+        .watchVisible(widget.memories.expand((memory) => memory.assets).map(photoName))
         .listen(_show);
   }
 
@@ -61,10 +66,21 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
     super.dispose();
   }
 
-  void _show(Set<String> visible) {
+  void _change(Memory before, Memory? after) {
+    if (mounted) {
+      _all = [
+        for (final memory in _all)
+          if (memory.id != before.id) memory else ?after,
+      ];
+      _show(_shown);
+    }
+  }
+
+  void _show(Set<String>? visible) {
+    _shown = visible;
     final memories = [
-      for (final memory in widget.memories)
-        if (memory.assets.where((asset) => visible.contains(asset.id)).toList() case final assets
+      for (final memory in _all)
+        if (memory.assets.where((asset) => visible?.contains(photoName(asset)) ?? true).toList() case final assets
             when assets.isNotEmpty)
           memory.copyWith(assets: assets),
     ];
@@ -75,6 +91,7 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
     }
     final isSame = const ListEquality<String>().equals(_idsOf(memories), _idsOf(_memories));
     if (isSame) {
+      setState(() => _memories = memories);
       return;
     }
 
@@ -111,6 +128,7 @@ class _MemoryPageState extends ConsumerState<MemoryPage> {
           memories: _memories,
           memoryIndex: _memoryIndex,
           assetIndex: _assetIndex,
+          onChanged: _change,
           onShown: (memoryIndex, assetIndex) {
             _memoryIndex = memoryIndex;
             _assetIndex = assetIndex;
@@ -123,6 +141,7 @@ class _MemoryPlayer extends HookConsumerWidget {
   final int memoryIndex;
   final int assetIndex;
   final void Function(int memoryIndex, int assetIndex) onShown;
+  final void Function(Memory before, Memory? after) onChanged;
 
   const _MemoryPlayer({
     super.key,
@@ -130,6 +149,7 @@ class _MemoryPlayer extends HookConsumerWidget {
     required this.memoryIndex,
     required this.assetIndex,
     required this.onShown,
+    required this.onChanged,
   });
 
   @override
@@ -139,7 +159,7 @@ class _MemoryPlayer extends HookConsumerWidget {
     final currentMemoryIndex = useState(memoryIndex);
     final assetProgress = useState("${currentAssetPage.value + 1}|${currentMemory.value.assets.length}");
     const bgColor = Colors.black;
-    final currentAsset = useState<RemoteAsset?>(null);
+    final currentAsset = useState<BaseAsset?>(null);
     final isTapScrolling = useState(false);
 
     const nextPageDelta = 1;
@@ -258,7 +278,7 @@ class _MemoryPlayer extends HookConsumerWidget {
         return;
       }
 
-      late RemoteAsset asset;
+      late BaseAsset asset;
       if (index < currentMemory.value.assets.length) {
         // Uses the next asset in this current memory
         asset = currentMemory.value.assets[index];
@@ -472,6 +492,28 @@ class _MemoryPlayer extends HookConsumerWidget {
                               color: Colors.white.withValues(alpha: 0.2),
                               elevation: 0,
                               child: const Icon(Icons.close_rounded, color: Colors.white),
+                            ),
+                          ),
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: AnimatedBuilder(
+                              animation: assetController,
+                              builder: (context, _) {
+                                final memory = memories[mIndex];
+                                final page = assetController.hasClients ? (assetController.page ?? 0).round() : 0;
+                                return DecoratedBox(
+                                  decoration: ShapeDecoration(
+                                    shape: const CircleBorder(),
+                                    color: Colors.black.withValues(alpha: 0.35),
+                                  ),
+                                  child: MemoryMenu(
+                                    memory: memory,
+                                    asset: memory.assets[page.clamp(0, memory.assets.length - 1)],
+                                    onChanged: (after) => onChanged(memory, after),
+                                  ),
+                                );
+                              },
                             ),
                           ),
                           if (currentAsset.value != null && currentAsset.value!.isVideo)

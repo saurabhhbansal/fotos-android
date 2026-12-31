@@ -9,12 +9,14 @@ import 'package:immich_mobile/domain/utils/event_stream.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
+import 'package:immich_mobile/presentation/actions/add_to_memory.action.dart';
 import 'package:immich_mobile/presentation/actions/asset_debug.action.dart';
 import 'package:immich_mobile/presentation/actions/cast.action.dart';
 import 'package:immich_mobile/presentation/actions/delete.action.dart';
 import 'package:immich_mobile/presentation/actions/download.action.dart';
 import 'package:immich_mobile/presentation/actions/lock.action.dart';
 import 'package:immich_mobile/presentation/actions/open_in_browser.action.dart';
+import 'package:immich_mobile/presentation/actions/quiet_person.action.dart';
 import 'package:immich_mobile/presentation/actions/remove_from_album.action.dart';
 import 'package:immich_mobile/presentation/actions/remove_from_featured.action.dart';
 import 'package:immich_mobile/presentation/actions/restore.action.dart';
@@ -70,6 +72,8 @@ enum ActionButtonType {
   setProfilePicture,
   viewInTimeline,
   removeFromFeatured,
+  addToMemory,
+  quietPerson,
   slideshow,
   download,
   upload,
@@ -139,6 +143,10 @@ enum ActionButtonType {
             context.isOwner,
       ActionButtonType.slideshow => true,
       ActionButtonType.removeFromFeatured => context.timelineOrigin == TimelineOrigin.featured,
+      ActionButtonType.addToMemory || ActionButtonType.quietPerson =>
+        !context.isInLockedView && //
+            context.isOwner && //
+            context.timelineOrigin != TimelineOrigin.trash,
     };
   }
 
@@ -155,6 +163,8 @@ enum ActionButtonType {
       ActionButtonType.shareLink => ActionMenuItem(action: ShareLinkAction(source: context.source)),
       ActionButtonType.slideshow => const ActionMenuItem(action: SlideshowAction()),
       ActionButtonType.removeFromFeatured => ActionMenuItem(action: RemoveFromFeaturedAction(source: context.source)),
+      ActionButtonType.addToMemory => ActionMenuItem(action: AddToMemoryAction(source: context.source)),
+      ActionButtonType.quietPerson => ActionMenuItem(action: QuietPersonAction(source: context.source)),
       ActionButtonType.download => ActionMenuItem(action: DownloadAction(source: context.source)),
       ActionButtonType.restoreTrash => ActionMenuItem(action: RestoreAction(source: context.source)),
       ActionButtonType.delete => ActionMenuItem(action: DeleteAction(source: context.source)),

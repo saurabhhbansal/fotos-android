@@ -13,6 +13,7 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/asset_edit.model.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
 import 'package:immich_mobile/domain/models/stack.model.dart';
+import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.drift.dart';
 import 'package:immich_mobile/utils/datetime_helpers.dart';
 import 'package:immich_mobile/utils/option.dart';
@@ -105,21 +106,53 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
 
   Future<Set<String>> _visible(List<String> ids) async {
     final asset = _db.remoteAssetEntity;
+    final isShown = asset.deletedAt.isNull() & asset.visibility.equalsValue(AssetVisibility.timeline);
+    final (inDrime, here) = (ids.whereNot(SmartIndex.isPhoneId), ids.where(SmartIndex.isPhoneId));
+    final checksums = here.map(SmartIndex.checksumOf);
+    final only = _db.phoneOnlyAsset;
     return {
       // SQLite takes no more than 32,766 of them at once
-      for (final some in ids.slices(10000))
+      for (final some in inDrime.slices(10000))
         ...await (asset.selectOnly()
               ..addColumns([asset.id])
-              ..where(
-                asset.id.isIn(some) & asset.deletedAt.isNull() & asset.visibility.equalsValue(AssetVisibility.timeline),
-              ))
+              ..where(asset.id.isIn(some) & isShown))
             .map((row) => row.read(asset.id)!)
+            .get(),
+      // those that are only on this phone, also when they got into Drime meanwhile
+      for (final some in here.slices(10000))
+        ...await (_db.selectOnly(only)
+              ..addColumns([only.faceAssetId])
+              ..where(only.faceAssetId.isIn(some)))
+            .map((row) => row.read(only.faceAssetId)!)
+            .get(),
+      for (final some in checksums.slices(10000))
+        ...await (asset.selectOnly()
+              ..addColumns([asset.checksum])
+              ..where(asset.checksum.isIn(some) & isShown))
+            .map((row) => SmartIndex.phoneId(row.read(asset.checksum)!))
             .get(),
     };
   }
 
-  Stream<void> watchLibrary() =>
-      _db.tableUpdates(TableUpdateQuery.onAllTables([_db.remoteAssetEntity, _db.remoteExifEntity])).map<void>((_) {});
+  /// The photos in Drime and on this phone
+  Stream<void> watchLibrary() => _db
+      .tableUpdates(
+        TableUpdateQuery.onAllTables([
+          _db.remoteAssetEntity,
+          _db.remoteExifEntity,
+          _db.localAssetEntity,
+          _db.hiddenHereEntity,
+          // (one can be excluded from All Photos)
+          _db.remoteAlbumEntity,
+          _db.localAlbumEntity,
+        ]),
+      )
+      .map<void>((_) {});
+
+  /// The photos of albums and folders that are excluded from All Photos
+  Future<Set<String>> getLeftOut() async => {
+    ...await _db.select(_db.excludedRemoteAsset).map((row) => row.assetId).get(),
+  };
 
   Future<List<RemoteAsset>> getStackChildren(RemoteAsset asset) {
     final stackId = asset.stackId;
@@ -175,36 +208,6 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
       final city = row.read(_db.remoteExifEntity.city);
       return (city!, assetId!);
     }).get();
-  }
-
-  /// Everything that says where it was taken; hidden and removed photos are left out.
-  Future<List<({RemoteAsset asset, double lat, double lon, String? city, String? country})>> getPlacedAssets(
-    String userId,
-  ) {
-    final exif = _db.remoteExifEntity;
-    final query =
-        _db.remoteAssetEntity.select().join([
-          innerJoin(exif, exif.assetId.equalsExp(_db.remoteAssetEntity.id), useColumns: false),
-        ])..where(
-          _db.remoteAssetEntity.ownerId.equals(userId) &
-              _db.remoteAssetEntity.deletedAt.isNull() &
-              _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline) &
-              exif.latitude.isNotNull() &
-              exif.longitude.isNotNull(),
-        );
-    query.addColumns([exif.latitude, exif.longitude, exif.city, exif.country]);
-
-    return query
-        .map(
-          (row) => (
-            asset: row.readTable(_db.remoteAssetEntity).toDto(),
-            lat: row.read(exif.latitude)!,
-            lon: row.read(exif.longitude)!,
-            city: row.read(exif.city),
-            country: row.read(exif.country),
-          ),
-        )
-        .get();
   }
 
   Future<void> trash(List<String> ids) {

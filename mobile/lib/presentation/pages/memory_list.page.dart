@@ -24,7 +24,7 @@ class _MemoryListPageState extends ConsumerState<MemoryListPage> {
 
   @override
   Widget build(BuildContext context) {
-    final memories = ref.watch(allMemoriesProvider(_onlyFavorites));
+    final memories = ref.watch(memoriesProvider);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -33,6 +33,7 @@ class _MemoryListPageState extends ConsumerState<MemoryListPage> {
             title: Text(context.t.memories),
             actions: [
               IconButton(
+                tooltip: context.t.favorites,
                 icon: Icon(_onlyFavorites ? Icons.favorite : Icons.favorite_outline),
                 onPressed: () {
                   setState(() => _onlyFavorites = !_onlyFavorites);
@@ -42,7 +43,22 @@ class _MemoryListPageState extends ConsumerState<MemoryListPage> {
           ),
           body: SafeArea(
             child: memories.widgetWhen(
-              onData: (memories) {
+              onData: (all) {
+                final memories = [
+                  for (final memory in all)
+                    if (!_onlyFavorites || memory.isFavorite) memory,
+                ];
+                if (memories.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text(
+                        _onlyFavorites ? context.t.memories_no_favorites : context.t.memories_empty,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  );
+                }
                 return GridView.builder(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: constraints.maxWidth > 600 ? 4 : 2,
@@ -64,10 +80,8 @@ class _MemoryListPageState extends ConsumerState<MemoryListPage> {
                           child: ColorFiltered(
                             colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: 0.2), BlendMode.darken),
                             child: AbsorbPointer(
-                              child: Thumbnail.remote(
-                                remoteId: memories[index].assets[0].id,
-                                thumbhash: memories[index].assets[0].thumbHash ?? "",
-                                fit: BoxFit.cover,
+                              child: SizedBox.expand(
+                                child: Thumbnail.fromAsset(asset: memories[index].cover, size: const Size.square(480)),
                               ),
                             ),
                           ),
@@ -79,10 +93,10 @@ class _MemoryListPageState extends ConsumerState<MemoryListPage> {
                           child: MemoryTitle(
                             memory: memories[index],
                             style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white, fontSize: 15),
-                            preferDate: true,
+                            showDates: true,
                           ),
                         ),
-                        if (memories[index].isSaved)
+                        if (memories[index].isFavorite)
                           const Positioned(
                             top: 16,
                             right: 16,

@@ -51,7 +51,6 @@ import 'package:immich_mobile/infrastructure/repositories/freed_asset.repository
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/map.repository.dart';
-import 'package:immich_mobile/infrastructure/repositories/memory.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/partner.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.dart';
@@ -120,7 +119,6 @@ import 'package:sqlite_async/sqlite_async.dart';
     LocalAlbumRepository,
     LocalAssetRepository,
     MapRepository,
-    MemoryRepository,
     OcrRepository,
     PartnerRepository,
     PeopleDatabaseRepository,

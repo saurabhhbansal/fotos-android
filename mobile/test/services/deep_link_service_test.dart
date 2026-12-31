@@ -7,9 +7,10 @@ import 'package:immich_mobile/domain/models/memory.model.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
-import 'package:immich_mobile/domain/services/memory.service.dart';
 import 'package:immich_mobile/domain/services/remote_album.service.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
+import 'package:immich_mobile/drime/memory_rules.dart';
+import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/services/deep_link.service.dart';
@@ -20,8 +21,6 @@ class MockTimelineFactory extends Mock implements TimelineFactory {}
 class MockAssetService extends Mock implements AssetService {}
 
 class MockRemoteAlbumService extends Mock implements RemoteAlbumService {}
-
-class MockMemoryService extends Mock implements MemoryService {}
 
 class MockPlatformDeepLink extends Mock implements PlatformDeepLink {}
 
@@ -62,15 +61,13 @@ final _album = RemoteAlbum(
 
 final _memory = Memory(
   id: _memoryId,
-  createdAt: DateTime(2026, 6, 12),
-  updatedAt: DateTime(2026, 6, 12),
-  ownerId: _userId,
-  type: MemoryTypeEnum.onThisDay,
-  data: const MemoryData(year: 2025),
-  isSaved: false,
-  memoryAt: DateTime(2025, 6, 12),
+  kind: MemoryKind.onThisDay,
+  year: 2025,
+  date: DateTime(2025, 6, 12),
   assets: [_asset],
+  cover: _asset,
 );
+final _other = Memory(id: 'other', kind: MemoryKind.bestOf, date: DateTime(2025), assets: [_asset], cover: _asset);
 
 final _user = UserDto(
   id: _userId,
@@ -83,7 +80,6 @@ void main() {
   late MockTimelineFactory timelineFactory;
   late MockAssetService assetService;
   late MockRemoteAlbumService remoteAlbumService;
-  late MockMemoryService memoryService;
   late MockWidgetRef ref;
   late List<TimelineService> createdTimelineServices;
   late DeepLinkService sut;
@@ -94,7 +90,6 @@ void main() {
     timelineFactory = MockTimelineFactory();
     assetService = MockAssetService();
     remoteAlbumService = MockRemoteAlbumService();
-    memoryService = MockMemoryService();
     ref = MockWidgetRef();
     createdTimelineServices = [];
 
@@ -111,7 +106,7 @@ void main() {
 
     when(() => ref.read(assetViewerProvider.notifier)).thenReturn(MockAssetViewerStateNotifier());
 
-    sut = DeepLinkService(timelineFactory, assetService, remoteAlbumService, memoryService, _user);
+    sut = DeepLinkService(timelineFactory, assetService, remoteAlbumService, _user);
 
     addTearDown(() async {
       for (final timelineService in createdTimelineServices) {
@@ -156,21 +151,19 @@ void main() {
     verifyNever(() => remoteAlbumService.get(any()));
   });
 
-  test('memory scheme link without an id opens the memory lane', () async {
-    when(() => memoryService.getMemoryLane(_userId)).thenAnswer((_) async => [_memory]);
+  test('memory scheme link without an id opens the memories', () async {
+    when(() => ref.read(memoriesProvider.future)).thenAnswer((_) async => [_memory, _other]);
     final deepLink = MockPlatformDeepLink();
     when(() => deepLink.uri).thenReturn(Uri.parse('immich://memory'));
 
     final route = await sut.handleScheme(deepLink, ref);
 
     expect(route, isA<MemoryRoute>());
-    expect((route!.args! as MemoryRouteArgs).memories, [_memory]);
-    verify(() => memoryService.getMemoryLane(_userId)).called(1);
-    verifyNever(() => memoryService.get(any()));
+    expect((route!.args! as MemoryRouteArgs).memories, [_memory, _other]);
   });
 
   test('memory scheme link with an id opens only the specified memory', () async {
-    when(() => memoryService.get(_memoryId)).thenAnswer((_) async => _memory);
+    when(() => ref.read(memoriesProvider.future)).thenAnswer((_) async => [_other, _memory]);
     final deepLink = MockPlatformDeepLink();
     when(() => deepLink.uri).thenReturn(Uri.parse('immich://memory?id=$_memoryId'));
 
@@ -178,8 +171,6 @@ void main() {
 
     expect(route, isA<MemoryRoute>());
     expect((route!.args! as MemoryRouteArgs).memories, [_memory]);
-    verifyNever(() => memoryService.getMemoryLane(any()));
-    verify(() => memoryService.get(_memoryId)).called(1);
   });
 
   test('locked photo link opens nothing', () async {

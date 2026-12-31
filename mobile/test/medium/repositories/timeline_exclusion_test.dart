@@ -5,7 +5,7 @@ import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
-import 'package:immich_mobile/infrastructure/repositories/memory.repository.dart';
+import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/timeline.repository.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -169,25 +169,14 @@ void main() {
       }
     });
 
-    test('leaves its photos out of memories', () async {
-      final memories = MemoryRepository(ctx.db);
-      final mixed = await ctx.newMemory(ownerId: userId);
-      await ctx.newMemoryAsset(memoryId: mixed.id, assetId: inExcluded);
-      await ctx.newMemoryAsset(memoryId: mixed.id, assetId: inNone);
-      final onlyExcluded = await ctx.newMemory(ownerId: userId);
-      await ctx.newMemoryAsset(memoryId: onlyExcluded.id, assetId: inBoth);
-      expect(await memories.getAll(userId), hasLength(2));
-
-      final changed = memories.watchChanges().first;
+    test('leaves its photos out of what the app picks', () async {
+      final photos = RemoteAssetRepository(ctx.db);
+      expect(await photos.getLeftOut(), isEmpty);
+      final changed = photos.watchLibrary().first;
       await pumpEventQueue();
       await remoteAlbums.setExcludedFromTimeline(excluded, true);
       await changed.timeout(const Duration(seconds: 5));
-
-      final result = await memories.getAll(userId);
-      expect(result.single.id, mixed.id);
-      expect(result.single.assets.single.id, inNone);
-      expect((await memories.get(mixed.id))!.assets.single.id, inNone);
-      expect(await memories.get(onlyExcluded.id), isNull);
+      expect(await photos.getLeftOut(), {inExcluded, inBoth});
     });
   });
 

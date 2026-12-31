@@ -70,11 +70,7 @@ class _TripTile extends StatelessWidget {
       subtitle: Text('$dates • ${context.t.items_count(count: trip.assets.length)}'),
       leading: ClipRRect(
         borderRadius: const BorderRadius.all(Radius.circular(20)),
-        child: SizedBox(
-          width: 80,
-          height: 80,
-          child: Thumbnail.remote(remoteId: cover.id, fit: BoxFit.cover, thumbhash: cover.thumbHash ?? ''),
-        ),
+        child: SizedBox(width: 80, height: 80, child: Thumbnail.fromAsset(asset: cover)),
       ),
     );
   }
@@ -83,7 +79,7 @@ class _TripTile extends StatelessWidget {
 @RoutePage()
 class TripPage extends StatelessWidget {
   final String title;
-  final List<RemoteAsset> assets;
+  final List<BaseAsset> assets;
 
   const TripPage({super.key, required this.title, required this.assets});
 

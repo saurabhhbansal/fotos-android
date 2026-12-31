@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/memory.model.dart';
+import 'package:immich_mobile/drime/memory_rules.dart';
 import 'package:immich_mobile/presentation/widgets/memory/memory_bottom_info.widget.dart';
 
 import '../factories/remote_asset_factory.dart';
@@ -18,14 +19,12 @@ void main() {
 
   Memory newBirthdayMemory(List<RemoteAsset> assets, {String personName = 'Katie'}) => Memory(
     id: 'memory-1',
-    createdAt: DateTime(2026),
-    updatedAt: DateTime(2026),
-    ownerId: 'user-1',
-    type: MemoryTypeEnum.birthday,
-    data: MemoryData(year: 1995, personName: personName),
-    isSaved: false,
-    memoryAt: DateTime(2026),
+    kind: MemoryKind.birthday,
+    year: 1995,
+    name: personName,
+    date: DateTime(2026),
     assets: assets,
+    cover: assets.first,
   );
 
   group('MemoryBottomInfo', () {

@@ -17,12 +17,14 @@ void main() {
   late WidgetFeeder sut;
   late String userId;
   late Set<String> offline;
+  late Set<String> unfit;
   final now = DateTime(2026, 12, 30, 9);
 
   setUp(() async {
     ctx = MediumRepositoryContext();
     directory = await Directory.systemTemp.createTemp('widget');
     offline = {};
+    unfit = {};
     sut = WidgetFeeder(
       directory: Directory('${directory.path}/widget'),
       pictures: WidgetPictureRepository(ctx.db),
@@ -33,6 +35,7 @@ void main() {
         }
         await file.writeAsString(id);
       },
+      fit: (ids) async => ids.toSet().difference(unfit),
     );
     userId = (await ctx.newUser()).id;
     await ctx.newAuthUser(id: userId);
@@ -86,6 +89,25 @@ void main() {
     expect(await set(WidgetFeeder.all), unorderedEquals([shown, favorite]));
     expect(await set(WidgetFeeder.favorites), [favorite]);
     expect(files(), {shown, favorite});
+  });
+
+  test('a new widget shows favorites, and with few of them others that are fit to be seen', () async {
+    final favorite = await photo(isFavorite: true);
+    final passport = await photo(taken: '2024-12-30');
+    final album = await ctx.newRemoteAlbum(ownerId: userId, name: 'Papers');
+    await ctx.newRemoteAlbumAsset(albumId: album.id, assetId: passport);
+    final other = await photo();
+    unfit = {passport};
+    await sut.fill({album.id}, time: now);
+    expect(await set(WidgetFeeder.start), [favorite, other]);
+    expect(await set(WidgetFeeder.all), unorderedEquals([favorite, other]));
+    expect(((await sut.read())!['memories'] as Map)['2026-12-30'], isEmpty);
+    expect(await set(album.id), [passport], reason: 'chosen on purpose');
+    for (var i = 0; i < 5; i++) {
+      await photo(isFavorite: true);
+    }
+    await sut.fill({}, time: now);
+    expect(await set(WidgetFeeder.start), allOf(hasLength(6), isNot(contains(other))));
   });
 
   test('an album that was chosen, also if it is excluded from All Photos', () async {

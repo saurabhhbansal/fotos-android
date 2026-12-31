@@ -17,6 +17,9 @@ import java.time.LocalDate
 class WidgetPack private constructor(private val context: Context, private val directory: File, private val index: PackIndex) {
   companion object {
     const val ALL = "ALL"
+
+    /// What a widget shows before anything was chosen: favorites, and others where there are few
+    const val START = "START"
     private const val SIZE = 700
 
     fun load(context: Context): WidgetPack? {

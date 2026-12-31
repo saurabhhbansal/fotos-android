@@ -168,7 +168,7 @@ void main() {
         appConfigProvider.overrideWith((_) => config),
         notificationPermissionProvider.overrideWith((_) => TestNotificationPermissionNotifier()),
         galleryPermissionNotifier.overrideWith((_) => TestGalleryPermissionNotifier()),
-        memoryLaneProvider.overrideWith((_) {
+        memoriesProvider.overrideWith((_) {
           memoryLaneBuilds++;
           return const [];
         }),
@@ -276,7 +276,7 @@ void main() {
   });
 
   test('resume re-queries the memory lane', () async {
-    container.listen(memoryLaneProvider, (_, _) {});
+    container.listen(memoriesProvider, (_, _) {});
     expect(memoryLaneBuilds, 1);
 
     await lifeCycle.handleAppPause();

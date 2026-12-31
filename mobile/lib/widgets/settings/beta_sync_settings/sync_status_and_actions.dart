@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/services/local_album.service.dart';
-import 'package:immich_mobile/domain/services/memory.service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
@@ -274,16 +273,14 @@ class _SyncStatsCounts extends ConsumerWidget {
     final assetService = ref.watch(assetServiceProvider);
     final localAlbumService = LocalAlbumService(db.localAlbumRepository);
     final remoteAlbumService = ref.watch(remoteAlbumServiceProvider);
-    final memoryService = MemoryService(db.memoryRepository);
 
     Future<List<dynamic>> loadCounts() async {
       final assetCounts = assetService.getAssetCounts();
       final localAlbumCounts = localAlbumService.getCount();
       final remoteAlbumCounts = remoteAlbumService.getCount();
-      final memoryCount = memoryService.getCount();
       final getLocalHashedCount = assetService.getLocalHashedCount();
 
-      return await Future.wait([assetCounts, localAlbumCounts, remoteAlbumCounts, memoryCount, getLocalHashedCount]);
+      return await Future.wait([assetCounts, localAlbumCounts, remoteAlbumCounts, getLocalHashedCount]);
     }
 
     return FutureBuilder(
@@ -311,8 +308,7 @@ class _SyncStatsCounts extends ConsumerWidget {
 
         final localAlbumCount = snapshot.data![1]! as int;
         final remoteAlbumCount = snapshot.data![2]! as int;
-        final memoryCount = snapshot.data![3]! as int;
-        final localHashedCount = snapshot.data![4]! as int;
+        final localHashedCount = snapshot.data![3]! as int;
 
         return Column(
           mainAxisAlignment: MainAxisAlignment.start,
@@ -370,9 +366,6 @@ class _SyncStatsCounts extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch, // Added
                   spacing: 8.0,
                   children: [
-                    Expanded(
-                      child: EntityCountTile(label: context.t.memories, count: memoryCount, icon: Icons.calendar_today),
-                    ),
                     Expanded(
                       child: EntityCountTile(label: context.t.hashed_assets, count: localHashedCount, icon: Icons.tag),
                     ),

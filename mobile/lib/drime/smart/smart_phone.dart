@@ -129,11 +129,22 @@ class AndroidSmartPhone implements SmartPhone {
       const {};
 
   @override
+  List<String> leftOut() =>
+      _read(
+        (db) => [for (final row in db.select('SELECT asset_id FROM excluded_remote_asset')) row['asset_id'] as String],
+      ) ??
+      const [];
+
+  @override
   List<PhonePhoto>? onlyHere() => _read(
     (db) => [
       for (final row in db.select(
-        'SELECT id, local.checksum, name, type, size, created_at, latitude, longitude '
-        'FROM phone_only_asset INNER JOIN local_asset_entity local ON id = asset_id WHERE type IN (1, 2)',
+        'SELECT id, local.checksum, name, type, size, created_at, latitude, longitude, width, height, duration_ms, '
+        'is_favorite, playback_style, '
+        '(SELECT MIN(album.name) FROM local_album_asset_entity inside INNER JOIN local_album_entity album '
+        'ON album.id = inside.album_id WHERE inside.asset_id = local.id) AS folder, '
+        'EXISTS (SELECT 1 FROM excluded_local_asset out WHERE out.asset_id = local.id) AS is_excluded '
+        'FROM phone_only_asset only INNER JOIN local_asset_entity local ON id = only.asset_id WHERE type IN (1, 2)',
       ))
         (
           id: row['id'] as String,
@@ -144,6 +155,16 @@ class AndroidSmartPhone implements SmartPhone {
           taken: DateTime.parse(row['created_at'] as String).toUtc(),
           latitude: (row['latitude'] as num?)?.toDouble(),
           longitude: (row['longitude'] as num?)?.toDouble(),
+          folder: row['folder'] as String?,
+          width: row['width'] as int?,
+          height: row['height'] as int?,
+          length: switch (row['duration_ms']) {
+            final int milliseconds => Duration(milliseconds: milliseconds),
+            _ => null,
+          },
+          isFavorite: row['is_favorite'] == 1,
+          isLive: row['playback_style'] == 4, // AssetPlaybackStyle.livePhoto
+          isExcluded: row['is_excluded'] == 1,
         ),
     ],
   );

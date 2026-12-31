@@ -81,6 +81,7 @@ fun RandomConfiguration(context: Context, appWidgetId: Int, glanceId: GlanceId, 
     val currentState = getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)
     val currentAlbumId = currentState[kSelectedAlbum]
     availableAlbums = listOf(
+      DropdownItem(context.getString(R.string.widget_start), WidgetPack.START),
       DropdownItem(context.getString(R.string.widget_all_photos), WidgetPack.ALL),
       DropdownItem(context.getString(R.string.widget_favorites), "FAVORITES")
     ) + pack.albums.map { DropdownItem(it.name, it.id) }

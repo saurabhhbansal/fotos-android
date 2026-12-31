@@ -27,6 +27,7 @@ import 'package:immich_mobile/drime/drime_sharing.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/featured_rules.dart';
 import 'package:immich_mobile/drime/gallery_hearts.dart';
+import 'package:immich_mobile/drime/memory_rules.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/shared_notes.dart';
 import 'package:immich_mobile/drime/smart/face_groups.dart';
@@ -37,6 +38,7 @@ import 'package:immich_mobile/drime/smart/pixels.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_reader.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
+import 'package:immich_mobile/drime/trip_rules.dart';
 
 part 'drime_server_agents.dart';
 part 'drime_server_categories.dart';
@@ -45,6 +47,7 @@ part 'drime_server_duplicates.dart';
 part 'drime_server_edits.dart';
 part 'drime_server_featured.dart';
 part 'drime_server_library.dart';
+part 'drime_server_memories.dart';
 part 'drime_server_shared.dart';
 part 'drime_server_smart.dart';
 part 'drime_server_talk.dart';
@@ -102,9 +105,13 @@ class DrimeServer {
   _CopyingAlbum? _copying;
   Timer? _telling;
 
-  /// Memories the person has looked at
-  final Map<String, String> _seen = {};
   final Set<int> _notFeatured = {};
+
+  /// What the person changed about memories; read when it is needed
+  Map<String, dynamic>? _changedMemories;
+
+  /// What the sentences mean that are asked for again and again
+  final Map<String, Float32List> _sentences = {};
 
   /// What was looked at and shared here, by its kind, the latest first; read when it is needed
   Map<PhotoKind, List<int>>? _recently;
@@ -207,7 +214,6 @@ class DrimeServer {
       _pin = json['pin'] as String?;
       _wrongPins = json['wrongPins'] as int? ?? 0;
       _pinAgain = DateTime.tryParse('${json['pinAgain']}');
-      _seen.addAll((json['seen'] as Map? ?? const {}).cast<String, String>());
       _notFeatured.addAll((json['notFeatured'] as List? ?? const []).cast<int>());
       if (json['account'] case final Map account) {
         _account = (id: account['id'] as int, email: account['email'] as String, name: account['name'] as String);
@@ -227,7 +233,6 @@ class DrimeServer {
         'pin': _pin,
         'wrongPins': _wrongPins,
         'pinAgain': _pinAgain?.toIso8601String(),
-        'seen': _seen,
         'notFeatured': _notFeatured.toList(),
         'account': account == null ? null : {'id': account.id, 'email': account.email, 'name': account.name},
       }),
@@ -439,6 +444,12 @@ class DrimeServer {
         return _duplicates(request);
       case 'POST /api/drime/featured':
         return _featured(request);
+      case 'POST /api/drime/memories':
+        return _memoriesCall(request);
+      case 'POST /api/drime/trips':
+        return _trips(request);
+      case 'POST /api/drime/quiet':
+        return _quiet(request);
       case 'POST /api/drime/categories':
         return _categories(request);
       case 'POST /api/drime/find':
@@ -764,8 +775,8 @@ class DrimeServer {
     _pin = null;
     _wrongPins = 0;
     _pinAgain = null;
-    _seen.clear();
     _notFeatured.clear();
+    await _forgetMemories();
     if (_hiddenPictures.existsSync()) {
       await _hiddenPictures.delete(recursive: true);
     }
@@ -1138,12 +1149,6 @@ class DrimeServer {
       for (final photo in album.photos) {
         final asset = assetId(photo.entry.id);
         add('in $id $asset', 'AlbumToAssetV1', {'albumId': id, 'assetId': asset});
-      }
-    }
-    for (final MapEntry(key: id, value: memory) in _memories(owner).entries) {
-      add('memory $id', 'MemoryV2', memory.json);
-      for (final asset in memory.photos) {
-        add('of $id $asset', 'MemoryToAssetV2', {'memoryId': id, 'assetId': asset});
       }
     }
 

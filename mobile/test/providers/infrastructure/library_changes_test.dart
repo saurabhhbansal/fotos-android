@@ -3,14 +3,13 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
-import 'package:immich_mobile/data/db/main/table/remote/exif.drift.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/domain/services/user.service.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/infrastructure/repositories/timeline.repository.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/trips.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:mocktail/mocktail.dart';
@@ -18,6 +17,15 @@ import 'package:mocktail/mocktail.dart';
 import '../../medium/repository_context.dart';
 
 class _MockUserService extends Mock implements UserService {}
+
+class _Drime extends Fake implements DrimeService {
+  final trip = <String>[];
+
+  @override
+  Future<List<({String? title, List<String> photos})>> trips() async => [
+    (title: 'Amritsar', photos: [...trip]),
+  ];
+}
 
 void main() {
   late MediumRepositoryContext ctx;
@@ -118,30 +126,12 @@ void main() {
     await until(() => list.totalAssets == 0, 'gone');
   });
 
-  test('trips are worked out again: at once without a hidden photo, a little later with new ones', () async {
-    Future<void> photo(String id, DateTime date, double lat, double lon, String city) async {
-      await ctx.newRemoteAsset(id: id, ownerId: userId, createdAt: date);
-      await ctx.db
-          .into(ctx.db.remoteExifEntity)
-          .insert(
-            RemoteExifEntityCompanion.insert(
-              assetId: id,
-              latitude: .new(lat),
-              longitude: .new(lon),
-              city: .new(city),
-              country: const .new('India'),
-            ),
-          );
-    }
-
-    final start = DateTime.utc(2024);
-    for (var week = 0; week < 60; week++) {
-      await photo('home$week', start.add(Duration(days: week * 7)), 30.7333, 76.7794, 'Chandigarh');
-    }
+  test('trips are asked for again: at once without a hidden photo, a little later with new ones', () async {
+    final drime = DrimeService.instance = _Drime();
     for (var i = 0; i < 5; i++) {
-      await photo('trip$i', start.add(Duration(days: 31, minutes: i)), 31.6340, 74.8723, 'Amritsar');
+      await ctx.newRemoteAsset(id: 'trip$i', ownerId: userId);
+      drime.trip.add('trip$i');
     }
-
     final scope = container();
     var trips = const <Trip>[];
     scope.listen(tripsProvider, (_, next) => trips = next.valueOrNull ?? const []);
@@ -154,29 +144,9 @@ void main() {
     expect(trips.single.assets.map((asset) => asset.id), isNot(contains('trip2')));
     expect(watch.elapsed, lessThan(const Duration(seconds: 2)), reason: 'it does not wait until the library is quiet');
 
-    await photo('new', start.add(const Duration(days: 31, minutes: 9)), 31.6340, 74.8723, 'Amritsar');
+    drime.trip.add('new');
+    await ctx.newRemoteAsset(id: 'new', ownerId: userId);
     await Future<void>.delayed(const Duration(seconds: 3));
     await until(() => trips.single.assets.length == 5, 'the new photo is there');
-  });
-
-  test('a hidden photo leaves the list of all memories', () async {
-    final memory = await ctx.newMemory(ownerId: userId);
-    for (final id in ['a', 'b']) {
-      await ctx.newRemoteAsset(id: id, ownerId: userId);
-      await ctx.newMemoryAsset(memoryId: memory.id, assetId: id);
-    }
-    final scope = container();
-    var shown = const <String>[];
-    scope.listen(allMemoriesProvider(false), (_, next) {
-      shown = [
-        for (final memory in next.valueOrNull ?? const [])
-          for (final asset in memory.assets) asset.id,
-      ];
-    });
-    await until(() => shown.length == 2, 'both');
-
-    await set('a', visibility: AssetVisibility.locked);
-    await until(() => shown.length == 1, 'one');
-    expect(shown, ['b']);
   });
 }

@@ -545,7 +545,7 @@ class SmartStore {
   // From a copy in Drime
 
   /// Who [id] is here: the one it became part of, or null if nobody knows
-  String? _here(String id) {
+  String? here(String id) {
     var now = id;
     for (var i = 0; i < 20; i++) {
       if (_db.select('SELECT 1 FROM person WHERE id = ?', [now]).isNotEmpty) {
@@ -581,7 +581,7 @@ class SmartStore {
             [name, birth, time, id],
           );
         }
-      } else if ((name.isNotEmpty || person['hidden'] == true || used.contains(id)) && _here(id) == null) {
+      } else if ((name.isNotEmpty || person['hidden'] == true || used.contains(id)) && here(id) == null) {
         final created = AnalysisParts.fromApple(person['created']).millisecondsSinceEpoch;
         _db.execute('INSERT INTO person (id, name, birth_date, hidden, created, changed) VALUES (?, ?, ?, ?, ?, ?)', [
           id,
@@ -686,11 +686,11 @@ class SmartStore {
       y: number('y'),
       width: number('w'),
       height: number('h'),
-      person: person is String ? _here(person) : null,
+      person: person is String ? here(person) : null,
       isManual: face['m'] == true,
       not: [
         for (final id in face['r'] as List? ?? const [])
-          if (id is String) _here(id) ?? id,
+          if (id is String) here(id) ?? id,
       ],
     );
   }
@@ -746,7 +746,7 @@ class SmartStore {
         continue;
       }
       final person = switch (row['person']) {
-        final String id => _here(id),
+        final String id => here(id),
         _ => null,
       };
       final not = (jsonDecode(row['not_people'] as String) as List).cast<String>();
