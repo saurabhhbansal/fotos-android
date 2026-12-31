@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/models/person.model.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
+import 'package:immich_mobile/presentation/actions/key_photo.action.dart';
 import 'package:immich_mobile/presentation/actions/not_this_person.action.dart';
 import 'package:immich_mobile/presentation/actions/quiet_person.action.dart';
 import 'package:immich_mobile/presentation/widgets/bottom_sheet/general_bottom_sheet.widget.dart';
@@ -14,6 +15,7 @@ import 'package:immich_mobile/presentation/widgets/timeline/timeline.widget.dart
 import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
+import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:immich_mobile/utils/people.utils.dart';
 import 'package:immich_mobile/widgets/common/person_sliver_app_bar.dart';
@@ -59,17 +61,26 @@ class _PersonPageState extends ConsumerState<PersonPage> {
 
   /// The person of this page stays, with the name one of the two has.
   Future<void> handleMerge(BuildContext context) async {
-    final other = await showPersonPickModal(context, without: _person);
-    if (other == null) {
+    final others = await showPersonPickModal(context, without: _person);
+    if (others == null || others.isEmpty) {
       return;
     }
     try {
-      await ref.read(Store.people).merge(_person.id, [other.id]);
-      if (mounted && _person.name.isEmpty) {
-        setState(() => _person = _person.copyWith(name: other.name));
+      await ref.read(Store.people).merge(_person.id, [for (final other in others) other.id]);
+      final name = others.map((other) => other.name).where((name) => name.isNotEmpty).firstOrNull;
+      if (mounted && _person.name.isEmpty && name != null) {
+        setState(() => _person = _person.copyWith(name: name));
       }
     } catch (error, stack) {
       handleError(error, stack: stack, description: 'Failed to merge people');
+    }
+  }
+
+  Future<void> handleFavorite(bool isFavorite) async {
+    try {
+      await ref.read(Store.people).updateFavorite(_person.id, isFavorite);
+    } catch (error, stack) {
+      handleError(error, stack: stack, description: 'Failed to change a favorite person');
     }
   }
 
@@ -99,6 +110,16 @@ class _PersonPageState extends ConsumerState<PersonPage> {
             await handleEditBirthday(sheet);
             ContextHelper(sheet).pop();
           },
+          isFavorite: ref.watch(Store.people.byId(_person.id)).valueOrNull?.isFavorite ?? false,
+          onFavorite: () async {
+            final isFavorite = ref.read(Store.people.byId(_person.id)).valueOrNull?.isFavorite ?? false;
+            ContextHelper(sheet).pop();
+            await handleFavorite(!isFavorite);
+          },
+          onReview: () {
+            ContextHelper(sheet).pop();
+            unawaited(context.pushRoute(PersonReviewRoute(person: _person)));
+          },
           onMerge: () async {
             await handleMerge(sheet);
             ContextHelper(sheet).pop();
@@ -121,6 +142,8 @@ class _PersonPageState extends ConsumerState<PersonPage> {
 
   @override
   Widget build(BuildContext context) {
+    // another picture shows at once
+    final updatedAt = ref.watch(Store.people.byId(_person.id)).valueOrNull?.updatedAt;
     return ProviderScope(
       overrides: [
         timelineServiceProvider.overrideWith((ref) {
@@ -141,10 +164,13 @@ class _PersonPageState extends ConsumerState<PersonPage> {
             .new(
               action: NotThisPersonAction(source: .timeline, personId: _person.id),
             ),
+            .new(
+              action: KeyPhotoAction(source: .timeline, personId: _person.id),
+            ),
           ],
         ),
         appBar: PersonSliverAppBar(
-          person: _person,
+          person: _person.copyWith(updatedAt: updatedAt ?? _person.updatedAt),
           onNameTap: () => handleEditName(context),
           onBirthdayTap: () => handleEditBirthday(context),
           onShowOptions: () => showOptionSheet(context),

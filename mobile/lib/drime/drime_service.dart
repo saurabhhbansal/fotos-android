@@ -26,6 +26,7 @@ import 'package:immich_mobile/drime/restore_originals.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/shared_hidden.dart';
 import 'package:immich_mobile/drime/smart/analysis_copy.dart';
+import 'package:immich_mobile/drime/smart/people_more.dart';
 import 'package:immich_mobile/drime/smart/smart_brain.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_phone.dart';
@@ -903,6 +904,32 @@ class DrimeService {
   }
 
   /// Says that somebody is not on these photos, which Immich can't be told in one call.
+  /// Faces and whole groups that may be the person too, most alike first
+  Future<List<({int face, String? person, int photos})>> reviewPerson(String person) async => [
+    for (final match in ((await call('people/$person/review'))['matches'] as List).cast<Map<String, dynamic>>())
+      (face: match['face'] as int, person: match['person'] as String?, photos: match['photos'] as int),
+  ];
+
+  /// The answer to that. A no is kept, and not asked about again.
+  Future<void> answerPerson(
+    String person, {
+    required bool isThem,
+    required List<int> faces,
+    required List<String> people,
+  }) => call('people/$person/answer', {'isThem': isThem, 'faces': faces, 'people': people});
+
+  /// Everybody with a face that can be compared, most alike first
+  Future<List<String>> alikePeople(String person) async =>
+      ((await call('people/$person/alike'))['people'] as List).cast<String>();
+
+  /// People who are often together in photos. With [people], a group of them is made, named or removed before.
+  Future<List<PeopleGroup>> peopleGroups({List<String>? people, String? name, bool isRemoved = false}) async => [
+    for (final group
+        in ((await call('people/groups', {'people': ?people, 'name': ?name, 'isRemoved': isRemoved}))['groups'] as List)
+            .cast<Map<String, dynamic>>())
+      (id: group['id'] as String, people: (group['people'] as List).cast<String>(), name: group['name'] as String?),
+  ];
+
   Future<void> removePerson(String person, List<String> assets) => call('people/$person/remove', {'assetIds': assets});
 
   Future<HttpClientRequest> _post(HttpClient client, String path, Map<String, Object?> body) async {

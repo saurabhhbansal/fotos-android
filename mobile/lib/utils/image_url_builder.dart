@@ -25,3 +25,6 @@ String getFaceThumbnailUrl(final String personId, {DateTime? updatedAt}) {
   final url = '${Store.get(StoreKey.serverEndpoint)}/people/$personId/thumbnail';
   return updatedAt != null ? '$url?c=${updatedAt.millisecondsSinceEpoch}' : url;
 }
+
+/// One face, cut out of its photo
+String getFaceCutUrl(int face) => '${Store.get(StoreKey.serverEndpoint)}/drime/people/faces/$face';

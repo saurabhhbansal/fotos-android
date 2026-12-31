@@ -2955,6 +2955,60 @@ void main() {
       expect(await ctx.db.peopleDatabaseRepository.watchAll().first, isEmpty);
     });
 
+    test('a person is a favorite, has a chosen picture that a hidden photo never is, and can be asked about', () async {
+      // on one photo only: nobody yet
+      eyes.pictures[6] = seen(kind: 6, faces: [seenFace(7, seed: 6)]);
+      await look();
+      final id = (await ctx.db.peopleDatabaseRepository.watchAll().first).single.id;
+      String photo(String name) => DrimeServer.assetId(drime.files.values.firstWhere((file) => file.name == name).id);
+      Future<Map<String, dynamic>> ask(String what, [Map<String, Object?> body = const {}]) async {
+        final response = await client.post(uri('/api/drime/people/$what'), body: jsonEncode(body));
+        expect(response.statusCode, 200);
+        return jsonDecode(response.body);
+      }
+
+      int cover() => index.faceOf(id)!.photo;
+      final before = cover();
+      final other = ['p1.jpg', 'p2.jpg']
+          .map((name) => drime.files.values.firstWhere((file) => file.name == name).id)
+          .firstWhere((entry) => entry != before);
+      final answer = await api.peopleApi.updatePerson(
+        id,
+        PersonUpdateDto(
+          isFavorite: const Optional.present(true),
+          featureFaceAssetId: Optional.present(DrimeServer.assetId(other)),
+        ),
+      );
+      expect(answer!.isFavorite.orElse(null), true);
+      expect(cover(), other);
+      await syncNow();
+      expect((await ctx.db.peopleDatabaseRepository.watchAll().first).single.isFavorite, true);
+      await api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(
+          ids: [DrimeServer.assetId(other)],
+          visibility: const Optional.present(openapi.AssetVisibility.locked),
+        ),
+      );
+      expect(cover(), isNot(other));
+      final hidden = index.store.faces(entry: other).firstOrNull;
+      if (hidden != null) {
+        expect((await client.get(uri('/api/drime/people/faces/${hidden.id}'))).statusCode, 404);
+      }
+
+      // somebody says that it is the same person after all
+      final face = index.store.faces().singleWhere((face) => face.person == null);
+      expect((await client.get(uri('/api/drime/people/faces/${face.id}'))).statusCode, 200);
+      expect((await ask('$id/review'))['matches'], isEmpty);
+      await ask('$id/answer', {
+        'isThem': true,
+        'faces': [face.id],
+      });
+      await syncNow();
+      expect(await ctx.db.peopleDatabaseRepository.watchPeopleForAsset(photo('p6.jpg')).first, hasLength(1));
+      expect((await ask('$id/alike'))['people'], isEmpty);
+      expect((await ask('groups'))['groups'], isEmpty);
+    });
+
     test('the text of a picture on the screen is read, and nothing of it is kept', () async {
       Future<http.Response> read(int first, {int width = 2, int height = 1}) =>
           client.post(uri('/api/drime/text?width=$width&height=$height'), body: [first, ...List.filled(7, 0)]);

@@ -8,6 +8,7 @@ import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
 import 'package:immich_mobile/drime/smart/analysis_copy.dart';
 import 'package:immich_mobile/drime/smart/people.dart';
+import 'package:immich_mobile/drime/smart/people_more.dart';
 import 'package:immich_mobile/drime/smart/pixels.dart';
 import 'package:immich_mobile/drime/smart/smart_brain.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
@@ -577,16 +578,63 @@ class SmartIndex {
         () => const PeopleSorter(newId: SmartStore.newId).sort(faces, people, closed: closed, isAnew: isAnew),
       );
 
-  /// The face that shows best who somebody is
+  /// The faces on photos that are shown
+  List<KnownFace> openFaces() {
+    final open = {for (final item in _open) item.entry.id};
+    return [
+      for (final face in store.faces())
+        if (open.contains(face.photo)) face,
+    ];
+  }
+
+  /// The face on the photo that somebody chose, else the one that shows best who it is. Never one on a hidden photo.
   KnownFace? faceOf(String person) {
     final open = {for (final item in _open) item.entry.id};
+    final cover = store.people().where((other) => other.id == person).firstOrNull?.cover;
     KnownFace? best;
     for (final face in store.faces(person: person, withVectors: false)) {
-      if (open.contains(face.photo) && (best == null || face.show > best.show)) {
+      if (!open.contains(face.photo)) {
+        continue;
+      }
+      if (face.photo == cover) {
+        return face;
+      }
+      if (best == null || face.show > best.show) {
         best = face;
       }
     }
     return best;
+  }
+
+  Future<List<PersonMatch>> review(String person) => _review(person, openFaces(), store.people());
+
+  static Future<List<PersonMatch>> _review(String person, List<KnownFace> faces, List<KnownPerson> people) =>
+      Isolate.run(() => PeopleMore.review(person, faces, people));
+
+  /// Others who may be the same, most alike first
+  Future<List<String>> alike(String person) => _alike(person, openFaces());
+
+  static Future<List<String>> _alike(String person, List<KnownFace> faces) =>
+      Isolate.run(() => [for (final other in PeopleMore.alike(person, faces)) other.person]);
+
+  /// Groups somebody made, then those the app suggests
+  List<PeopleGroup> groups() {
+    final people = store.people();
+    final open = {
+      for (final person in people)
+        if (!person.isHidden) person.id,
+    };
+    final (:made, :removed) = store.groups();
+    final known = {...removed, for (final group in made) PeopleMore.key(group.people)};
+    final together = made.isEmpty && open.length < 2
+        ? const <List<String>>[]
+        : PeopleMore.together(openFaces(), people);
+    return [
+      for (final group in made)
+        if (group.people.every(open.contains)) group,
+      for (final people in together)
+        if (!known.contains(PeopleMore.key(people))) (id: PeopleMore.key(people), people: people, name: null),
+    ];
   }
 
   Future<Uint8List?> portrait(KnownFace face) async {

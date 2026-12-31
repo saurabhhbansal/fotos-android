@@ -13,6 +13,7 @@ import 'package:immich_mobile/presentation/actions/add_to_memory.action.dart';
 import 'package:immich_mobile/presentation/actions/asset_debug.action.dart';
 import 'package:immich_mobile/presentation/actions/delete.action.dart';
 import 'package:immich_mobile/presentation/actions/download.action.dart';
+import 'package:immich_mobile/presentation/actions/key_photo.action.dart';
 import 'package:immich_mobile/presentation/actions/lock.action.dart';
 import 'package:immich_mobile/presentation/actions/open_in_browser.action.dart';
 import 'package:immich_mobile/presentation/actions/quiet_person.action.dart';
@@ -71,6 +72,7 @@ enum ActionButtonType {
   removeFromFeatured,
   addToMemory,
   quietPerson,
+  keyPhoto,
   slideshow,
   download,
   upload,
@@ -143,7 +145,7 @@ enum ActionButtonType {
       ActionButtonType.report =>
         context.asset is RemoteAsset && context.currentAlbum != null && SharedAlbums.isId(context.currentAlbum!.id),
       ActionButtonType.removeFromFeatured => context.timelineOrigin == TimelineOrigin.featured,
-      ActionButtonType.addToMemory || ActionButtonType.quietPerson =>
+      ActionButtonType.addToMemory || ActionButtonType.quietPerson || ActionButtonType.keyPhoto =>
         !context.isInLockedView && //
             context.isOwner && //
             context.timelineOrigin != TimelineOrigin.trash,
@@ -165,6 +167,7 @@ enum ActionButtonType {
       ActionButtonType.removeFromFeatured => ActionMenuItem(action: RemoveFromFeaturedAction(source: context.source)),
       ActionButtonType.addToMemory => ActionMenuItem(action: AddToMemoryAction(source: context.source)),
       ActionButtonType.quietPerson => ActionMenuItem(action: QuietPersonAction(source: context.source)),
+      ActionButtonType.keyPhoto => ActionMenuItem(action: KeyPhotoAction(source: context.source)),
       ActionButtonType.download => ActionMenuItem(action: DownloadAction(source: context.source)),
       ActionButtonType.restoreTrash => ActionMenuItem(action: RestoreAction(source: context.source)),
       ActionButtonType.delete => ActionMenuItem(action: DeleteAction(source: context.source)),

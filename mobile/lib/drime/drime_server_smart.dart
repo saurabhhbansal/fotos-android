@@ -29,13 +29,13 @@ extension _Smart on DrimeServer {
     'name': person.name,
     'birthDate': person.birthDate?.toIso8601String().substring(0, 10),
     'isHidden': person.isHidden,
+    'isFavorite': person.isFavorite,
     'updatedAt': person.changed.toIso8601String(),
   };
 
   Map<String, Object?> _personAnswer(KnownPerson person) => {
     ..._personJson(person),
     'thumbnailPath': '',
-    'isFavorite': false,
     'otherPeople': const <Object>[],
     'sharedBy': const <Object>[],
     'sharedWith': const <Object>[],
@@ -96,7 +96,6 @@ extension _Smart on DrimeServer {
           'ownerId': owner,
           'createdAt': person.created.toIso8601String(),
           'color': null,
-          'isFavorite': false,
           'faceAssetId': _assetId(items[face.photo]!),
           'birthDate': person.birthDate == null ? null : '${_personJson(person)['birthDate']}T00:00:00.000Z',
         });
@@ -302,20 +301,67 @@ extension _Smart on DrimeServer {
           name: (body['name'] as String?)?.trim(),
           birthDate: DateTime.tryParse('${body['birthDate'] ?? ''}'),
           isHidden: body['isHidden'] as bool?,
+          isFavorite: body['isFavorite'] as bool?,
+          cover: _photoOf('${body['featureFaceAssetId'] ?? ''}'),
         );
         _tellChange();
         await DrimeServer._reply(request, _personAnswer(_person(smart, id)));
       case ('GET', ['people', final id, 'thumbnail']):
-        await _portrait(request, smart, id);
+        await _portrait(request, smart.faceOf(id), smart);
+      case ('GET', ['drime', 'people', 'faces', final id]):
+        final face = store.faces(withVectors: false).where((face) => '${face.id}' == id).firstOrNull;
+        await _portrait(request, face, smart);
+      case ('POST', ['drime', 'people', final id, 'review']):
+        _person(smart, id);
+        await DrimeServer._reply(request, {
+          'matches': [
+            for (final match in await smart.review(id))
+              {'face': match.face, 'person': match.person, 'photos': match.photos},
+          ],
+        });
+      case ('POST', ['drime', 'people', final id, 'alike']):
+        _person(smart, id);
+        await DrimeServer._reply(request, {'people': await smart.alike(id)});
+      case ('POST', ['drime', 'people', final id, 'answer']):
+        _person(smart, id);
+        final body = await DrimeServer._body(request);
+        final faces = (body['faces'] as List? ?? const []).whereType<int>().toList();
+        if (body['isThem'] == true) {
+          if (faces.isNotEmpty) {
+            store.assign(faces, id, DateTime.now());
+          }
+          if (ids(body, 'people') case final others when others.isNotEmpty) {
+            store.merge(id, others, DateTime.now());
+          }
+          _tellChange();
+        } else {
+          store.refuse(id, people: ids(body, 'people'), faces: faces);
+        }
+        await DrimeServer._reply(request, const <String, Object?>{});
+      case ('POST', ['drime', 'people', 'groups']):
+        final body = await DrimeServer._body(request);
+        if (body['people'] is List) {
+          store.changeGroup(
+            ids(body, 'people'),
+            DateTime.now(),
+            name: body['name'] as String?,
+            isRemoved: body['isRemoved'] == true,
+          );
+        }
+        await DrimeServer._reply(request, {
+          'groups': [
+            for (final group in smart.groups()) {'id': group.id, 'people': group.people, 'name': group.name},
+          ],
+        });
       default:
         return false;
     }
     return true;
   }
 
-  Future<void> _portrait(HttpRequest request, SmartIndex smart, String id) async {
-    final face = smart.faceOf(id);
-    if (face == null) {
+  Future<void> _portrait(HttpRequest request, KnownFace? face, SmartIndex smart) async {
+    final item = face == null ? null : smart.itemOf(face.photo);
+    if (face == null || item == null || !_isOpen(item)) {
       throw const DrimeException(404, 'There is no picture of this person.');
     }
     final file = File('${_portraits.path}/${face.id}-${(face.x * 10000).round()}.jpg');

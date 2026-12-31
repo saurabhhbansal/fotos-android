@@ -52,6 +52,13 @@ class KnownPerson {
   final String name;
   final DateTime? birthDate;
   final bool isHidden;
+  final bool isFavorite;
+
+  /// The photo somebody chose as their picture
+  final int? cover;
+
+  /// Others who are not this person, as somebody said
+  final Set<String> notPeople;
   final DateTime created;
   final DateTime changed;
 
@@ -62,10 +69,13 @@ class KnownPerson {
     this.name = '',
     this.birthDate,
     this.isHidden = false,
+    this.isFavorite = false,
+    this.cover,
+    this.notPeople = const {},
   });
 
   /// Somebody shaped it: never taken apart, never taken in by another one
-  bool get isShaped => name.isNotEmpty || birthDate != null || isHidden;
+  bool get isShaped => name.isNotEmpty || birthDate != null || isHidden || isFavorite || cover != null;
 }
 
 /// face → person, people that are new, people that became part of another one (from → into), and faces that are taken out
@@ -160,7 +170,7 @@ class PeopleSorter {
     }
     final looks = {
       for (final MapEntry(key: id, value: own) in byPerson.entries)
-        if (own.isNotEmpty) id: _looks(own),
+        if (own.isNotEmpty) id: looksOf(own),
     };
     final given = <int, String>{};
     final made = <String>[];
@@ -277,7 +287,7 @@ class PeopleSorter {
   }
 
   /// A look needs a few faces: a single wrong face must not bring in its friends.
-  static List<FaceGroup> _looks(List<KnownFace> faces) {
+  static List<FaceGroup> looksOf(List<KnownFace> faces) {
     final some = faces.length <= _enough
         ? faces
         : (faces.toList()..sort((a, b) => a.isManual != b.isManual ? (a.isManual ? -1 : 1) : b.show.compareTo(a.show)))
@@ -312,6 +322,12 @@ class PeopleSorter {
         if (person.isHidden) person.id,
     };
     final refused = <String, Set<String>>{};
+    for (final person in people) {
+      for (final other in person.notPeople) {
+        refused.putIfAbsent(person.id, () => {}).add(other);
+        refused.putIfAbsent(other, () => {}).add(person.id);
+      }
+    }
     for (final face in faces) {
       if (face.person case final person? when face.notPeople.isNotEmpty) {
         refused.putIfAbsent(person, () => {}).addAll(face.notPeople);
@@ -330,7 +346,8 @@ class PeopleSorter {
       final fits = [
         for (final MapEntry(key: into, value: own) in looks.entries)
           if (into != from && !hidden.contains(into) && !(refused[from]?.contains(into) ?? false))
-            if (_best(looks[from]!, own) case final score when score >= _merge) (into: into, from: from, score: score),
+            if (likeness(looks[from]!, own) case final score when score >= _merge)
+              (into: into, from: from, score: score),
       ]..sort((a, b) => b.score.compareTo(a.score));
       final known = fits.where((fit) => named.contains(fit.into)).toList();
       // two with names look like it (brothers, say): not for the app to decide
@@ -361,7 +378,8 @@ class PeopleSorter {
     return joined;
   }
 
-  static double _best(List<FaceGroup> a, List<FaceGroup> b) => [
+  /// How alike the most alike looks of two people are
+  static double likeness(List<FaceGroup> a, List<FaceGroup> b) => [
     for (final one in a)
       for (final other in b) one.likeness(other),
   ].fold(-1, max);

@@ -68,7 +68,9 @@ import 'package:immich_mobile/presentation/pages/memory.page.dart';
 import 'package:immich_mobile/presentation/pages/memory_list.page.dart';
 import 'package:immich_mobile/presentation/pages/partner_detail.page.dart';
 import 'package:immich_mobile/presentation/pages/people_collection.page.dart';
+import 'package:immich_mobile/presentation/pages/people_group.page.dart';
 import 'package:immich_mobile/presentation/pages/person.page.dart';
+import 'package:immich_mobile/presentation/pages/person_review.page.dart';
 import 'package:immich_mobile/presentation/pages/place.page.dart';
 import 'package:immich_mobile/presentation/pages/place_detail.page.dart';
 import 'package:immich_mobile/presentation/pages/profile/profile_picture_crop.page.dart';
@@ -192,6 +194,8 @@ class AppRouter extends RootStackRouter {
     AutoRoute(page: PlaceDetailRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: DuplicatesRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: FeaturedRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: PersonReviewRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: PeopleGroupRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: CategoryRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: DevicePhotosRoute.page, guards: [_authGuard]),
     AutoRoute(page: TripsRoute.page, guards: [_authGuard, _duplicateGuard]),
