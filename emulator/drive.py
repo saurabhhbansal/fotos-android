@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 
 APP = 'dev.saurabhbansal.fotos'
 OUT = pathlib.Path('out')
+IS_STORE = os.environ.get('FOTOS_STEPS') == 'store'
 failed = []
 hidden_names = []
 shots = 0
@@ -97,7 +98,9 @@ def back(times=1):
 
 
 def scroll():
-    shell('input swipe 540 1700 540 700 300')
+    # (not from the bar at the bottom, which lies higher for the store's pictures)
+    start = 1350 if IS_STORE else 1700
+    shell(f'input swipe 540 {start} 540 {start - 1000} 300')
     time.sleep(1)
 
 
@@ -654,11 +657,18 @@ def store():
         tap('Backup|cloud|Back up')
         seek('^Enable backup')
         turn()
-    until(lambda: len(backed_up()) >= 21, 240)
+    check('all are backed up', until(lambda: len(backed_up()) >= 21, 240), len(backed_up()))
+    # the timeline learns a while later that they are in Drime
+    time.sleep(45)
     fresh()
+    time.sleep(20)
     store_bar()
+
+
+def store_photos():
     shot('store-photos')
     scroll()
+    time.sleep(2)
     shot('store-photos-more')
     fresh()
     # the second photo of the first day
@@ -671,10 +681,16 @@ def store():
     time.sleep(2)
     shot('store-editor')
     fresh()
+
+
+def store_backup():
     tap('Backup|cloud|Back up')
     time.sleep(3)
     shot('store-backup')
-    back()
+    fresh()
+
+
+def store_free_up():
     account()
     tap('^Free Up Space')
     time.sleep(2)
@@ -684,14 +700,17 @@ def store():
     time.sleep(6)
     shot('store-free-up')
     fresh()
+
+
+def store_pages():
     for tab in ('Search', 'Library'):
         tap(f'^{tab}')
         time.sleep(4)
         shot(f'store-{tab.lower()}')
 
 
-if os.environ.get('FOTOS_STEPS') == 'store':
-    run(store)
+if IS_STORE:
+    run(store, store_photos, store_backup, store_free_up, store_pages)
     sys.exit(1 if failed else 0)
 run(sign_in, without_backup, look_around, back_up, folder_pages, home, edit, home, collections, settings, people_in_drime, assistants, search, hide, locked_folder, home, free_up, bring_back, duplicates, trash, fresh, leave_after_tap, leave_by_itself, stop_in_notification)
 check('nothing was asked of Drime that it does not know', not drime()['refused'], len(drime()['refused']))
