@@ -51,6 +51,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
 
   bool _showingDetails = false;
   bool _isZoomed = false;
+  bool _isHeld = false;
   bool _restoreControlsAfterZoom = false;
   // Frozen during dismiss drag + settle to prevent widget tree swap mid-animation.
   bool _wasMotionPlayingAtDismiss = false;
@@ -293,8 +294,19 @@ class _AssetPageState extends ConsumerState<AssetPage> {
     }
   }
 
-  void _onLongPress(BuildContext context, LongPressStartDetails details, PhotoViewControllerValue controllerValue) =>
-      ref.read(isPlayingMotionVideoProvider.notifier).playing = true;
+  void _onLongPress(BuildContext context, LongPressStartDetails details, PhotoViewControllerValue controllerValue) {
+    _isHeld = true;
+    ref.read(isPlayingMotionVideoProvider.notifier).playing = true;
+  }
+
+  /// The motion of a held photo ends with the finger. (The photo's own gestures don't notice that: the player took its place.)
+  void _onRelease(PointerEvent _) {
+    if (!_isHeld) {
+      return;
+    }
+    _isHeld = false;
+    ref.read(isPlayingMotionVideoProvider.notifier).playing = false;
+  }
 
   void _onScaleStateChanged(PhotoViewScaleState scaleState) {
     _isZoomed = scaleState == PhotoViewScaleState.zoomedIn || scaleState == PhotoViewScaleState.covering;
@@ -487,15 +499,19 @@ class _AssetPageState extends ConsumerState<AssetPage> {
                 SizedBox(
                   width: viewportWidth,
                   height: viewportHeight,
-                  child: _buildPhotoView(
-                    asset: displayAsset,
-                    heroAttributes: isCurrent
-                        ? PhotoViewHeroAttributes(tag: '${asset.heroTag}_${widget.heroOffset}')
-                        : null,
-                    isCurrent: isCurrent,
-                    isPlayingMotionVideo: isPlayingMotionVideo,
-                    localFilePath: viewIntentFilePath,
-                    remoteThumbnailSize: thumbnailSize,
+                  child: Listener(
+                    onPointerUp: _onRelease,
+                    onPointerCancel: _onRelease,
+                    child: _buildPhotoView(
+                      asset: displayAsset,
+                      heroAttributes: isCurrent
+                          ? PhotoViewHeroAttributes(tag: '${asset.heroTag}_${widget.heroOffset}')
+                          : null,
+                      isCurrent: isCurrent,
+                      isPlayingMotionVideo: isPlayingMotionVideo && isCurrent && displayAsset.isMotionPhoto,
+                      localFilePath: viewIntentFilePath,
+                      remoteThumbnailSize: thumbnailSize,
+                    ),
                   ),
                 ),
                 if (showingOcr && displayAsset.width != null && displayAsset.height != null)

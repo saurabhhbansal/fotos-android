@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/providers/asset_viewer/is_motion_video_playing.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/video_player_provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 
@@ -45,6 +46,8 @@ class AssetViewerStateNotifier extends Notifier<AssetViewerState> {
     if (asset == state.currentAsset) {
       return;
     }
+    // The motion belongs to the photo that was left.
+    ref.read(isPlayingMotionVideoProvider.notifier).playing = false;
     // Swiping to a neighbor passes no size; keep the tapped tile's so neighbors reuse it.
     state = state.copyWith(
       currentAsset: asset,
@@ -106,6 +109,7 @@ class AssetViewerStateNotifier extends Notifier<AssetViewerState> {
     if (index == state.stackIndex) {
       return;
     }
+    ref.read(isPlayingMotionVideoProvider.notifier).playing = false;
     state = state.copyWith(stackIndex: index);
   }
 

@@ -311,6 +311,21 @@ class AssetMediaRepository {
     );
   }
 
+  /// The whole original in a file of its own, for a player that can't use the stream. [discard] deletes it again. null: it
+  /// can't be had now.
+  Future<File?> downloadOriginal(String remoteId, {required String name, required Completer<void> cancel}) async {
+    final (:file, mayComeLater: _) = await _downloadShareFile(
+      taskId: 'play-original-$remoteId-${DateTime.now().microsecondsSinceEpoch}',
+      url: getOriginalUrlForRemoteId(remoteId, edited: false),
+      displayName: _sanitizeFilename(name),
+      cancelCompleter: cancel,
+      onProgress: (_) {},
+    );
+    return file?.file;
+  }
+
+  Future<void> discard(File file) => cleanupTempFiles([file.parent]);
+
   static Future<Directory> _shareCopies() async =>
       Directory(p.join((await getTemporaryDirectory()).path, 'share-copies'));
 

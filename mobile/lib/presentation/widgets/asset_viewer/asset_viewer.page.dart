@@ -165,7 +165,9 @@ class _AssetViewerState extends ConsumerState<AssetViewer> {
   void _noteViewed(BaseAsset? asset) {
     _viewing?.cancel();
     final id = asset?.remoteId;
-    if (id == null || !DrimeService.isRunning || ref.read(timelineServiceProvider).origin == TimelineOrigin.lockedFolder) {
+    if (id == null ||
+        !DrimeService.isRunning ||
+        ref.read(timelineServiceProvider).origin == TimelineOrigin.lockedFolder) {
       return;
     }
     _viewing = Timer(const Duration(seconds: 1), () => unawaited(DrimeService.instance.noteViewed(id)));

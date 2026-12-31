@@ -10,12 +10,25 @@ part 'video_player_provider.freezed.dart';
 
 enum VideoPlaybackStatus { paused, playing, buffering, completed }
 
+/// Why there is no moving picture
+enum VideoTrouble {
+  /// It plays from Drime, and there is no connection.
+  needsConnection,
+
+  /// The phone has the whole file and can't play it.
+  format,
+
+  /// The file could not be read or loaded.
+  notLoaded,
+}
+
 @freezed
 abstract class VideoPlayerState with _$VideoPlayerState {
   const factory VideoPlayerState({
     required Duration position,
     required Duration duration,
     required VideoPlaybackStatus status,
+    VideoTrouble? trouble,
   }) = _VideoPlayerState;
 }
 
@@ -41,6 +54,7 @@ class VideoPlayerNotifier extends StateNotifier<VideoPlayerState> {
   Timer? _bufferingTimer;
   Timer? _seekTimer;
   VideoPlaybackStatus? _holdStatus;
+  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -57,12 +71,36 @@ class VideoPlayerNotifier extends StateNotifier<VideoPlayerState> {
   }
 
   Future<void> load(VideoSource source) async {
+    state = state.copyWith(status: VideoPlaybackStatus.paused, trouble: null);
     _startBufferingTimer();
+    // The player is stopped before it gets another source. That is not the end of the video.
+    _isLoading = true;
     try {
       await _controller?.loadVideoSource(source);
     } catch (e) {
       _log.severe('Error loading video source: $e');
+    } finally {
+      _isLoading = false;
     }
+  }
+
+  /// Something else is tried, which takes a while.
+  void onWaiting() {
+    if (!mounted) {
+      return;
+    }
+    _bufferingTimer?.cancel();
+    state = state.copyWith(status: VideoPlaybackStatus.buffering, trouble: null);
+  }
+
+  /// Nothing is loading any more, and nothing will play.
+  void onTrouble(VideoTrouble? trouble) {
+    if (!mounted) {
+      return;
+    }
+    _holdStatus = null;
+    onNativePlaybackEnded();
+    state = state.copyWith(status: VideoPlaybackStatus.paused, trouble: trouble);
   }
 
   Future<void> pause() async {
@@ -233,7 +271,7 @@ class VideoPlayerNotifier extends StateNotifier<VideoPlayerState> {
   }
 
   void onNativeStatusChanged() {
-    if (!mounted) {
+    if (!mounted || _isLoading || state.trouble != null) {
       return;
     }
 
@@ -264,7 +302,7 @@ class VideoPlayerNotifier extends StateNotifier<VideoPlayerState> {
   void _startBufferingTimer() {
     _bufferingTimer?.cancel();
     _bufferingTimer = Timer(const Duration(seconds: 1), () {
-      if (mounted && state.status != VideoPlaybackStatus.completed) {
+      if (mounted && state.status != VideoPlaybackStatus.completed && state.trouble == null) {
         state = state.copyWith(status: VideoPlaybackStatus.buffering);
       }
     });

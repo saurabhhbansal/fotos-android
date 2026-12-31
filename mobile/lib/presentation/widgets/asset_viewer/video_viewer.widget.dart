@@ -6,14 +6,18 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
+import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
+import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/is_motion_video_playing.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/video_player_provider.dart';
 import 'package:immich_mobile/providers/cast.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/storage.provider.dart';
+import 'package:immich_mobile/repositories/asset_media.repository.dart';
 import 'package:immich_mobile/services/api.service.dart';
 import 'package:logging/logging.dart';
 import 'package:native_video_player/native_video_player.dart';
@@ -47,8 +51,25 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
   @visibleForTesting
   late final Future<VideoSource?> videoSource;
   Timer? _loadTimer;
+  Timer? _connectionTimer;
+  Timer? _pictureTimer;
+  Timer? _readyTimer;
   bool _isVideoReady = false;
   bool _shouldPlayOnForeground = true;
+  VideoSource? _source;
+
+  /// The whole original, when the stream could not be played
+  File? _download;
+  Completer<void>? _downloading;
+
+  /// Where it stopped, and that it was playing, to go on from there
+  Duration _stoppedAt = Duration.zero;
+  bool _wasPlaying = false;
+  bool _askedForPicture = false;
+
+  static const _noError = '';
+
+  late final AssetMediaRepository _media = ref.read(assetMediaRepositoryProvider);
 
   VideoPlayerNotifier get _notifier => ref.read(videoPlayerProvider(widget.asset.id).notifier);
 
@@ -69,18 +90,28 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
 
     if (!widget.isCurrent) {
       _loadTimer?.cancel();
+      _connectionTimer?.cancel();
+      _readyTimer?.cancel();
+      _stopDownload();
       unawaited(_notifier.pause());
       return;
     }
 
     // Prevent unnecessary loading when swiping between assets.
-    _loadTimer = Timer(const Duration(milliseconds: 200), _loadVideo);
+    _loadTimer = Timer(const Duration(milliseconds: 200), _source != null && !_isVideoReady ? _again : _loadVideo);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _loadTimer?.cancel();
+    _connectionTimer?.cancel();
+    _pictureTimer?.cancel();
+    _readyTimer?.cancel();
+    _stopDownload();
+    if (_download case final file?) {
+      unawaited(_media.discard(file));
+    }
     _removeListeners();
     super.dispose();
   }
@@ -89,7 +120,7 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
   Future<void> didChangeAppLifecycleState(AppLifecycleState state) async {
     switch (state) {
       case AppLifecycleState.resumed:
-        if (_shouldPlayOnForeground) {
+        if (_shouldPlayOnForeground && _isVideoReady) {
           await _notifier.play();
         }
       case AppLifecycleState.paused:
@@ -219,6 +250,10 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
       return;
     }
 
+    _readyTimer?.cancel();
+    if (_hasNoPicture()) {
+      return;
+    }
     _notifier.onNativePlaybackReady();
 
     // onPlaybackReady may be called multiple times, usually when more data
@@ -230,12 +265,17 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
 
     setState(() => _isVideoReady = true);
 
+    if (_stoppedAt > Duration.zero) {
+      _notifier.seekTo(_stoppedAt);
+      _stoppedAt = Duration.zero;
+    }
+
     if (ref.read(assetViewerProvider).showingDetails) {
       return;
     }
 
     final autoPlayVideo = ref.read(appConfigProvider).viewer.autoPlayVideo;
-    if (autoPlayVideo || widget.asset.isMotionPhoto) {
+    if (autoPlayVideo || _wasPlaying || widget.asset.isMotionPhoto) {
       await _notifier.play();
     }
   }
@@ -266,7 +306,129 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
     _notifier.onNativeStatusChanged();
   }
 
+  /// Android plays the sound of a video whose picture it can't show, and reports no error. true: that is such a video.
+  bool _hasNoPicture() {
+    final nc = _controller;
+    if (nc == null || (nc.videoInfo?.height ?? 1) > 0) {
+      return false;
+    }
+    if (!_askedForPicture) {
+      _askedForPicture = true;
+      // The size may only be known a moment later. The player tells it when it is ready again, after a jump.
+      _pictureTimer = Timer(
+        const Duration(milliseconds: 1500),
+        () => nc.seekTo(nc.onPlaybackPositionChanged.value + 1),
+      );
+      return false;
+    }
+    _log.warning('The picture of the video ${widget.asset.id} can not be shown');
+    unawaited(nc.pause());
+    _giveUp(VideoTrouble.format);
+    return true;
+  }
+
+  void _onError() {
+    if (!mounted || _controller?.onError.value == _noError) {
+      return;
+    }
+    _log.warning('The player failed for ${widget.asset.id}: ${_controller?.onError.value}');
+    unawaited(_afterError());
+  }
+
+  Future<void> _afterError() async {
+    _readyTimer?.cancel();
+    final notifier = _notifier;
+    final state = ref.read(videoPlayerProvider(widget.asset.id));
+    _wasPlaying = state.status == VideoPlaybackStatus.playing || state.status == VideoPlaybackStatus.buffering;
+    _stoppedAt = state.position;
+    _isVideoReady = false;
+
+    if (_source?.type != VideoSourceType.network) {
+      _giveUp(VideoTrouble.format);
+      return;
+    }
+    if (await _isOffline()) {
+      _giveUp(VideoTrouble.needsConnection);
+      return;
+    }
+    if (!mounted || !widget.isCurrent) {
+      return;
+    }
+
+    // Once more from the whole file
+    notifier.onWaiting();
+    final asset = widget.asset;
+    final id = asset is RemoteAsset ? asset.livePhotoVideoId ?? asset.id : asset.remoteId;
+    final cancel = _downloading = Completer<void>();
+    final file = id == null ? null : await _media.downloadOriginal(id, name: asset.name, cancel: cancel);
+    if (!mounted || cancel.isCompleted) {
+      if (file != null) {
+        unawaited(_media.discard(file));
+      }
+      return;
+    }
+    _downloading = null;
+    if (file == null) {
+      _giveUp(await _isOffline() ? VideoTrouble.needsConnection : VideoTrouble.notLoaded);
+      return;
+    }
+    _download = file;
+    await _play(await VideoSource.init(path: file.uri.toString(), type: VideoSourceType.file));
+  }
+
+  void _stopDownload() {
+    if (_downloading case final download? when !download.isCompleted) {
+      download.complete();
+    }
+    _downloading = null;
+  }
+
+  Future<bool> _isOffline() async {
+    try {
+      return (await ref.read(connectivityApiProvider).getCapabilities()).isEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _giveUp(VideoTrouble trouble) {
+    if (!mounted) {
+      return;
+    }
+    if (widget.asset.isMotionPhoto) {
+      // The photo itself is there, that is enough.
+      _notifier.onTrouble(null);
+      ref.read(isPlayingMotionVideoProvider.notifier).playing = false;
+      return;
+    }
+    setState(() => _isVideoReady = false);
+    _notifier.onTrouble(trouble);
+    _connectionTimer?.cancel();
+    if (trouble == VideoTrouble.needsConnection) {
+      _connectionTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+        if (!await _isOffline() && mounted && widget.isCurrent && _connectionTimer?.isActive == true) {
+          await _again();
+        }
+      });
+    }
+  }
+
+  Future<void> _again() async {
+    _connectionTimer?.cancel();
+    if (_downloading != null || _controller == null) {
+      return;
+    }
+    final file = _download;
+    final source = file != null && file.existsSync()
+        ? await VideoSource.init(path: file.uri.toString(), type: VideoSourceType.file)
+        : await _createSource();
+    if (mounted && widget.isCurrent) {
+      await _play(source);
+    }
+  }
+
   void _removeListeners() {
+    _controller?.onError.removeListener(_onError);
     _controller?.onPlaybackPositionChanged.removeListener(_onPlaybackPositionChanged);
     _controller?.onPlaybackStatusChanged.removeListener(_onPlaybackStatusChanged);
     _controller?.onPlaybackReady.removeListener(_onPlaybackReady);
@@ -279,10 +441,37 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
       return;
     }
 
-    final source = await videoSource;
-    if (source == null || !mounted) {
+    await _play(await videoSource);
+  }
+
+  Future<void> _play(VideoSource? source) async {
+    final nc = _controller;
+    if (nc == null || !mounted) {
       return;
     }
+    _source = source;
+    if (source == null) {
+      _giveUp(VideoTrouble.notLoaded);
+      return;
+    }
+    if (source.type == VideoSourceType.network && await _isOffline()) {
+      _giveUp(VideoTrouble.needsConnection);
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    // (the same error twice would not be told)
+    nc.onError.value = _noError;
+    _askedForPicture = false;
+    // (errors without a text never arrive here)
+    _readyTimer?.cancel();
+    _readyTimer = Timer(Duration(seconds: source.type == VideoSourceType.network ? 45 : 15), () {
+      if (mounted && !_isVideoReady) {
+        _log.warning('The player says nothing for ${widget.asset.id}');
+        unawaited(_afterError());
+      }
+    });
 
     // Grab refs to prevent reading after dispose
     final loopVideo = widget.loopOverride ?? ref.read(appConfigProvider).viewer.loopVideo;
@@ -293,7 +482,8 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
     await localNotifier.setVolume(1);
   }
 
-  void _initController(NativeVideoPlayerController nc) {
+  @visibleForTesting
+  void attach(NativeVideoPlayerController nc) {
     if (_controller != null || !mounted) {
       return;
     }
@@ -304,6 +494,7 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
     nc.onPlaybackStatusChanged.addListener(_onPlaybackStatusChanged);
     nc.onPlaybackReady.addListener(_onPlaybackReady);
     nc.onPlaybackEnded.addListener(_onPlaybackEnded);
+    nc.onError.addListener(_onError);
 
     _controller = nc;
 
@@ -315,21 +506,21 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
   @override
   Widget build(BuildContext context) {
     final isCasting = ref.watch(castProvider.select((c) => c.isCasting));
-    final status = ref.watch(videoPlayerProvider(widget.asset.id).select((v) => v.status));
+    final (status, trouble) = ref.watch(videoPlayerProvider(widget.asset.id).select((v) => (v.status, v.trouble)));
     // https://github.com/flutter/flutter/issues/97499: iOS platform views are only disposed in frames containing platform views, or on
     // the first frame after a platform view disappears. Animating this view away uses those disappearing frames. Instead, forcibly remove
     // the view from the tree when we start a route transition, which has the side effect of properly ordering the `dispose`
     final isRouteActive = ModalRoute.of(context)?.isActive ?? true;
     final showPlayer = !isCasting && isRouteActive;
 
-    return IgnorePointer(
+    final player = IgnorePointer(
       child: Stack(
         children: [
           if (!_isVideoReady || widget.asset.isMotionPhoto || !showPlayer) Positioned.fill(child: widget.image),
           if (showPlayer) ...[
             Visibility.maintain(
               visible: _isVideoReady,
-              child: NativeVideoPlayerView(onViewReady: _initController),
+              child: NativeVideoPlayerView(onViewReady: attach),
             ),
             Center(
               child: AnimatedOpacity(
@@ -339,6 +530,79 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
               ),
             ),
           ],
+        ],
+      ),
+    );
+    if (trouble == null || !showPlayer) {
+      return player;
+    }
+    return Stack(
+      children: [
+        Positioned.fill(child: player),
+        Center(
+          child: VideoTroubleNote(
+            trouble: trouble,
+            isSafe: widget.asset.hasRemote,
+            onRetry: trouble == VideoTrouble.notLoaded ? _again : null,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Says why a video does not play, instead of a wheel that turns forever.
+class VideoTroubleNote extends StatelessWidget {
+  final VideoTrouble trouble;
+
+  /// The original is in Drime.
+  final bool isSafe;
+  final VoidCallback? onRetry;
+
+  const VideoTroubleNote({super.key, required this.trouble, required this.isSafe, this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, title, text) = switch (trouble) {
+      VideoTrouble.needsConnection => (Icons.cloud_off_rounded, context.t.video_needs_connection, null),
+      VideoTrouble.format => (
+        Icons.videocam_off_outlined,
+        context.t.video_format,
+        isSafe ? context.t.video_format_safe : context.t.video_format_phone,
+      ),
+      VideoTrouble.notLoaded => (
+        Icons.videocam_off_outlined,
+        context.t.video_not_loaded,
+        isSafe ? context.t.video_not_loaded_safe : null,
+      ),
+    };
+    return Container(
+      margin: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
+      constraints: const BoxConstraints(maxWidth: 420),
+      decoration: const BoxDecoration(color: Color(0x99000000), borderRadius: BorderRadius.all(Radius.circular(24))),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          Icon(icon, size: 40, color: Colors.white),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: context.textTheme.titleMedium?.copyWith(color: Colors.white),
+          ),
+          if (text != null)
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: context.textTheme.bodyMedium?.copyWith(color: Colors.white70),
+            ),
+          if (onRetry != null)
+            TextButton(
+              onPressed: onRetry,
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              child: Text(context.t.retry),
+            ),
         ],
       ),
     );
