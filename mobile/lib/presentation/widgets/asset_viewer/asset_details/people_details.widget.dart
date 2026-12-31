@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/person.model.dart';
+import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -24,11 +25,17 @@ class PeopleDetails extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final asset = this.asset;
-    if (asset is! RemoteAsset) {
+    final checksum = asset.checksum;
+    final id = asset is RemoteAsset
+        ? asset.id
+        : checksum == null
+        ? null
+        : SmartIndex.phoneId(checksum);
+    if (id == null) {
       return const SizedBox.shrink();
     }
 
-    final people = ref.watch(Store.people.forAsset(asset.id));
+    final people = ref.watch(Store.people.forAsset(id));
 
     return people.when(
       data: (people) {

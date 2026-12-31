@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:immich_mobile/domain/utils/migrate_cloud_ids.dart' as m;
 import 'package:immich_mobile/domain/utils/sync_linked_album.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/providers/infrastructure/sync.provider.dart';
 import 'package:immich_mobile/utils/isolate.dart';
 import 'package:worker_manager/worker_manager.dart';
@@ -151,6 +152,9 @@ class BackgroundSyncManager {
     return task
         .whenComplete(() {
           onHashingComplete?.call();
+          if (DrimeService.isRunning) {
+            unawaited(DrimeService.instance.phoneChanged());
+          }
           if (identical(_hashTask, task)) {
             _hashTask = null;
           }

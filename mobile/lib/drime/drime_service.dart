@@ -20,6 +20,7 @@ import 'package:immich_mobile/drime/drime_server.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/gallery_hearts.dart';
 import 'package:immich_mobile/drime/restore_originals.dart';
+import 'package:immich_mobile/drime/smart/analysis_copy.dart';
 import 'package:immich_mobile/drime/smart/smart_brain.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_phone.dart';
@@ -362,16 +363,31 @@ class DrimeService {
         ),
         smart: models == null
             ? null
-            : (server, account) => SmartIndex(
-                store: SmartStore('${directory.path}/smart-$account.sqlite'),
-                looker: SmartBrain(library: 'libonnxruntime.so', models: models),
-                phone: phone,
-                api: server.api,
-                library: server.library,
-                isFree: isFree,
-                original: server.originalOf,
-                directory: directory,
-              ),
+            : (server, account) {
+                final store = SmartStore('${directory.path}/smart-$account.sqlite');
+                return SmartIndex(
+                  store: store,
+                  looker: SmartBrain(library: 'libonnxruntime.so', models: models),
+                  phone: phone,
+                  api: server.api,
+                  library: server.library,
+                  isFree: isFree,
+                  isSettled: () => server.isSettled,
+                  original: server.originalOf,
+                  directory: directory,
+                  copy: (photos) => AnalysisCopy(
+                    store: store,
+                    api: server.api,
+                    folder: server.shared.ownFolder,
+                    device: phone.deviceId,
+                    isFree: isFree,
+                    isReadOnly: () => server.library.isReadOnly,
+                    photos: photos,
+                    directory: directory,
+                    account: account,
+                  ),
+                );
+              },
       );
     });
     await keeper.run(start.ready.send);
@@ -527,6 +543,24 @@ class DrimeService {
       ],
     );
   }
+
+  /// Whether people are kept in Drime as well, after `action` was done: `keep`, `stop`, or `erase` what is there.
+  /// `isOlderThere`: the file of an older iPhone version may hold people too, which only an iPhone can take out.
+  Future<({bool isPossible, bool isKept, bool isErasing, bool isThere, bool isOlderThere})> peopleCopy([
+    String action = 'state',
+  ]) async {
+    final reply = await call('people-copy', {'action': action});
+    return (
+      isPossible: reply['isPossible'] as bool,
+      isKept: reply['isKept'] as bool,
+      isErasing: reply['isErasing'] as bool,
+      isThere: reply['isThere'] as bool,
+      isOlderThere: reply['isOlderThere'] as bool,
+    );
+  }
+
+  /// The content of photos of this phone was read, or some are gone: search and people look at them. Nothing waits for it.
+  Future<void> phoneChanged() => call('phone').then<void>((_) {}, onError: (_) {});
 
   /// Changes that are not in Drime yet, after one more try to send them
   Future<bool> hasUnsent() async => (await call('unsent'))['unsent'] == true;

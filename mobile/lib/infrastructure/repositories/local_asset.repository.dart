@@ -61,6 +61,20 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     return query.map((row) => row.toDto()).get();
   }
 
+  /// The photos that are only on this phone, by the name search and people know them by
+  Future<Map<String, LocalAsset>> getOnlyHere(Iterable<String> phoneIds) async {
+    final (local, only) = (_db.localAssetEntity, _db.phoneOnlyAsset);
+    final found = <String, LocalAsset>{};
+    for (final slice in phoneIds.toSet().slices(kDriftMaxChunk)) {
+      final query = local.select().join([innerJoin(only, only.assetId.equalsExp(local.id))])
+        ..where(only.faceAssetId.isIn(slice));
+      for (final row in await query.get()) {
+        found[row.readTable(only).faceAssetId!] = row.readTable(local).toDto();
+      }
+    }
+    return found;
+  }
+
   /// IDs of the files on this phone with one of these contents
   Future<List<String>> getIdsByChecksums(Iterable<String> checksums) async {
     final local = _db.localAssetEntity;

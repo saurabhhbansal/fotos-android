@@ -1,6 +1,8 @@
 import 'package:immich_mobile/domain/models/search_result.model.dart';
+import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/extensions/asset_extensions.dart';
 import 'package:immich_mobile/extensions/string_extensions.dart';
+import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/search_api.repository.dart';
 import 'package:immich_mobile/models/search/search_filter.model.dart';
 import 'package:logging/logging.dart';
@@ -9,7 +11,9 @@ class SearchService {
   final _log = Logger("SearchService");
   final SearchApiRepository _searchApiRepository;
 
-  SearchService(this._searchApiRepository);
+  final LocalAssetRepository _localAssetRepository;
+
+  SearchService(this._searchApiRepository, this._localAssetRepository);
 
   Future<SearchResult?> search(SearchFilter filter, int page) async {
     try {
@@ -19,8 +23,15 @@ class SearchService {
         return null;
       }
 
+      final items = response.assets.items;
+      final onlyHere = await _localAssetRepository.getOnlyHere(
+        items.map((item) => item.id).where(SmartIndex.isPhoneId),
+      );
       return SearchResult(
-        assets: response.assets.items.map((e) => e.toDto()).toList(),
+        assets: [
+          for (final item in items)
+            if (SmartIndex.isPhoneId(item.id)) ?onlyHere[item.id] else item.toDto(),
+        ],
         nextPage: response.assets.nextPage?.toInt(),
       );
     } catch (error, stackTrace) {

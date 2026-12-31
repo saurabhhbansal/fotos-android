@@ -138,6 +138,9 @@ abstract class SmartApi {
 
   PhoneState phoneState();
 
+  /// Android's ID for this app on this phone. It stays when the app is installed again.
+  String? androidId();
+
   /// null: the app was built without it
   PackedFile? model(String name);
 }

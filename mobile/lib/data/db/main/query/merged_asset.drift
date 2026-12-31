@@ -5,8 +5,10 @@ import '../table/local/album.dart';
 import '../table/local/album_asset.dart';
 import '../table/local/former_album_asset.dart';
 import '../table/user/auth_user.dart';
+import '../table/people/asset_face.dart';
 import 'hidden_local_asset.drift';
 import 'likely_same_asset.drift';
+import 'phone_only_asset.drift';
 
 mergedAsset($remoteFilter = TRUE) AS MergedAssetResult:
 SELECT
@@ -128,6 +130,108 @@ FROM
 	AND lae.id NOT IN (SELECT asset_id FROM maybe_hidden_local_asset)
 	AND $localFilter
 	AND lae.group_date IS NOT NULL
+)
+GROUP BY bucket_date
+ORDER BY bucket_date DESC;
+
+-- What a person is on: photos of Drime, and those that are only on this phone.
+personAsset(:person_id AS TEXT, $remoteFilter = TRUE) AS MergedAssetResult:
+SELECT
+	rae.id as remote_id,
+	(SELECT lae.id FROM local_asset_entity lae WHERE lae.checksum = rae.checksum LIMIT 1) as local_id,
+	rae.name,
+	rae."type",
+	rae.created_at as created_at,
+	rae.updated_at,
+	rae.width,
+	rae.height,
+	rae.duration_ms,
+	rae.is_favorite,
+	rae.thumb_hash,
+	rae.checksum,
+	rae.owner_id,
+	rae.live_photo_video_id,
+	0 as orientation,
+	rae.stack_id,
+	NULL as i_cloud_id,
+	NULL as latitude,
+	NULL as longitude,
+	NULL as adjustmentTime,
+	rae.is_edited,
+	0 as playback_style,
+	rae.uploaded_at,
+	rae.group_date
+FROM
+	remote_asset_entity rae
+WHERE
+	rae.id IN (SELECT asset_id FROM asset_face_entity WHERE person_id = :person_id AND is_visible = 1 AND deleted_at IS NULL)
+	AND $remoteFilter
+	AND rae.group_date IS NOT NULL
+
+UNION ALL
+
+SELECT
+	NULL as remote_id,
+	lae.id as local_id,
+	lae.name,
+	lae."type",
+	lae.created_at as created_at,
+	lae.updated_at,
+	lae.width,
+	lae.height,
+	lae.duration_ms,
+	lae.is_favorite,
+	NULL as thumb_hash,
+	lae.checksum,
+	NULL as owner_id,
+	NULL as live_photo_video_id,
+	lae.orientation,
+	NULL as stack_id,
+	lae.i_cloud_id,
+	lae.latitude,
+	lae.longitude,
+	lae.adjustment_time,
+	0 as is_edited,
+	lae.playback_style,
+	NULL as uploaded_at,
+	lae.group_date
+FROM
+	local_asset_entity lae
+INNER JOIN
+	phone_only_asset poa ON poa.asset_id = lae.id
+WHERE
+	poa.face_asset_id IN (SELECT asset_id FROM asset_face_entity WHERE person_id = :person_id AND is_visible = 1 AND deleted_at IS NULL)
+	AND lae.group_date IS NOT NULL
+ORDER BY group_date DESC, created_at DESC
+LIMIT $limit;
+
+personBucket(:group_by AS INTEGER, :person_id AS TEXT, $remoteFilter = TRUE):
+SELECT
+	COUNT(*) as asset_count,
+	CASE
+		WHEN :group_by = 0 THEN group_date
+		WHEN :group_by = 1 THEN STRFTIME('%Y-%m', group_date)
+	END as bucket_date
+FROM
+(
+	SELECT
+		rae.group_date
+	FROM
+		remote_asset_entity rae
+	WHERE
+		rae.id IN (SELECT asset_id FROM asset_face_entity WHERE person_id = :person_id AND is_visible = 1 AND deleted_at IS NULL)
+		AND $remoteFilter
+		AND rae.group_date IS NOT NULL
+	UNION ALL
+	SELECT
+		lae.group_date
+	FROM
+		local_asset_entity lae
+	INNER JOIN
+		phone_only_asset poa ON poa.asset_id = lae.id
+	WHERE
+		poa.face_asset_id IN (SELECT asset_id FROM asset_face_entity WHERE person_id = :person_id AND is_visible = 1 AND deleted_at IS NULL)
+		AND lae.group_date IS NOT NULL
 )
 GROUP BY bucket_date
 ORDER BY bucket_date DESC;

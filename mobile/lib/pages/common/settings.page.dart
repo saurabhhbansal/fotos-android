@@ -15,6 +15,7 @@ import 'package:immich_mobile/widgets/settings/beta_sync_settings/sync_status_an
 import 'package:immich_mobile/widgets/settings/free_up_space_settings.dart';
 import 'package:immich_mobile/widgets/settings/language_settings.dart';
 import 'package:immich_mobile/widgets/settings/notification_setting.dart';
+import 'package:immich_mobile/widgets/settings/people_settings.dart';
 import 'package:immich_mobile/widgets/settings/preference_settings/preference_setting.dart';
 import 'package:immich_mobile/widgets/settings/restore_settings.dart';
 import 'package:immich_ui/immich_ui.dart';
@@ -27,6 +28,7 @@ enum SettingSection {
   freeUpSpace(Icons.cleaning_services_outlined),
   languages(Icons.language),
   notifications(Icons.notifications_none_rounded),
+  people(Icons.people_outline_rounded),
   preferences(Icons.interests_outlined),
   restore(Icons.settings_backup_restore_rounded),
   timeline(Icons.auto_awesome_mosaic_outlined),
@@ -43,6 +45,7 @@ enum SettingSection {
     SettingSection.freeUpSpace => t.free_up_space,
     SettingSection.languages => t.language,
     SettingSection.notifications => t.notifications,
+    SettingSection.people => t.people_settings,
     SettingSection.preferences => t.preferences_settings_title,
     SettingSection.restore => t.restore_originals,
     SettingSection.timeline => t.asset_list_settings_title,
@@ -58,6 +61,7 @@ enum SettingSection {
     SettingSection.freeUpSpace => t.free_up_space_settings_subtitle,
     SettingSection.languages => t.setting_languages_subtitle,
     SettingSection.notifications => t.setting_notifications_subtitle,
+    SettingSection.people => t.people_settings_subtitle,
     SettingSection.preferences => t.preferences_settings_subtitle,
     SettingSection.restore => t.restore_originals_subtitle,
     SettingSection.timeline => t.asset_list_settings_subtitle,
@@ -73,6 +77,7 @@ enum SettingSection {
     SettingSection.freeUpSpace => const FreeUpSpaceSettings(),
     SettingSection.languages => const LanguageSettings(),
     SettingSection.notifications => const NotificationSetting(),
+    SettingSection.people => const PeopleSettings(),
     SettingSection.preferences => const PreferenceSetting(),
     SettingSection.restore => const RestoreSettings(),
     SettingSection.timeline => const AssetListSettings(),

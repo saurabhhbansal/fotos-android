@@ -1,11 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/data/db/main/dao/person.dart';
+import 'package:immich_mobile/drime/smart/smart_index.dart';
+import 'package:immich_mobile/infrastructure/repositories/timeline.repository.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 import '../repository_context.dart';
 
 void main() {
   late MediumRepositoryContext ctx;
   late PeopleDatabaseRepository sut;
+
+  setUpAll(initializeDateFormatting);
 
   setUp(() {
     ctx = MediumRepositoryContext();
@@ -73,5 +78,31 @@ void main() {
 
       expect(people, isEmpty);
     });
+  });
+
+  test('photos that are only on the phone count, as long as Drime does not have them', () async {
+    final user = await ctx.newUser();
+    final person = await ctx.newPerson(ownerId: user.id, name: '');
+    final timeline = TimelineRepository(ctx.db).person(user.id, person.id, .day);
+    final remote = await ctx.newRemoteAsset(ownerId: user.id, createdAt: DateTime.utc(2026, 5, 2, 12));
+    await ctx.newFace(assetId: remote.id, personId: person.id);
+    for (final (id, day) in [('a', 1), ('b', 3)]) {
+      await ctx.newLocalAsset(id: id, checksum: 'sum-$id', createdAt: DateTime.utc(2026, 5, day, 12));
+      await ctx.newFace(assetId: SmartIndex.phoneId('sum-$id'), personId: person.id);
+    }
+    expect((await sut.watchAll().first).single.id, person.id);
+    expect((await sut.watchPeopleForAsset(SmartIndex.phoneId('sum-a')).first).single.id, person.id);
+    Future<List<String?>> shown() async => [
+      for (final asset in await timeline.assetSource(0, 10)) asset.localId ?? asset.remoteId,
+    ];
+    expect(await shown(), ['b', remote.id, 'a']);
+    expect((await timeline.bucketSource().first).map((bucket) => bucket.assetCount), [1, 1, 1]);
+    // a copy on the phone is not another photo
+    await ctx.newLocalAsset(id: 'c', checksum: 'sum-b', createdAt: DateTime.utc(2026, 5, 3, 12));
+    expect(await shown(), ['b', remote.id, 'a']);
+    // hidden now: Drime has it, in the locked folder
+    await ctx.newRemoteAsset(ownerId: user.id, checksum: 'sum-b', visibility: .locked);
+    expect(await shown(), [remote.id, 'a']);
+    expect(await sut.watchAll().first, isEmpty);
   });
 }

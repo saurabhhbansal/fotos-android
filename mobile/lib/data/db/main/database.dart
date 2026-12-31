@@ -102,6 +102,7 @@ import 'package:sqlite_async/sqlite_async.dart';
     'package:immich_mobile/data/db/main/query/timeline_exclusion.drift',
     'package:immich_mobile/data/db/main/query/hidden_local_asset.drift',
     'package:immich_mobile/data/db/main/query/likely_same_asset.drift',
+    'package:immich_mobile/data/db/main/query/phone_only_asset.drift',
     'package:immich_mobile/data/db/main/query/backed_up_asset.drift',
   },
   daos: [
@@ -178,7 +179,7 @@ class Drift extends $Drift {
   }
 
   @override
-  int get schemaVersion => 44;
+  int get schemaVersion => 45;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -447,6 +448,9 @@ class Drift extends $Drift {
                 await m.create(v44.likelySameAssetEntity);
                 await m.create(v44.assumedLocalAsset);
                 await m.create(v44.maybeHiddenLocalAsset);
+              },
+              from44To45: (m, v45) async {
+                await m.create(v45.phoneOnlyAsset);
               },
             ),
           );

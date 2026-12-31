@@ -2,7 +2,10 @@ part of 'drime_server.dart';
 
 /// People, text in pictures and search by what is on a picture, from what this phone saw in them ([SmartIndex])
 extension _Smart on DrimeServer {
-  static final _personId = RegExp(r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$');
+  static final _personId = RegExp(
+    // those that came from an iPhone begin with a word
+    r'^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|person-[0-9A-Za-z-]{1,90})$',
+  );
 
   void _openSmart() {
     final account = _account;
@@ -38,14 +41,35 @@ extension _Smart on DrimeServer {
     'sharedWith': const <Object>[],
   };
 
+  /// The library and the photos that are only on this phone
+  Iterable<DrimeItem> get _everywhere => library.items.followedBy(_smart?.phoneItems ?? const []);
+
+  static String _assetId(DrimeItem item) =>
+      item.entry.id < 0 ? SmartIndex.phoneId(item.checksum) : DrimeServer.assetId(item.entry.id);
+
+  int? _photoOf(String id) => DrimeServer._entryId(id) ?? _smart?.phoneEntry(id);
+
+  /// Photos came to the phone or left it, or their content was read.
+  Future<void> _phoneChanged() async {
+    final smart = _smart;
+    if (smart != null) {
+      if (smart.settle()) {
+        _tellChange();
+      }
+      unawaited(smart.run());
+    }
+  }
+
   /// Adds the people, their faces and the text on the pictures to what the app is told.
   void _addSmart(String owner, String faceType, void Function(String key, String type, Map<String, Object?> data) add) {
     final smart = _smart;
     if (smart == null) {
       return;
     }
+    // (what was just backed up is told with the number it has in Drime)
+    smart.settle();
     final items = {
-      for (final item in library.items)
+      for (final item in _everywhere)
         if (_isOpen(item)) item.entry.id: item,
     };
     final faces = smart.store
@@ -67,7 +91,7 @@ extension _Smart on DrimeServer {
           'createdAt': person.created.toIso8601String(),
           'color': null,
           'isFavorite': false,
-          'faceAssetId': DrimeServer.assetId(face.photo),
+          'faceAssetId': _assetId(items[face.photo]!),
           'birthDate': person.birthDate == null ? null : '${_personJson(person)['birthDate']}T00:00:00.000Z',
         });
       }
@@ -78,7 +102,7 @@ extension _Smart on DrimeServer {
       final (width, height) = (read?.width ?? 10000, read?.height ?? 10000);
       add('face $id', faceType, {
         'id': id,
-        'assetId': DrimeServer.assetId(face.photo),
+        'assetId': _assetId(items[face.photo]!),
         'personId': face.person,
         'imageWidth': width,
         'imageHeight': height,
@@ -118,6 +142,29 @@ extension _Smart on DrimeServer {
   }
 
   // Calls
+
+  /// People in Drime: whether they are kept there, and what is there
+  Future<void> _peopleCopy(HttpRequest request) async {
+    final copy = _smart?.copy;
+    switch ((await DrimeServer._body(request))['action']) {
+      case 'keep':
+        await copy?.keepPeople(true);
+        unawaited(_smart?.run());
+      case 'stop':
+        await copy?.keepPeople(false);
+      case 'erase':
+        await copy?.keepPeople(false);
+        await copy?.erasePeople();
+    }
+    final now = copy?.people;
+    await DrimeServer._reply(request, {
+      'isPossible': copy != null && !_viewOnly,
+      'isKept': now?.kept ?? false,
+      'isErasing': now?.erasing ?? false,
+      'isThere': now?.there ?? false,
+      'isOlderThere': now?.older ?? false,
+    });
+  }
 
   KnownPerson _person(SmartIndex smart, String id) =>
       smart.store.people().where((person) => person.id == id).firstOrNull ??
@@ -159,7 +206,7 @@ extension _Smart on DrimeServer {
         await merge([id, ...ids(await DrimeServer._body(request))]);
       case ('POST', ['drime', 'people', final id, 'remove']):
         _person(smart, id);
-        final entries = ids(await DrimeServer._body(request), 'assetIds').map(DrimeServer._entryId).nonNulls;
+        final entries = ids(await DrimeServer._body(request), 'assetIds').map(_photoOf).nonNulls;
         store.remove(id, entries, DateTime.now());
         _tellChange();
         await DrimeServer._reply(request, const <String, Object?>{});
@@ -241,7 +288,7 @@ extension _Smart on DrimeServer {
       }
     }
     final texts = smart?.store.texts ?? const {};
-    for (final item in library.items) {
+    for (final item in _everywhere) {
       final entry = item.entry.id;
       final place = _place(item);
       final where = place == null ? null : places?.find(place.latitude, place.longitude);

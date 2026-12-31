@@ -422,19 +422,17 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
 
   TimelineQuery person(String userId, String personId, GroupAssetsBy groupBy) => (
     bucketSource: () => _watchPersonBucket(userId, personId, groupBy: groupBy),
-    assetSource: (offset, count) =>
-        _getPersonBucketAssets(userId, personId, groupBy: groupBy, offset: offset, count: count),
+    assetSource: (offset, count) => _getPersonBucketAssets(userId, personId, offset: offset, count: count),
     origin: TimelineOrigin.person,
   );
 
-  Expression<bool> _accessibleAssetFilter(String userId) {
+  Expression<bool> _accessibleAssetFilter(String userId, [$RemoteAssetEntityTable? table]) {
+    final remote = table ?? _db.remoteAssetEntity;
     final partnerIds = _db.partnerEntity.selectOnly()
       ..addColumns([_db.partnerEntity.sharedById])
       ..where(_db.partnerEntity.sharedWithId.equals(userId));
     final albumAssetIds = _db.remoteAlbumAssetEntity.selectOnly()..addColumns([_db.remoteAlbumAssetEntity.assetId]);
-    return _db.remoteAssetEntity.ownerId.equals(userId) |
-        _db.remoteAssetEntity.ownerId.isInQuery(partnerIds) |
-        _db.remoteAssetEntity.id.isInQuery(albumAssetIds);
+    return remote.ownerId.equals(userId) | remote.ownerId.isInQuery(partnerIds) | remote.id.isInQuery(albumAssetIds);
   }
 
   Expression<bool> _placeAssetFilter(String userId, String place) =>
@@ -493,46 +491,28 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
     return query.map((row) => row.readTable(_db.remoteAssetEntity).toDto()).get();
   }
 
-  Expression<bool> _personAssetFilter(String userId, String personId) {
-    final faceAssetIds = _db.assetFaceEntity.selectOnly()
-      ..addColumns([_db.assetFaceEntity.assetId])
-      ..where(
-        _db.assetFaceEntity.personId.equals(personId) &
-            _db.assetFaceEntity.isVisible.equals(true) &
-            _db.assetFaceEntity.deletedAt.isNull(),
-      );
-    return _db.remoteAssetEntity.id.isInQuery(faceAssetIds) &
-        _accessibleAssetFilter(userId) &
-        _db.remoteAssetEntity.deletedAt.isNull() &
-        _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline);
-  }
+  Expression<bool> _personAssetFilter(String userId, $RemoteAssetEntityTable remote) =>
+      _accessibleAssetFilter(userId, remote) &
+      remote.deletedAt.isNull() &
+      remote.visibility.equalsValue(AssetVisibility.timeline);
 
   Stream<List<Bucket>> _watchPersonBucket(String userId, String personId, {GroupAssetsBy groupBy = GroupAssetsBy.day}) {
-    if (groupBy == GroupAssetsBy.none) {
-      final query = _db.remoteAssetEntity.selectOnly()
-        ..addColumns([_db.remoteAssetEntity.id.count()])
-        ..where(_personAssetFilter(userId, personId));
-
-      return query.map((row) {
-        final count = row.read(_db.remoteAssetEntity.id.count())!;
-        return _generateBuckets(count);
-      }).watchSingle();
-    }
-
-    final assetCountExp = _db.remoteAssetEntity.id.count();
-    final dateExp = _db.remoteAssetEntity.effectiveCreatedAt(groupBy);
-
-    final query = _db.remoteAssetEntity.selectOnly()
-      ..addColumns([assetCountExp, dateExp])
-      ..where(_personAssetFilter(userId, personId))
-      ..groupBy([dateExp])
-      ..orderBy([OrderingTerm.desc(dateExp)]);
-
-    return query.map((row) {
-      final timeline = row.read(dateExp)!.truncateDate(groupBy);
-      final assetCount = row.read(assetCountExp)!;
-      return TimeBucket(date: timeline, assetCount: assetCount);
-    }).watch();
+    final isGrouped = groupBy != GroupAssetsBy.none;
+    return _db.mergedAssetDrift
+        .personBucket(
+          groupBy: (isGrouped ? groupBy : GroupAssetsBy.day).index,
+          personId: personId,
+          remoteFilter: (remote) => _personAssetFilter(userId, remote),
+        )
+        .watch()
+        .map(
+          (rows) => isGrouped
+              ? [
+                  for (final row in rows)
+                    TimeBucket(date: row.bucketDate!.truncateDate(groupBy), assetCount: row.assetCount),
+                ]
+              : _generateBuckets(rows.fold(0, (sum, row) => sum + row.assetCount)),
+        );
   }
 
   Future<List<BaseAsset>> _getPersonBucketAssets(
@@ -540,15 +520,14 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
     String personId, {
     required int offset,
     required int count,
-    GroupAssetsBy groupBy = GroupAssetsBy.day,
-  }) {
-    final query = _db.remoteAssetEntity.select()
-      ..where((_) => _personAssetFilter(userId, personId))
-      ..orderBy(_assetDateOrder(groupBy))
-      ..limit(count, offset: offset);
-
-    return query.map((row) => row.toDto()).get();
-  }
+  }) => _db.mergedAssetDrift
+      .personAsset(
+        personId: personId,
+        remoteFilter: (remote) => _personAssetFilter(userId, remote),
+        limit: (_, _) => Limit(count, offset),
+      )
+      .map((row) => row.toDto())
+      .get();
 
   /// Creates a geographic map query that can dynamically filter on changing [TimelineMapOptions]
   /// (most notably the active map bounds)
