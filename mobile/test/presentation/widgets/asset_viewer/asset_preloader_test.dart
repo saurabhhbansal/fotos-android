@@ -6,10 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
-import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
-import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/platform/local_image_api.g.dart';
 import 'package:immich_mobile/platform/remote_image_api.g.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/asset_preloader.dart';
@@ -32,7 +30,7 @@ void main() {
   const localApi = 'dev.flutter.pigeon.immich_mobile.LocalImageApi';
   const remoteApi = 'dev.flutter.pigeon.immich_mobile.RemoteImageApi';
   const size = Size(400, 800);
-  const stageWidths = {'thumbnail': 2, 'preview': 4, 'original': 8};
+  const stageWidths = {'thumbnail': 2, 'preview': 4, 'sharp': 8, 'original': 8};
   final local = LocalAssetFactory.create().copyWith(width: 8742, height: 11656);
   final remote = RemoteAssetFactory.create().copyWith(width: 8742, height: 11656);
   late PresentationContext context;
@@ -50,7 +48,6 @@ void main() {
 
   setUp(() async {
     context = await PresentationContext.create();
-    await SettingsRepository.instance.write(SettingsKey.imageLoadOriginal, true);
     requests = [];
     replyGates = {};
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -58,8 +55,8 @@ void main() {
         const BasicMessageChannel('$localApi.requestImage', LocalImageApi.pigeonChannelCodec),
         (message) async {
           final [id, _, width, height, ...] = message! as List<Object?>;
-          final stage = width == 0 && height == 0
-              ? 'original'
+          final stage = height == 0
+              ? 'sharp'
               : width == kThumbnailResolution.width
               ? 'thumbnail'
               : 'preview';
@@ -117,8 +114,8 @@ void main() {
     await settle(tester);
   }
 
-  VoidCallback show(BaseAsset asset, [List<int>? widths]) {
-    final stream = getFullImageProvider(asset, size: size).resolve(ImageConfiguration.empty);
+  VoidCallback show(BaseAsset asset, {List<int>? widths, bool isSharp = false}) {
+    final stream = getFullImageProvider(asset, size: size, isSharp: isSharp).resolve(ImageConfiguration.empty);
     final listener = ImageStreamListener((image, _) {
       widths?.add(image.image.width);
       image.dispose();
@@ -129,79 +126,69 @@ void main() {
 
   int count(BaseAsset asset, String stage) => requests.where((request) => request == (asset.id, stage)).length;
 
-  bool hasPreviewEntry(BaseAsset asset) => PaintingBinding.instance.imageCache
-      .statusForKey(getFullImageProvider(asset, size: size, previewOnly: true))
-      .tracked;
-
   Future<void> preloadNeighbors(WidgetTester tester, BaseAsset previous, BaseAsset next) async {
     final preloader = preloaderFor([previous, RemoteAssetFactory.create(), next]);
     await tester.pump();
     await runPreload(tester, preloader, 1);
   }
 
-  testWidgets('small photos and videos load without a preview entry', (tester) async {
-    final smallLocal = LocalAssetFactory.create().copyWith(width: 4000, height: 3000);
-    final smallRemote = RemoteAssetFactory.create().copyWith(width: 4000, height: 3000);
-    final video = LocalAssetFactory.create().copyWith(type: .video, playbackStyle: .video);
-    await preloadNeighbors(tester, smallLocal, video);
-    final hide = show(smallRemote);
+  testWidgets('neighbors are loaded for the screen only, whatever is set for the photo at rest', (tester) async {
+    await preloadNeighbors(tester, local, remote);
+
+    for (final asset in [local, remote]) {
+      expect(count(asset, 'preview'), 1);
+      expect(count(asset, 'sharp') + count(asset, 'original'), 0);
+    }
+  });
+
+  testWidgets('opening a preloaded neighbor loads nothing new', (tester) async {
+    await preloadNeighbors(tester, local, remote);
+    requests.clear();
+
+    for (final asset in [local, remote]) {
+      final widths = <int>[];
+      final hide = show(asset, widths: widths);
+      await settle(tester);
+      hide();
+
+      expect(widths, [4]);
+      expect(requests, isEmpty);
+    }
+  });
+
+  testWidgets('full sharpness goes on from the picture that is there, and only asks for the phone\'s photo again', (
+    tester,
+  ) async {
+    await preloadNeighbors(tester, local, remote);
+    requests.clear();
+
+    for (final asset in [local, remote]) {
+      final widths = <int>[];
+      final hide = show(asset, widths: widths, isSharp: true);
+      await settle(tester);
+      hide();
+
+      // (never the small thumbnail in between; Drime's preview is the original)
+      expect(widths.toSet(), asset == local ? {4, 8} : {4});
+      expect(requests.where((request) => request.$1 == asset.id), [if (asset == local) (asset.id, 'sharp')]);
+    }
+  });
+
+  testWidgets('full sharpness while the ordinary picture still loads waits for it', (tester) async {
+    replyGates[(local.id, 'preview')] = Completer();
+    final hide = show(local);
+    await settle(tester);
+    final widths = <int>[];
+    final hideSharp = show(local, widths: widths, isSharp: true);
+    await settle(tester);
+    replyGates[(local.id, 'preview')]!.complete();
     await settle(tester);
     hide();
+    hideSharp();
 
-    expect(count(smallLocal, 'original'), 1);
-    // (Drime's preview is the original)
-    expect(count(smallRemote, 'preview'), 1);
-    expect(count(smallRemote, 'original'), 0);
-    expect([smallLocal, smallRemote, video].where(hasPreviewEntry), isEmpty);
-  });
-
-  testWidgets('opening a preloaded neighbor only loads the original of one on this phone', (tester) async {
-    await preloadNeighbors(tester, local, remote);
-    requests.clear();
-
-    for (final asset in [local, remote]) {
-      final widths = <int>[];
-      final hide = show(asset, widths);
-      await settle(tester);
-      hide();
-
-      expect(widths, asset == local ? [2, 4, 8] : [4]);
-      expect(requests.where((request) => request.$1 == asset.id), [if (asset == local) (asset.id, 'original')]);
-    }
-  });
-
-  testWidgets('with load original off opening a preloaded neighbor loads nothing new', (tester) async {
-    await SettingsRepository.instance.write(SettingsKey.imageLoadOriginal, false);
-    await preloadNeighbors(tester, local, remote);
-    requests.clear();
-
-    final hideLocal = show(local);
-    final hideRemote = show(remote);
-    await settle(tester);
-    hideLocal();
-    hideRemote();
-
-    expect(requests, isEmpty);
-    expect([local, remote].where(hasPreviewEntry), isEmpty);
-  });
-
-  testWidgets('opening a neighbor while its preview loads waits for that preview', (tester) async {
-    for (final asset in [local, remote]) {
-      replyGates[(asset.id, 'preview')] = Completer();
-    }
-    await preloadNeighbors(tester, local, remote);
-
-    for (final asset in [local, remote]) {
-      final widths = <int>[];
-      final hide = show(asset, widths);
-      await settle(tester);
-      replyGates[(asset.id, 'preview')]!.complete();
-      await settle(tester);
-      hide();
-
-      expect(widths, asset == local ? [2, 4, 8] : [2, 4]);
-      expect(count(asset, 'preview'), 1);
-    }
+    expect(widths.last, 8);
+    expect(count(local, 'preview'), 1);
+    expect(count(local, 'sharp'), 1);
   });
 
   testWidgets('swiping back loads nothing again for the photo you left', (tester) async {

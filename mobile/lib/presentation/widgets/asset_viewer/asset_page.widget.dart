@@ -370,42 +370,50 @@ class _AssetPageState extends ConsumerState<AssetPage> {
     required bool isPlayingMotionVideo,
     required String? localFilePath,
     required Size? remoteThumbnailSize,
+    required bool isZoomed,
+    required bool alwaysSharp,
   }) {
     final size = context.sizeData;
-    final imageProvider = getFullImageProvider(
+    ImageProvider picture({bool isSharp = false}) => getFullImageProvider(
       asset,
       size: size,
       localFilePath: localFilePath,
       remoteThumbnailSize: remoteThumbnailSize,
+      isSharp: isSharp,
     );
 
     if (asset.isImage && !isPlayingMotionVideo) {
-      return ProgressiveImage(
-        provider: imageProvider,
-        builder: (context, provider) => PhotoView(
-          key: Key(asset.heroTag),
-          index: widget.index,
-          imageProvider: provider,
-          heroAttributes: heroAttributes,
-          loadingBuilder: (context, progress, index) => const Center(child: ImmichLoadingIndicator()),
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.high,
-          tightMode: true,
-          enablePanAlways: true,
-          maxScale: _maxImagePixelSize,
-          disableScaleGestures: _showingDetails,
-          scaleStateChangedCallback: _onScaleStateChanged,
-          onPageBuild: _onPageBuild,
-          onDragStart: _onDragStart,
-          onDragUpdate: _onDragUpdate,
-          onDragEnd: _onDragEnd,
-          onDragCancel: _onDragCancel,
-          onTapUp: _onTapUp,
-          onLongPressStart: asset.isMotionPhoto ? _onLongPress : null,
-          errorBuilder: (_, _, _) => SizedBox(
-            width: size.width,
-            height: size.height,
-            child: Thumbnail.fromAsset(asset: asset, fit: BoxFit.contain),
+      return SharpWhenAtRest(
+        isCurrent: isCurrent,
+        isZoomed: isZoomed,
+        always: alwaysSharp,
+        builder: (isSharp) => ProgressiveImage(
+          provider: picture(isSharp: isSharp),
+          builder: (context, provider) => PhotoView(
+            key: Key(asset.heroTag),
+            index: widget.index,
+            imageProvider: provider,
+            heroAttributes: heroAttributes,
+            loadingBuilder: (context, progress, index) => const Center(child: ImmichLoadingIndicator()),
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.high,
+            tightMode: true,
+            enablePanAlways: true,
+            maxScale: _maxImagePixelSize,
+            disableScaleGestures: _showingDetails,
+            scaleStateChangedCallback: _onScaleStateChanged,
+            onPageBuild: _onPageBuild,
+            onDragStart: _onDragStart,
+            onDragUpdate: _onDragUpdate,
+            onDragEnd: _onDragEnd,
+            onDragCancel: _onDragCancel,
+            onTapUp: _onTapUp,
+            onLongPressStart: asset.isMotionPhoto ? _onLongPress : null,
+            errorBuilder: (_, _, _) => SizedBox(
+              width: size.width,
+              height: size.height,
+              child: Thumbnail.fromAsset(asset: asset, fit: BoxFit.contain),
+            ),
           ),
         ),
       );
@@ -438,7 +446,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
         localFilePath: localFilePath,
         isCurrent: isCurrent,
         sound: asset.isMotionPhoto ? VideoSound.on : VideoSound.viewer,
-        image: Image(image: imageProvider, fit: BoxFit.contain, alignment: Alignment.center),
+        image: Image(image: picture(), fit: BoxFit.contain, alignment: Alignment.center),
       ),
     );
   }
@@ -456,6 +464,8 @@ class _AssetPageState extends ConsumerState<AssetPage> {
         ? _wasMotionPlayingAtDismiss
         : liveMotionPlaying;
     final timelineOrigin = ref.watch(timelineServiceProvider).origin;
+    final isZoomed = ref.watch(assetViewerProvider.select((s) => s.isZoomed));
+    final alwaysSharp = ref.watch(appConfigProvider.select((config) => config.image.loadOriginal));
     final showingOcr = ref.watch(assetViewerProvider.select((s) => s.showingOcr));
 
     final asset = _asset;
@@ -512,6 +522,8 @@ class _AssetPageState extends ConsumerState<AssetPage> {
                       isPlayingMotionVideo: isPlayingMotionVideo && isCurrent && displayAsset.isMotionPhoto,
                       localFilePath: viewIntentFilePath,
                       remoteThumbnailSize: thumbnailSize,
+                      isZoomed: isZoomed,
+                      alwaysSharp: alwaysSharp,
                     ),
                   ),
                 ),
@@ -559,6 +571,69 @@ class _AssetPageState extends ConsumerState<AssetPage> {
       ],
     );
   }
+}
+
+/// Loads the sharper picture of a photo that stays on the screen: as soon as somebody zooms in, or, if [always], once it
+/// has been there for a moment. Photos that are only swiped past don't cost anything.
+class SharpWhenAtRest extends StatefulWidget {
+  final bool isCurrent;
+  final bool isZoomed;
+  final bool always;
+  final Widget Function(bool isSharp) builder;
+
+  const SharpWhenAtRest({
+    super.key,
+    required this.isCurrent,
+    required this.isZoomed,
+    required this.always,
+    required this.builder,
+  });
+
+  @override
+  State<SharpWhenAtRest> createState() => _SharpWhenAtRestState();
+}
+
+class _SharpWhenAtRestState extends State<SharpWhenAtRest> {
+  static const _rest = Duration(milliseconds: 300);
+
+  Timer? _timer;
+  bool _isSharp = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _look();
+  }
+
+  @override
+  void didUpdateWidget(SharpWhenAtRest oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _look();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _look() {
+    if (!widget.isCurrent) {
+      _timer?.cancel();
+      _timer = null;
+      _isSharp = false;
+    } else if (_isSharp) {
+      return;
+    } else if (widget.isZoomed) {
+      _timer?.cancel();
+      _isSharp = true;
+    } else if (widget.always) {
+      _timer ??= Timer(_rest, () => setState(() => _isSharp = true));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_isSharp);
 }
 
 // A global key is used for video viewers to prevent them from being

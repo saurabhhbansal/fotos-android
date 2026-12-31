@@ -13,6 +13,7 @@ import 'package:pigeon/pigeon.dart';
 )
 @HostApi()
 abstract class LocalImageApi {
+  /// A [width] without a [height] means the longer side. Neither: the whole picture.
   @async
   Map<String, int>? requestImage(
     String assetId, {

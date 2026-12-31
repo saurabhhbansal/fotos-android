@@ -3,9 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
-import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/presentation/widgets/images/image_provider.dart';
-import 'package:immich_mobile/presentation/widgets/images/local_image_provider.dart';
 
 class AssetPreloader {
   static final _dummyListener = ImageStreamListener((image, _) => image.dispose());
@@ -16,7 +14,6 @@ class AssetPreloader {
   Timer? _timer;
   ImageStream? _prevStream;
   ImageStream? _nextStream;
-  final _thumbnailStreams = <ImageStream>[];
 
   AssetPreloader({required this.timelineService, required this.mounted});
 
@@ -37,45 +34,18 @@ class AssetPreloader {
       }
       _prevStream?.removeListener(_dummyListener);
       _nextStream?.removeListener(_dummyListener);
-      for (final stream in _thumbnailStreams) {
-        stream.removeListener(_dummyListener);
-      }
-      _thumbnailStreams.clear();
       _prevStream = prev != null ? _resolveImage(prev, size, thumbnailSize) : null;
       _nextStream = next != null ? _resolveImage(next, size, thumbnailSize) : null;
     });
   }
 
-  ImageStream _resolveImage(BaseAsset asset, Size size, Size? thumbnailSize) {
-    final decodedBytes = (asset.width ?? 0) * (asset.height ?? 0) * 4;
-    final previewOnly =
-        SettingsRepository.instance.appConfig.image.loadOriginal &&
-        asset.isImage &&
-        !asset.isAnimatedImage &&
-        decodedBytes > kLargeDecodedImageBytes &&
-        // (what comes from Drime is the original at once)
-        getFullImageProvider(asset, size: size) is LocalFullImageProvider;
-    if (previewOnly) {
-      final thumbnail = getThumbnailImageProvider(asset, remoteSize: thumbnailSize)?.resolve(ImageConfiguration.empty);
-      if (thumbnail != null) {
-        _thumbnailStreams.add(thumbnail..addListener(_dummyListener));
-      }
-    }
-    return getFullImageProvider(
-      asset,
-      size: size,
-      remoteThumbnailSize: thumbnailSize,
-      previewOnly: previewOnly,
-    ).resolve(ImageConfiguration.empty)..addListener(_dummyListener);
-  }
+  ImageStream _resolveImage(BaseAsset asset, Size size, Size? thumbnailSize) =>
+      getFullImageProvider(asset, size: size, remoteThumbnailSize: thumbnailSize).resolve(ImageConfiguration.empty)
+        ..addListener(_dummyListener);
 
   void dispose() {
     _timer?.cancel();
     _prevStream?.removeListener(_dummyListener);
     _nextStream?.removeListener(_dummyListener);
-    for (final stream in _thumbnailStreams) {
-      stream.removeListener(_dummyListener);
-    }
-    _thumbnailStreams.clear();
   }
 }

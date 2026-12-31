@@ -9,13 +9,15 @@ final class CustomImageCache implements ImageCache {
   final _thumbhash = ImageCache()..maximumSize = 0;
   final _small = ImageCache();
   final _large = ImageCache()..maximumSize = 5; // Maximum 5 images
-  final _preview = ImageCache()..maximumSize = 5;
+
+  /// Up to 50 MB each, and only for the photo on the screen
+  final _sharp = ImageCache()..maximumSize = 2;
 
   @override
-  int get maximumSize => _small.maximumSize + _large.maximumSize + _preview.maximumSize;
+  int get maximumSize => _small.maximumSize + _large.maximumSize + _sharp.maximumSize;
 
   @override
-  int get maximumSizeBytes => _small.maximumSizeBytes + _large.maximumSizeBytes + _preview.maximumSizeBytes;
+  int get maximumSizeBytes => _small.maximumSizeBytes + _large.maximumSizeBytes + _sharp.maximumSizeBytes;
 
   @override
   set maximumSize(int value) => _small.maximumSize = value;
@@ -27,20 +29,20 @@ final class CustomImageCache implements ImageCache {
   void clear() {
     _small.clear();
     _large.clear();
-    _preview.clear();
+    _sharp.clear();
   }
 
   @override
   void clearLiveImages() {
     _small.clearLiveImages();
     _large.clearLiveImages();
-    _preview.clearLiveImages();
+    _sharp.clearLiveImages();
   }
 
   /// Gets the cache for the given key
   ImageCache _cacheForKey(Object key) {
     return switch (key) {
-      LocalFullImageProvider(previewOnly: true) || RemoteFullImageProvider(previewOnly: true) => _preview,
+      LocalFullImageProvider(isSharp: true) => _sharp,
       LocalFullImageProvider() || RemoteFullImageProvider() => _large,
       ThumbHashProvider() => _thumbhash,
       _ => _small,
@@ -55,19 +57,19 @@ final class CustomImageCache implements ImageCache {
   }
 
   @override
-  int get currentSize => _small.currentSize + _large.currentSize + _preview.currentSize;
+  int get currentSize => _small.currentSize + _large.currentSize + _sharp.currentSize;
 
   @override
-  int get currentSizeBytes => _small.currentSizeBytes + _large.currentSizeBytes + _preview.currentSizeBytes;
+  int get currentSizeBytes => _small.currentSizeBytes + _large.currentSizeBytes + _sharp.currentSizeBytes;
 
   @override
   bool evict(Object key, {bool includeLive = true}) => _cacheForKey(key).evict(key, includeLive: includeLive);
 
   @override
-  int get liveImageCount => _small.liveImageCount + _large.liveImageCount + _preview.liveImageCount;
+  int get liveImageCount => _small.liveImageCount + _large.liveImageCount + _sharp.liveImageCount;
 
   @override
-  int get pendingImageCount => _small.pendingImageCount + _large.pendingImageCount + _preview.pendingImageCount;
+  int get pendingImageCount => _small.pendingImageCount + _large.pendingImageCount + _sharp.pendingImageCount;
 
   @override
   ImageStreamCompleter? putIfAbsent(
