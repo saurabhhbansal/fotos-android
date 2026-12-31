@@ -1820,13 +1820,16 @@ void main() {
   });
 
   group('the editor', () {
+    late FakeFile root;
+    late FakeFile iPhone;
     late FakeFile photo;
     late List<({String? localId, List<int>? data})> made;
     const recipe = EditRecipe(right: 0.5, rotation: 90, look: EditLook.mono);
 
     setUp(() async {
-      final root = drime.folder('Camera uploads');
-      photo = drime.file('IMG_1.JPG', drime.folder('iPhone', root), bytes(500));
+      root = drime.folder('Camera uploads');
+      iPhone = drime.folder('iPhone', root);
+      photo = drime.file('IMG_1.JPG', iPhone, bytes(500));
       made = [];
       edit = (original, recipe, path) async {
         final data = original.path == null ? null : await File(original.path!).readAsBytes();
@@ -1839,6 +1842,17 @@ void main() {
 
     Future<http.Response> call(Object body) => client.post(uri('/api/drime/edits'), body: jsonEncode(body));
     String id() => DrimeServer.assetId(photo.id);
+    List<FakeFile> pictures() =>
+        drime.files.values.where((file) => file.name.startsWith('IMG_E1') && !file.trashed).toList();
+
+    /// The edited picture goes to Drime after the answer.
+    Future<void> sent(int count, [bool Function()? when]) async {
+      for (var i = 0; i < 200 && (pictures().length != count || !(when?.call() ?? true)); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(pictures(), hasLength(count));
+    }
+
     Future<List<int>> original(String query) async =>
         (await client.get(uri('/api/assets/${id()}/original$query'))).bodyBytes;
 
@@ -1852,16 +1866,21 @@ void main() {
       expect(await original('?edited=false'), photo.data);
       expect(await original(''), photo.data);
       expect(made, hasLength(1), reason: 'made once');
+      await sent(1);
       await server.library.share();
       expect(photo.trashed, isFalse);
-      expect(drime.files.length, before + 1, reason: 'only the notes are new');
+      expect(
+        drime.files.values.where((file) => !file.trashed),
+        hasLength(before + 3),
+        reason: 'the notes, the edited picture and the folder of this phone',
+      );
       final notes = drime.named('fotos-android.json').singleWhere((file) => !file.trashed);
       expect(utf8.decode(notes.data), contains('"look":"mono"'));
 
       await syncNow();
       final row = (await appAssets())['IMG_1.JPG'];
       expect(row.isEdited, isTrue);
-      expect(row.thumbHash, recipe.thumbHash);
+      expect(row.thumbHash, SavedEdit.of(recipe.toJson())!.thumbHash());
 
       // back to the original
       expect((await call({'id': id(), 'recipe': const EditRecipe().toJson()})).statusCode, 200);
@@ -1869,6 +1888,108 @@ void main() {
       expect((await appAssets())['IMG_1.JPG'].isEdited, isFalse);
       expect((await appAssets())['IMG_1.JPG'].thumbHash, isNull);
       expect(await original('?edited=true'), photo.data);
+    });
+
+    test('the edited picture is a file in Drime, but no second photo', () async {
+      photo = drime.file('IMG_1.HEIC', drime.folder('Galaxy S25', root), bytes(300, 2));
+      await server.library.refresh(force: true);
+      await call({'id': id(), 'recipe': recipe.toJson()});
+      await sent(1);
+      final first = pictures().single;
+      expect((first.name, first.parent), ('IMG_E1.jpg', photo.parent));
+      expect(first.data, [0xFF, 0xD8, 90]);
+      expect(server.library.items.map((item) => item.entry.name), unorderedEquals(['IMG_1.JPG', 'IMG_1.HEIC']));
+
+      // a new edit takes its place
+      await call({'id': id(), 'recipe': const EditRecipe(rotation: 180).toJson()});
+      await sent(1, () => first.trashed);
+      expect(pictures().single.data, [0xFF, 0xD8, 180]);
+      expect((first.trashed, photo.trashed), (true, false));
+      await syncNow();
+      expect((await appAssets()).keys, unorderedEquals(['IMG_1.JPG', 'IMG_1.HEIC']));
+
+      // it goes and comes with its photo
+      await api.assetsApi.deleteAssets(AssetBulkDeleteDto(ids: [id()]));
+      expect((photo.trashed, pictures().length), (true, 0));
+      await client.post(
+        uri('/api/trash/restore/assets'),
+        body: jsonEncode({
+          'ids': [id()],
+        }),
+      );
+      expect((photo.trashed, pictures().length), (false, 1));
+
+      // and is hidden with it
+      await api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(ids: [id()], visibility: const Optional.present(openapi.AssetVisibility.locked)),
+      );
+      expect(server.library.hidden.hides(server.library.entry(pictures().single.id)!), isTrue);
+      await api.authenticationApi.setupPinCode(PinCodeSetupDto(pinCode: '123456'));
+      await api.authenticationApi.unlockAuthSession(SessionUnlockDto(pinCode: const Optional.present('123456')));
+
+      await call({'id': id(), 'recipe': const EditRecipe().toJson()});
+      await sent(0);
+      expect(photo.trashed, isFalse);
+      await server.library.refresh(force: true);
+      expect(server.library.items.where((item) => !item.isTrashed), hasLength(2));
+    });
+
+    test('an edited picture whose upload failed is sent later, one time', () async {
+      await call({'id': id(), 'recipe': recipe.toJson()});
+      await sent(1);
+      // as an earlier version left it: only the recipe
+      final old = drime.file('IMG_2.JPG', iPhone, bytes(100, 3));
+      await server.library.refresh(force: true);
+      await server.library.edit(
+        (now) => server.library.notes.setPhoto(
+          server.library.entry(old.id)!,
+          'edits',
+          recipe.toJson()..remove('version'),
+          now,
+        ),
+      );
+      isFree = true;
+      for (var i = 0; i < 2; i++) {
+        await client.post(uri('/api/drime/look'), body: '{"minutes":1}');
+      }
+      expect(drime.named('IMG_E2.jpg'), hasLength(1));
+      expect(pictures(), hasLength(1));
+    });
+
+    test('a photo with the content of the edited picture is a photo of its own', () async {
+      await call({'id': id(), 'recipe': recipe.toJson()});
+      await sent(1);
+      final lines = await backUp(phoneFile('downloaded.jpg', [0xFF, 0xD8, 90]));
+      expect(lines.last['id'], isNotNull);
+      expect(server.library.items.map((item) => item.entry.name), contains('downloaded.jpg'));
+    });
+
+    test('an edit of a later version is shown, and only replaced when asked to', () async {
+      final finished = drime.file('IMG_E1.jpg', drime.folder('Galaxy S25', root), [7, 7, 7]);
+      await server.library.refresh(force: true);
+      final entry = server.library.entry(photo.id)!;
+      await server.library.edit((now) {
+        server.library.notes
+          ..setPhoto(entry, 'edits', {'version': 9, 'grain': 0.5}, now)
+          ..setPhoto(entry, 'editedFile', {
+            'e': finished.id,
+            's': server.library.entry(finished.id)!.fileHash,
+            'k': 'theirs',
+          }, now);
+      });
+      expect(jsonDecode((await call({'id': id()})).body), {'recipe': null, 'isUnknown': true});
+      expect(await original('?edited=true'), [7, 7, 7]);
+      expect(await original('?edited=false'), photo.data);
+      await syncNow();
+      expect((await appAssets()).keys, ['IMG_1.JPG']);
+      expect((await appAssets())['IMG_1.JPG'].isEdited, isTrue);
+
+      expect((await call({'id': id(), 'recipe': recipe.toJson()})).statusCode, 409);
+      expect((await call({'id': id(), 'recipe': const EditRecipe().toJson()})).statusCode, 409);
+      expect(server.library.notes.photo(entry, 'edits'), {'version': 9, 'grain': 0.5});
+      expect((await call({'id': id(), 'recipe': recipe.toJson(), 'replace': true})).statusCode, 200);
+      await sent(1, () => finished.trashed);
+      expect(pictures().single.data, [0xFF, 0xD8, 90]);
     });
 
     test('an edit that can’t be made is not kept', () async {

@@ -50,6 +50,33 @@ class SmallCopies {
     return isMade ? (file: file, name: nameOf(asset.name), taken: asset.createdAt) : null;
   }
 
+  /// The photo as it was edited in the app, which takes the place of the original in the same way. [edge]: how large at
+  /// most; null: as it is
+  Future<SmallCopy> ofEdited(File picture, {required String name, required DateTime taken, int? edge}) async {
+    final file = File('${(await _directory).path}/edited-${picture.uri.pathSegments.last}.jpg');
+    final isMade =
+        edge != null &&
+        await _phone.edit(
+          PictureSource(path: picture.path, isVideo: false),
+          PictureEdit(crop: const [0, 0, 1, 1], colors: const [], mirrored: false, rotation: 0),
+          file.path,
+          edge,
+        );
+    if (!isMade) {
+      await picture.copy(file.path);
+    }
+    return (file: file, name: nameOf(name), taken: taken);
+  }
+
+  /// An original from Drime, as Restore Originals brings it back. false: Android did not take it.
+  Future<bool> saveOriginal(File file, {required String name, required DateTime taken}) async =>
+      await _phone.save(file.path, name, taken.millisecondsSinceEpoch, 'Fotos') != null;
+
+  /// Off the phone again: the original stays after all.
+  Future<void> takeBack(String id, String name) async {
+    await _phone.removeCopies([SmallCopyFile(id: id, name: nameOf(name))], folder, false);
+  }
+
   /// Into the phone's photos, once the original is gone. What Android calls it there; null if it did not take it.
   Future<({String id, int size})?> keep(SmallCopy copy) async {
     final size = await copy.file.length();

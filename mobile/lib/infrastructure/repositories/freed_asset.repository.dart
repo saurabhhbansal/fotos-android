@@ -157,6 +157,19 @@ class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepos
     return query.map((row) => row.read(freed.remoteId)!).get();
   }
 
+  /// Those of these items in Drime that were edited in the app
+  Future<Set<String>> getEdited(Iterable<String> remoteIds) async {
+    final remote = _db.remoteAssetEntity;
+    final found = <String>{};
+    for (final slice in remoteIds.toSet().slices(kDriftMaxChunk)) {
+      final query = remote.selectOnly()
+        ..addColumns([remote.id])
+        ..where(remote.id.isIn(slice) & remote.isEdited.equals(true));
+      found.addAll(await query.map((row) => row.read(remote.id)!).get());
+    }
+    return found;
+  }
+
   /// Every picture of this account in Drime, to find out which one a small copy belongs to
   Future<List<({String id, String checksum, String name, DateTime taken})>> getPictures() {
     final remote = _db.remoteAssetEntity;

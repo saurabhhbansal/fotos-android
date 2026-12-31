@@ -211,6 +211,7 @@ class DrimeLibrary {
   final Map<int, (DrimeEntry, String?, bool?)> _moved = {};
   List<DrimeItem>? _items;
   Map<int, DrimeItem>? _byId;
+  Map<int, ({DrimeEntry? now, List<DrimeEntry> old})>? _edited;
   DrimeHidden hidden = DrimeHidden();
   DrimeNotes notes = DrimeNotes();
   DateTime? _listed;
@@ -241,13 +242,53 @@ class DrimeLibrary {
        _directory = directory,
        _now = now ?? DateTime.now;
 
-  List<DrimeItem> get items => _items ??= DrimeItem.build(_files.values, _trash.values, hidden);
+  List<DrimeItem> get items => _items ??= () {
+    final edited = {
+      for (final (:now, :old) in _editedFiles.values) ...[?now?.id, for (final entry in old) entry.id],
+    };
+    bool isPhoto((DrimeEntry, String?) file) => !edited.contains(file.$1.id);
+    return DrimeItem.build(_files.values.where(isPhoto), _trash.values.where(isPhoto), hidden);
+  }();
+
+  /// Photo → its edited picture, and those of earlier edits that are still there. They are not photos of their own, as
+  /// long as the photo itself is in Drime.
+  Map<int, ({DrimeEntry? now, List<DrimeEntry> old})> get _editedFiles => _edited ??= () {
+    final notes = this.notes.editedFiles;
+    if (notes.isEmpty) {
+      return const <int, ({DrimeEntry? now, List<DrimeEntry> old})>{};
+    }
+    final byHash = {
+      for (final (entry, _) in [..._files.values, ..._trash.values]) ?entry.fileHash: entry,
+    };
+    final found = <int, ({DrimeEntry? now, List<DrimeEntry> old})>{};
+    for (final (:photo, :hash, :file) in notes) {
+      // (a file that was moved or sent again has another entry)
+      if (entry(photo) ?? byHash[hash] case final of?) {
+        final now = entry(file.entry) ?? byHash[file.hash];
+        found[of.id] = (
+          now: now?.id == of.id ? null : now,
+          old: [
+            for (final id in file.old)
+              if (id != of.id && id != now?.id) ?entry(id),
+          ],
+        );
+      }
+    }
+    return found;
+  }();
+
+  /// The edited picture of a photo in Drime
+  DrimeEntry? editedFile(int id) => _editedFiles[id]?.now;
+
+  /// Those of earlier edits
+  List<DrimeEntry> oldEditedFiles(int id) => _editedFiles[id]?.old ?? const [];
 
   DrimeItem? item(int id) => (_byId ??= {for (final item in items) item.entry.id: item})[id];
 
   DrimeEntry? entry(int id) => (_files[id] ?? _trash[id])?.$1;
 
   void _stale() {
+    _edited = null;
     _items = null;
     _byId = null;
   }
@@ -319,7 +360,10 @@ class DrimeLibrary {
     unawaited(_save().catchError((_) {}, test: (error) => error is FileSystemException));
   });
 
+  bool _isClosed = false;
+
   Future<void> close() async {
+    _isClosed = true;
     _sharing?.cancel();
     if (_saving case final timer?) {
       timer.cancel();
@@ -413,6 +457,9 @@ class DrimeLibrary {
     await _keep();
     changed?.call();
     _sharing?.cancel();
+    if (_isClosed) {
+      return;
+    }
     _sharing = Timer(const Duration(seconds: 2), () => unawaited(share()));
   }
 
@@ -703,10 +750,10 @@ class DrimeLibrary {
 
   // Trash
 
-  /// A Live Photo goes and comes as a whole.
+  /// A Live Photo goes and comes as a whole, and a photo with its edited picture.
   List<(DrimeEntry, String?)> _whole(Iterable<int> ids, Map<int, (DrimeEntry, String?)> from) => [
     for (final id in {
-      for (final id in ids) ...[id, ?item(id)?.motionId],
+      for (final id in ids) ...[id, ?item(id)?.motionId, ?editedFile(id)?.id],
     })
       ?from[id],
   ];
@@ -889,7 +936,44 @@ class DrimeLibrary {
       return known;
     }
     final album = folderName(request.album ?? '');
-    final parts = [root, folderName(device), if (album.isNotEmpty) album];
+    return _upload(request, [root, folderName(device), if (album.isNotEmpty) album], hash, size, progress);
+  }
+
+  /// Sends the edited picture of a photo, next to it. Among the files of another device nothing is added: then it goes
+  /// into the folder of this one. Named as the iPhone app does it (`BackupEngine.editedName`).
+  Future<DrimeEntry> sendEdited(DrimeItem of, DrimeBackupRequest request) async {
+    final own = folderName(device);
+    final folder = of.folder?.split('/');
+    final hash = (await sha256.bind(request.file.openRead()).first).toString();
+    final entry = await _upload(
+      request,
+      [
+        root,
+        ...folder != null && folder.first == own ? folder : [own],
+      ],
+      hash,
+      await request.file.length(),
+      null,
+    );
+    if (!await _holds(entry, hash)) {
+      throw const DrimeException(0, 'Drime did not store the edited picture. It is sent again later.');
+    }
+    return entry;
+  }
+
+  static String editedName(String original) {
+    final dot = original.lastIndexOf('.');
+    final stem = dot <= 0 ? original : original.substring(0, dot);
+    return stem.startsWith('IMG_') ? 'IMG_E${stem.substring(4)}.jpg' : '${stem}_edited.jpg';
+  }
+
+  Future<DrimeEntry> _upload(
+    DrimeBackupRequest request,
+    List<String> parts,
+    String hash,
+    int size,
+    void Function(int sent, int total)? progress,
+  ) async {
     final folder = await _folder(parts);
     final name = available(request.name, folder.names);
     final DrimeEntry entry;
@@ -949,7 +1033,9 @@ class DrimeLibrary {
   /// The same content anywhere in the Drive, except in the trash and in shared albums
   Future<DrimeEntry?> _existing(String hash) async {
     final entry = await api.existing(hash);
-    if (entry == null) {
+    if (entry == null ||
+        _editedFiles.values.any((files) => [?files.now, ...files.old].any((file) => file.id == entry.id))) {
+      // (an edited picture goes with its photo, so it is no backup of a file that is a photo of its own)
       return null;
     }
     if (_files[entry.id] case (final known, _)) {

@@ -69,11 +69,8 @@ extension _Photos on DrimeServer {
   Map<String, Object?> _asset(DrimeItem item, String owner, Map<int, String> stackOf) {
     final taken = _taken(item);
     final read = details.of(item.entry);
-    final recipe = _recipe(item.entry);
-    final size = switch (read) {
-      DrimeDetails(:final width?, :final height?) => recipe?.size(width, height) ?? (width: width, height: height),
-      _ => null,
-    };
+    final edit = _editOf(item.entry);
+    final size = _sizeOf(item.entry);
     return {
       'id': DrimeServer.assetId(item.entry.id),
       'ownerId': owner,
@@ -88,12 +85,12 @@ extension _Photos on DrimeServer {
       'duration': read?.duration?.inMilliseconds,
       'height': size?.height,
       'width': size?.width,
-      'isEdited': recipe != null,
+      'isEdited': edit != null,
       'isFavorite': _isFavorite(item),
       'libraryId': null,
       'livePhotoVideoId': item.motionId == null ? null : DrimeServer.assetId(item.motionId!),
       'stackId': stackOf[item.entry.id],
-      'thumbhash': recipe?.thumbHash,
+      'thumbhash': edit?.thumbHash(_editedNote(item.entry)?.hash),
       'visibility': _visibility(item),
     };
   }
@@ -287,6 +284,12 @@ extension _Photos on DrimeServer {
     if (item.motionId case final motion?) ?library.entry(motion),
   ];
 
+  Iterable<DrimeEntry> _allFiles(DrimeItem item) => [
+    ..._files(item),
+    ?library.editedFile(item.entry.id),
+    ...library.oldEditedFiles(item.entry.id),
+  ];
+
   Future<void> _change(List<DrimeItem> items, Map<String, dynamic> body) async {
     if (items.any((item) => item.isHidden) && !_isUnlocked) {
       throw const DrimeException(401, 'The locked folder is locked.');
@@ -299,12 +302,12 @@ extension _Photos on DrimeServer {
         }
         switch (body['visibility']) {
           case _locked:
-            for (final file in _files(item)) {
+            for (final file in _allFiles(item)) {
               library.hidden.set(file, true, now);
             }
           case final String visibility:
             if (item.isHidden) {
-              for (final file in _files(item)) {
+              for (final file in _allFiles(item)) {
                 library.hidden.set(file, false, now);
               }
             }

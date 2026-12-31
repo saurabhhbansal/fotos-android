@@ -72,6 +72,7 @@ enum SettingsKey<T> {
   cleanupKeepAlbumIds<List<String>>(codec: ListCodec(PrimitiveCodec.string)),
   cleanupCutoffDaysAgo<int>(),
   cleanupDefaultsInitialized<bool>(),
+  cleanupEditExplained<bool>(),
 
   // Share
   shareFileType<ShareAssetType>(codec: EnumCodec(ShareAssetType.values)),

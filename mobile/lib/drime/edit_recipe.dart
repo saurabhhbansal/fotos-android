@@ -64,18 +64,36 @@ class EditTones {
 
 /// Everything the editor did to a photo. The original is never changed: this is kept next to it, in the file with the
 /// albums and captions, and the edited picture is made from both.
+///
+/// The steps, in this order:
+/// 1. crop: `left`, `top`, `right`, `bottom` from 0 to 1, measured in the original as it is seen, from its top left
+/// 2. mirror: left and right change places
+/// 3. turn: `rotation` in degrees, clockwise
+/// 4. colours: first the look, then the tones
+///
+/// The iPhone app (`EditState`) crops first as well, but turns before it mirrors: there the same picture has the
+/// rotation `360 - rotation` when it is mirrored. `brightness`, `contrast`, `saturation` and `warmth` have the names and the
+/// range (−1 to 1) they have there; a tool that both apps get is called and measured as on the iPhone.
+///
+/// `version` is the one an app has to know to make the same picture. It goes up with every new tool, look or change of a
+/// step; a recipe without one is from before there were versions, and reads as 1. What this app can't read is a
+/// [SavedEdit] without a recipe, never "no edit".
 class EditRecipe {
-  /// What stays: from 0 to 1, before mirroring and turning
+  static const version = 1;
+
   final double left;
   final double top;
   final double right;
   final double bottom;
   final bool isMirrored;
 
-  /// Clockwise, after mirroring: 0, 90, 180 or 270
+  /// 0, 90, 180 or 270
   final int rotation;
   final EditLook look;
   final EditTones tones;
+
+  /// Notes of another version that don't change the picture. They are kept when the recipe is written again.
+  final Map<String, Object?> rest;
 
   const EditRecipe({
     this.left = 0,
@@ -86,11 +104,27 @@ class EditRecipe {
     this.rotation = 0,
     this.look = EditLook.none,
     this.tones = const EditTones(),
+    this.rest = const {},
   });
 
-  /// null: nothing was done, or it can't be read
-  static EditRecipe? of(Object? json) {
-    if (json is! Map) {
+  static const _fields = {
+    ...{'version', 'left', 'top', 'right', 'bottom', 'mirrored', 'rotation', 'look'},
+    ...{'brightness', 'contrast', 'saturation', 'warmth'},
+  };
+
+  /// null: nothing was done, or it can't be read ([SavedEdit] tells which)
+  static EditRecipe? of(Object? json) => SavedEdit.of(json)?.recipe;
+
+  /// null: this app can't read all of it
+  static EditRecipe? _read(Map json) {
+    final numbers = _fields.difference(const {'mirrored', 'look'});
+    if (numbers.any((key) => json[key] is! num?) ||
+        json['mirrored'] is! bool? ||
+        (json['version'] as num? ?? 1) > version) {
+      return null;
+    }
+    final look = json['look'] == null ? EditLook.none : EditLook.values.asNameMap()[json['look']];
+    if (look == null) {
       return null;
     }
     double number(String key, [double other = 0]) => (json[key] as num?)?.toDouble() ?? other;
@@ -101,18 +135,24 @@ class EditRecipe {
       bottom: number('bottom', 1).clamp(0, 1),
       isMirrored: json['mirrored'] == true,
       rotation: (((json['rotation'] as num?) ?? 0) ~/ 90 % 4) * 90,
-      look: EditLook.values.asNameMap()[json['look']] ?? EditLook.none,
+      look: look,
       tones: EditTones(
         brightness: number('brightness').clamp(-1, 1),
         contrast: number('contrast').clamp(-1, 1),
         saturation: number('saturation').clamp(-1, 1),
         warmth: number('warmth').clamp(-1, 1),
       ),
+      rest: {
+        for (final MapEntry(:key, :value) in json.entries)
+          if (!_fields.contains(key)) '$key': value,
+      },
     );
-    return recipe.isNothing || recipe.right <= recipe.left || recipe.bottom <= recipe.top ? null : recipe;
+    return recipe.right <= recipe.left || recipe.bottom <= recipe.top ? null : recipe;
   }
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toJson() => {...rest, 'version': version, ..._steps};
+
+  Map<String, Object?> get _steps => {
     'left': left,
     'top': top,
     'right': right,
@@ -157,15 +197,44 @@ class EditRecipe {
     return rotation % 180 == 0 ? (width: across, height: down) : (width: down, height: across);
   }
 
-  /// Tells one version from another
-  String get key => sha256.convert(utf8.encode(jsonEncode(toJson()))).toString().substring(0, 16);
+  /// Tells one picture from another
+  String get key => SavedEdit._hash(_steps);
+}
 
-  /// Changes with every edit, so that the app loads the picture anew. Read as what it stands for, a small blurred
+/// What is kept of the edit of a photo, whether this app can read it or not
+class SavedEdit {
+  /// null: it was made with a later version of the app. The photo is edited, but only that version can say how.
+  final EditRecipe? recipe;
+
+  /// Tells one picture from another
+  final String key;
+
+  const SavedEdit._(this.recipe, this.key);
+
+  static String _hash(Object? json) => sha256.convert(utf8.encode(jsonEncode(json))).toString().substring(0, 16);
+
+  /// null: nothing was done to the photo
+  static SavedEdit? of(Object? json) {
+    if (json == null) {
+      return null;
+    }
+    final recipe = json is Map ? EditRecipe._read(json) : null;
+    if (recipe == null || recipe.isNothing && recipe.rest.isNotEmpty) {
+      return SavedEdit._(null, _hash(json));
+    }
+    return recipe.isNothing ? null : SavedEdit._(recipe, recipe.key);
+  }
+
+  /// Changes with every edit, so that the app loads the picture anew. [picture]: the finished one, if that is all this
+  /// app can show, as it can come later than the edit. Read as what it stands for, a small blurred
   /// picture, it is an even grey.
-  String get thumbHash => base64Encode([
-    // lightness in the middle, no colour, nothing varies
-    ...[0x20, 0x08, 0x02, 0x03, 0x00],
-    for (var i = 0; i < 16; i += 2) int.parse(key.substring(i, i + 2), radix: 16),
-    ...List.filled(16, 0),
-  ]);
+  String thumbHash([String? picture]) {
+    final key = recipe == null ? _hash([this.key, picture]) : this.key;
+    return base64Encode([
+      // lightness in the middle, no colour, nothing varies
+      ...[0x20, 0x08, 0x02, 0x03, 0x00],
+      for (var i = 0; i < 16; i += 2) int.parse(key.substring(i, i + 2), radix: 16),
+      ...List.filled(16, 0),
+    ]);
+  }
 }

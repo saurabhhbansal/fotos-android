@@ -29,6 +29,7 @@ class EditorProvider extends Notifier<EditorState> {
       flipHorizontal: recipe.isMirrored,
       look: recipe.look,
       tones: recipe.tones,
+      rest: recipe.rest,
     );
     _animateRotation(recipe.rotation, duration: Duration.zero);
   }
@@ -95,6 +96,7 @@ class EditorProvider extends Notifier<EditorState> {
       aspectRatio: CropAspectRatio.free,
       look: EditLook.none,
       tones: const EditTones(),
+      rest: const {},
       hasUnsavedEdits: true,
     );
   }
@@ -141,6 +143,9 @@ abstract class EditorState with _$EditorState {
     @Default(CropAspectRatio.free) CropAspectRatio aspectRatio,
     @Default(EditLook.none) EditLook look,
     @Default(EditTones()) EditTones tones,
+
+    /// See [EditRecipe.rest].
+    @Default(<String, Object?>{}) Map<String, Object?> rest,
     @Default(0) int originalWidth,
     @Default(0) int originalHeight,
     @Default(Duration.zero) Duration animationDuration,
@@ -153,7 +158,13 @@ abstract class EditorState with _$EditorState {
   bool get hasEdits => !recipe.isNothing;
 
   /// Turned upside down and mirrored is the same as mirrored top to bottom.
-  EditRecipe get recipe => EditRecipe(
+  EditRecipe get recipe {
+    final recipe = _recipe(const {});
+    return recipe.isNothing ? recipe : _recipe(rest);
+  }
+
+  EditRecipe _recipe(Map<String, Object?> rest) => EditRecipe(
+    rest: rest,
     left: crop.left.clamp(0, 1),
     top: crop.top.clamp(0, 1),
     right: crop.right.clamp(0, 1),

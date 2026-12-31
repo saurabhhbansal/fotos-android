@@ -303,11 +303,7 @@ class _AgentSide implements AgentHost {
     AgentRow row(DrimeItem item) {
       final entry = item.entry;
       final read = server.details.of(entry);
-      final recipe = server._recipe(entry);
-      final size = switch (read) {
-        DrimeDetails(:final width?, :final height?) => recipe?.size(width, height) ?? (width: width, height: height),
-        _ => (width: 0, height: 0),
-      };
+      final size = server._sizeOf(entry) ?? (width: 0, height: 0);
       final place = server._place(item);
       final motion = item.motionId == null ? null : server.library.entry(item.motionId!);
       final seen = labels[entry.id] ?? const <String>[];
@@ -341,7 +337,7 @@ class _AgentSide implements AgentHost {
         text: [for (final line in lines[entry.id] ?? const <SeenLine>[]) line.text].join('\n'),
         original: _stored(entry),
         motion: motion == null ? null : _stored(motion),
-        isEdited: recipe != null,
+        isEdited: server._editOf(entry) != null,
       );
     }
 
@@ -467,16 +463,14 @@ class _AgentSide implements AgentHost {
       return null;
     }
     try {
-      final recipe = server._recipe(there.entry);
-      final SmartSource? source = recipe == null
+      final edit = server._editOf(there.entry);
+      final edited = edit == null ? null : await server._finished(there.entry, edit);
+      if (edit != null && edited == null) {
+        return null;
+      }
+      final SmartSource? source = edited == null
           ? await smart.sourceOf(there, smart.phone.localIds()[there.checksum])
-          : (
-              localId: null,
-              isVideo: false,
-              path: (await server._makeEdited(there.entry, recipe)).path,
-              bytes: null,
-              video: null,
-            );
+          : (localId: null, isVideo: false, path: edited.path, bytes: null, video: null);
       return source == null ? null : await smart.phone.jpeg(source, 512);
     } on DrimeException catch (error) {
       if (error.status == 0 || error.status == 401 || error.status >= 429) {

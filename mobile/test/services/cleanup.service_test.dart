@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/freed_asset.model.dart';
@@ -14,6 +16,7 @@ import 'package:mocktail/mocktail.dart';
 import '../infrastructure/repository.mock.dart';
 import '../repository.mocks.dart';
 import '../unit/factories/local_asset_factory.dart';
+import '../unit/factories/remote_asset_factory.dart';
 
 class _MockProof extends Mock implements DrimeProof {}
 
@@ -71,6 +74,7 @@ void main() {
       when(() => freed.add(any())).thenAnswer((_) async {});
       when(() => localAssetRepository.getHidden(any())).thenAnswer((_) async => const {});
       when(() => freed.setCopy(any(), any())).thenAnswer((_) async {});
+      when(() => freed.getEdited(any())).thenAnswer((_) async => const {});
     });
 
     test('removes only what Drime confirmed', () async {
@@ -396,6 +400,132 @@ void main() {
       expect(capturedBatches[2].first, 'asset-${batchSize * 2}');
       expect(capturedBatches[2].last, 'asset-${batchSize * 2 + 500}');
       verify(() => localAssetRepository.deleteAssets(any())).called(3);
+    });
+  });
+
+  group('the gallery follows the edit', () {
+    final file = (path: '/nowhere', size: 1, modified: DateTime(2026), changed: DateTime(2026));
+    final SmallCopy copy = (file: File('/nowhere/edited.jpg'), name: 'x (Drime preview).jpg', taken: DateTime(2026));
+    late RemoteAsset asset;
+    late List<String> order;
+
+    HeldCopy held(String id, SmallCopyState state) => (
+      asset: FreedAsset(
+        id: 'was $id',
+        remoteId: asset.id,
+        checksum: asset.checksum!,
+        name: asset.name,
+        takenAt: DateTime(2026),
+        copyId: id,
+        copySize: 1,
+      ),
+      state: state,
+    );
+
+    void onPhone(List<String> localIds, [List<HeldCopy> copies = const []]) {
+      when(() => localAssetRepository.getIdsByChecksums([asset.checksum!])).thenAnswer((_) async => localIds);
+      when(() => smallCopies.look([asset.id])).thenAnswer((_) async => (copies: copies, unclear: const <String>{}));
+    }
+
+    setUp(() {
+      asset = RemoteAssetFactory.create();
+      order = [];
+      final loaded = File('${Directory.systemTemp.path}/fotos-test-${asset.id}');
+      sut = CleanupService(
+        localAssetRepository,
+        assetMediaRepository,
+        proof,
+        smallCopies,
+        freed,
+        edited: (_) async => loaded..writeAsBytesSync([1]),
+        original: (_) async => loaded..writeAsBytesSync([2]),
+      );
+      addTearDown(() => expect(loaded.existsSync(), isFalse));
+      registerFallbackValue(loaded);
+      when(() => proof.proven(any())).thenAnswer(
+        (call) async => {
+          for (final id in call.positionalArguments.first as List<String>)
+            id: (remoteId: asset.id, sha256: 's', file: file),
+        },
+      );
+      when(
+        () => proof.stillTrue(any(), any()),
+      ).thenAnswer((call) async => (call.positionalArguments.first as Iterable<String>).toList());
+      when(() => localAssetRepository.getHidden(any())).thenAnswer((_) async => const {});
+      when(() => localAssetRepository.deleteAssets(any())).thenAnswer((_) async {});
+      when(() => freed.describe(any())).thenAnswer((_) async => const []);
+      when(() => freed.add(any())).thenAnswer((_) async {});
+      when(() => freed.setCopy(any(), any())).thenAnswer((_) async {});
+      when(() => smallCopies.ofEdited(any(), name: asset.name, taken: asset.createdAt)).thenAnswer((_) async => copy);
+      when(() => smallCopies.discard(copy)).thenAnswer((_) async {});
+      when(() => smallCopies.takeBack(any(), any())).thenAnswer((_) async => order.add('back'));
+      when(() => smallCopies.keep(copy)).thenAnswer((_) async {
+        order.add('keep');
+        return (id: 'new', size: 9);
+      });
+      when(() => smallCopies.remove(any())).thenAnswer((_) async {
+        order.add('remove');
+        return const [];
+      });
+      when(() => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash'))).thenAnswer((call) async {
+        order.add('delete');
+        return call.positionalArguments.first as List<String>;
+      });
+    });
+
+    test('the edited picture is there before the original goes', () async {
+      onPhone(['a', 'twin']);
+      expect(await sut.showEdited(asset), isTrue);
+      expect(order, ['keep', 'delete']);
+      verify(() => assetMediaRepository.deleteAll(['a', 'twin'], trash: true)).called(1);
+      verify(() => freed.setCopy('a', (id: 'new', size: 9))).called(1);
+    });
+
+    test('when the person says no, the original stays and the edited picture goes', () async {
+      onPhone(['a']);
+      when(() => assetMediaRepository.deleteAll(any(), trash: true)).thenAnswer((_) async => const []);
+      expect(await sut.showEdited(asset), isFalse);
+      expect(order, ['keep', 'back']);
+      verifyNever(() => freed.setCopy(any(), any()));
+    });
+
+    test('nothing is touched when Drime can’t confirm the original', () async {
+      onPhone(['a']);
+      when(() => proof.proven(any())).thenAnswer((_) async => const {});
+      expect(await sut.showEdited(asset), isFalse);
+      expect(order, isEmpty);
+    });
+
+    test('a later edit takes the place of the one before', () async {
+      onPhone(const [], [held('old', SmallCopyState.own)]);
+      expect(await sut.showEdited(asset), isTrue);
+      expect(order, ['keep', 'remove']);
+      verify(() => freed.setCopy('was old', (id: 'new', size: 9))).called(1);
+      verifyNever(() => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash')));
+    });
+
+    test('a photo that is not on the phone is not put there', () async {
+      onPhone(const []);
+      expect(await sut.showEdited(asset), isNull);
+      expect(await sut.showOriginal(asset), isNull);
+      expect(order, isEmpty);
+    });
+
+    test('Reset brings the original back, but not a file that is another one', () async {
+      onPhone(const [], [held('old', SmallCopyState.own)]);
+      when(
+        () => smallCopies.saveOriginal(any(), name: asset.name, taken: asset.createdAt),
+      ).thenAnswer((_) async => true);
+      when(() => smallCopies.replaced([asset.id])).thenAnswer((_) async {});
+      expect(await sut.showOriginal(asset), isFalse);
+      verifyNever(() => smallCopies.replaced(any()));
+
+      final id = asset.id;
+      asset = asset.copyWith(checksum: base64Encode(sha256.convert([2]).bytes));
+      expect(asset.id, id);
+      onPhone(const [], [held('old', SmallCopyState.own)]);
+      expect(await sut.showOriginal(asset), isTrue);
+      verify(() => smallCopies.replaced([asset.id])).called(1);
     });
   });
 }

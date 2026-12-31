@@ -1,10 +1,15 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:collection/collection.dart';
+import 'package:crypto/crypto.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_proof.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/freed_asset.repository.dart';
@@ -15,6 +20,7 @@ import 'package:immich_mobile/providers/infrastructure/small_copies.provider.dar
 import 'package:immich_mobile/providers/infrastructure/storage.provider.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
 import 'package:logging/logging.dart';
+import 'package:path_provider/path_provider.dart';
 
 final cleanupServiceProvider = Provider<CleanupService>((ref) {
   final Drift(localAssetRepository: localAssets, freedAssetRepository: freed) = ref.watch(driftProvider);
@@ -38,13 +44,33 @@ class CleanupService {
   final SmallCopies _smallCopies;
   final FreedAssetRepository _freed;
 
+  /// Loads the picture of an item in Drime as the editor left it.
+  final Future<File> Function(String remoteId) _edited;
+
+  /// Loads the original of an item in Drime.
+  final Future<File> Function(String remoteId) _original;
+
   const CleanupService(
     this._localAssetRepository,
     this._assetMediaRepository,
     this._proof,
     this._smallCopies,
-    this._freed,
-  );
+    this._freed, {
+    this._edited = _loadEdited,
+    this._original = _loadOriginal,
+  });
+
+  static Future<File> _loadEdited(String remoteId) => _load(remoteId, isEdited: true);
+  static Future<File> _loadOriginal(String remoteId) => _load(remoteId, isEdited: false);
+
+  static Future<File> _load(String remoteId, {required bool isEdited}) async {
+    final folder = Directory('${(await getTemporaryDirectory()).path}/small-copies');
+    final file = File(
+      '${(await folder.create(recursive: true)).path}/${isEdited ? 'as-edited' : 'original'}-$remoteId',
+    );
+    await DrimeService.instance.download(remoteId, file, isEdited: isEdited);
+    return file;
+  }
 
   /// Removes from this phone what stays in Drime: only files that Drime has just confirmed byte for byte. The rest is
   /// left alone. `kept`: how many that were. With [smallCopies] a small copy of each photo takes its place, and a photo
@@ -145,6 +171,7 @@ class CleanupService {
       final order = (assets[a]?.createdAt ?? DateTime(0)).compareTo(assets[b]?.createdAt ?? DateTime(0));
       return order != 0 ? order : a.compareTo(b);
     });
+    final edited = await _freed.getEdited(proven.values.map((file) => file.remoteId));
     // (they need room for a moment, which is what is short here)
     for (final part in oldestFirst.slices(500)) {
       final copies = <String, SmallCopy>{};
@@ -157,7 +184,8 @@ class CleanupService {
             return (deleted: deleted, kept: kept);
           }
           final asset = assets[id];
-          final copy = asset == null ? null : await _smallCopy(asset);
+          final remoteId = proven[id]!.remoteId;
+          final copy = asset == null ? null : await _smallCopy(asset, edited.contains(remoteId) ? remoteId : null);
           if (copy != null) {
             copies[id] = copy;
           }
@@ -193,6 +221,113 @@ class CleanupService {
       }
     }
     return (deleted: deleted, kept: kept);
+  }
+
+  /// After an edit: the edited picture takes the place of the photo in the phone's gallery, so that every app shows and
+  /// sends that one. The original goes to the phone's trash, once Drime has confirmed its copy; Android asks the person.
+  /// false: it could not, or somebody said no, and the original is still there. null: the photo is not on this phone.
+  Future<bool?> showEdited(RemoteAsset asset) async {
+    final localIds = await _localAssetRepository.getIdsByChecksums([?asset.checksum]);
+    final before = localIds.isNotEmpty ? const <HeldCopy>[] : (await _smallCopies.look([asset.id])).copies;
+    if (localIds.isEmpty && before.isEmpty) {
+      return null;
+    }
+    final proven = await _proof.proven(localIds);
+    if (proven.length != localIds.length) {
+      return false;
+    }
+    final picture = await _edited(asset.id);
+    try {
+      final copy = await _smallCopies.ofEdited(picture, name: asset.name, taken: asset.createdAt);
+      if (localIds.isEmpty) {
+        return await _exchange(before, copy);
+      }
+      final same = await _stillTrue(localIds, proven, isFirst: true, trash: true);
+      if (same == null || same.length != localIds.length) {
+        await _smallCopies.discard(copy);
+        return false;
+      }
+      // first the new one: whatever happens, one of the two is in the gallery
+      final kept = await _smallCopies.keep(copy);
+      if (kept == null) {
+        return false;
+      }
+      var gone = const <String>{};
+      try {
+        (:gone, hidden: _) = await _remove(same, proven, trash: true);
+      } finally {
+        if (gone.isEmpty) {
+          await _smallCopies.takeBack(kept.id, asset.name);
+        } else {
+          await _freed.setCopy(gone.first, kept);
+        }
+      }
+      return gone.length == same.length;
+    } finally {
+      if (picture.existsSync()) {
+        await picture.delete();
+      }
+    }
+  }
+
+  /// After "Reset": the original comes from Drime and takes its place in the gallery again. false: it could not. null:
+  /// nothing of the photo is on this phone, or the original never left.
+  Future<bool?> showOriginal(RemoteAsset asset) async {
+    if ((await _smallCopies.look([asset.id])).copies.isEmpty) {
+      return null;
+    }
+    if ((await _localAssetRepository.getIdsByChecksums([?asset.checksum])).isEmpty) {
+      final file = await _original(asset.id);
+      try {
+        final hash = base64Encode((await sha256.bind(file.openRead()).first).bytes);
+        // (Drime has no hash of some files, and the app gives them one of its own)
+        if (!(asset.checksum?.startsWith('drime:') ?? true) && hash != asset.checksum ||
+            !await _smallCopies.saveOriginal(file, name: asset.name, taken: asset.createdAt)) {
+          return false;
+        }
+      } finally {
+        if (file.existsSync()) {
+          await file.delete();
+        }
+      }
+    }
+    await _smallCopies.replaced([asset.id]);
+    return true;
+  }
+
+  /// A new picture in place of the copies of a photo that left this phone before
+  Future<bool> _exchange(List<HeldCopy> before, SmallCopy copy) async {
+    final kept = await _smallCopies.keep(copy);
+    if (kept == null) {
+      return false;
+    }
+    final record = before.first.asset;
+    final own = [
+      for (final (:asset, :state) in before)
+        if (state != SmallCopyState.foreign) asset,
+    ];
+    final left = {for (final asset in await _smallCopies.remove(own)) asset.copyId};
+    // from before the app was installed again: Android asks
+    final foreign = [
+      for (final (:asset, :state) in before)
+        if (state == SmallCopyState.foreign) asset.copyId!,
+    ];
+    if (foreign.isNotEmpty) {
+      final gone = await _assetMediaRepository.deleteAll(foreign, trash: true);
+      await _freed.forgetCopies(gone);
+      left.addAll(foreign.toSet().difference(gone.toSet()));
+    }
+    // (one that was edited in another app is a photo of its own from now on, and does not stand for this one any more)
+    left.removeAll([
+      for (final (:asset, :state) in before)
+        if (state == SmallCopyState.edited) asset.copyId,
+    ]);
+    if (left.isNotEmpty) {
+      await _smallCopies.takeBack(kept.id, record.name);
+      return false;
+    }
+    await _freed.setCopy(record.id, kept);
+    return true;
   }
 
   /// Hide, for photos that left this phone before: their small copies go as well, for good, once Drime was asked that it
@@ -247,8 +382,17 @@ class CleanupService {
 
   Future<void> restoreSmallCopies(Iterable<String> remoteIds) => _smallCopies.restore(remoteIds);
 
-  Future<SmallCopy?> _smallCopy(LocalAsset asset) async {
+  /// [editedId]: the item in Drime, if the photo was edited in the app; then other apps get to see that
+  Future<SmallCopy?> _smallCopy(LocalAsset asset, String? editedId) async {
     try {
+      if (editedId != null) {
+        final picture = await _edited(editedId);
+        try {
+          return await _smallCopies.ofEdited(picture, name: asset.name, taken: asset.createdAt, edge: SmallCopies.edge);
+        } finally {
+          await picture.delete();
+        }
+      }
       return await _smallCopies.make(asset);
     } catch (error, stack) {
       _log.warning('No small copy could be made', error, stack);
