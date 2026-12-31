@@ -475,6 +475,7 @@ class ForegroundUploadService {
         return failed(.file, t.unsupported_file_type(file: originalFileName, type: extension));
       }
 
+      final previous = instead == null ? await _assetService.getPreviousVersion(asset.id) : null;
       final place = await _placeOf(entity);
       final fields = {
         'fileCreatedAt': asset.createdAt.toUtc().toIso8601String(),
@@ -482,6 +483,8 @@ class ForegroundUploadService {
         'isFavorite': asset.isFavorite.toString(),
         'duration': (asset.durationMs ?? 0).toString(),
         'album': ?await _backupRepository.getAlbumFolder(asset.id),
+        'editOf': ?previous?.id,
+        if (previous != null) 'isPreviousUsed': '${previous.isUsed}',
         'latitude': ?place?.latitude.toString(),
         'longitude': ?place?.longitude.toString(),
         'width': ?asset.width?.toString(),
@@ -547,7 +550,7 @@ class ForegroundUploadService {
       );
 
       if (result.isSuccess && result.remoteAssetId != null) {
-        await _handleUploadSuccess(asset, result.remoteAssetId!, callbacks);
+        await _handleUploadSuccess(asset, result.remoteAssetId!, callbacks, isStacked: previous != null);
       } else if (result.isCancelled) {
         return (failure: null, isCancelled: true, status: null);
       } else if (result.errorMessage != null) {
@@ -590,10 +593,15 @@ class ForegroundUploadService {
     }
   }
 
-  Future<void> _handleUploadSuccess(LocalAsset asset, String remoteId, UploadCallbacks callbacks) async {
+  Future<void> _handleUploadSuccess(
+    LocalAsset asset,
+    String remoteId,
+    UploadCallbacks callbacks, {
+    bool isStacked = false,
+  }) async {
     callbacks.onSuccess?.call(asset.localId!, remoteId);
     try {
-      await _assetService.stackEditedUpload(asset.localId!, remoteId, asset.checksum);
+      await _assetService.stackEditedUpload(asset.localId!, remoteId, asset.checksum, isStacked: isStacked);
     } catch (error) {
       _logger.warning("Failed to stack the upload of ${asset.localId}: $error");
     }

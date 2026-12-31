@@ -1321,10 +1321,12 @@ class DrimeLibrary {
   ///
   /// [instead]: a hidden item that did not hold this file when it was compared. A copy that Drime names now is compared as
   /// well then, and one that differs is not taken for it. What is sent is hidden, too.
+  /// [beside]: the photo this is a later version of. It goes into the same folder, see [_besides].
   Future<DrimeEntry> backUp(
     DrimeBackupRequest request, {
     void Function(int sent, int total)? progress,
     int? instead,
+    DrimeItem? beside,
   }) async {
     final size = await request.file.length();
     final hash = (await sha256.bind(request.file.openRead()).first).toString();
@@ -1347,7 +1349,7 @@ class DrimeLibrary {
       }
     }
     final sending = instead == null
-        ? _send(request, hash, size, progress)
+        ? _send(request, hash, size, progress, beside: beside)
         : _sendAgain(instead, request, hash, size, progress);
     _sending[hash] = sending;
     try {
@@ -1380,6 +1382,7 @@ class DrimeLibrary {
     int size,
     void Function(int sent, int total)? progress, {
     bool isCompared = false,
+    DrimeItem? beside,
   }) async {
     // Another listing is not waited for: Drime is asked about each file, and the names in its folder are read anew.
     if (_listed == null) {
@@ -1389,6 +1392,9 @@ class DrimeLibrary {
     if (known != null && (!isCompared || await _holds(known, hash))) {
       progress?.call(size, size);
       return known;
+    }
+    if (await _besides(beside) case final folder?) {
+      return _upload(request, folder, hash, size, progress);
     }
     final album = folderName(request.album ?? '');
     final base = await devices.claim();
@@ -1401,10 +1407,7 @@ class DrimeLibrary {
   /// into the folder of this one. Named as the iPhone app does it (`BackupEngine.editedName`).
   Future<DrimeEntry> sendEdited(DrimeItem of, DrimeBackupRequest request) async {
     final hash = (await sha256.bind(request.file.openRead()).first).toString();
-    final (own, path, parent) = (devices.ownFolder, of.folder, of.entry.parentId);
-    final folder = own != null && path != null && parent != null && DeviceFolders.holds(own, path)
-        ? (entry: await _open('$parent', () => api.entry(parent)), path: path)
-        : await devices.claim();
+    final folder = await _besides(of) ?? await devices.claim();
     final entry = await _upload(request, folder, hash, await request.file.length(), null);
     if (!await _holds(entry, hash)) {
       throw const DrimeException(0, 'Drime did not store the edited picture. It is sent again later.');
@@ -1412,10 +1415,18 @@ class DrimeLibrary {
     return entry;
   }
 
-  static String editedName(String original) {
+  /// The folder a photo lies in. null: it is not one of this device.
+  Future<LibraryFolder?> _besides(DrimeItem? item) async {
+    final (own, path, parent) = (devices.ownFolder, item?.folder, item?.entry.parentId);
+    return own != null && path != null && parent != null && DeviceFolders.holds(own, path)
+        ? (entry: await _open('$parent', () => api.entry(parent)), path: path)
+        : null;
+  }
+
+  static String editedName(String original, [String extension = 'jpg']) {
     final dot = original.lastIndexOf('.');
     final stem = dot <= 0 ? original : original.substring(0, dot);
-    return stem.startsWith('IMG_') ? 'IMG_E${stem.substring(4)}.jpg' : '${stem}_edited.jpg';
+    return stem.startsWith('IMG_') ? 'IMG_E${stem.substring(4)}.$extension' : '${stem}_edited.$extension';
   }
 
   Future<DrimeEntry> _upload(

@@ -88,7 +88,10 @@ void main() {
     when(() => media.getOriginalFilename(any())).thenAnswer((_) async => null);
     when(connectivity.getCapabilities).thenAnswer((_) async => network);
     when(() => assets.getLocalAsset(any())).thenAnswer((call) => local.get(call.positionalArguments.single as String));
-    when(() => assets.stackEditedUpload(any(), any(), any())).thenAnswer((_) async {});
+    when(
+      () => assets.stackEditedUpload(any(), any(), any(), isStacked: any(named: 'isStacked')),
+    ).thenAnswer((_) async {});
+    when(() => assets.getPreviousVersion(any())).thenAnswer((_) async => null);
     when(
       () => uploads.uploadFile(
         file: any(named: 'file'),

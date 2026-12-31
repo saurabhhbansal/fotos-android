@@ -710,6 +710,20 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     return query.map((row) => row.read(_db.remoteAssetEntity.id)).getSingleOrNull();
   }
 
+  /// Whether another photo of this phone still is what this one was before it was edited
+  Future<bool> isPreviousUsed(String id) async {
+    final local = _db.localAssetEntity;
+    final other = _db.alias(local, 'other');
+    final query = local.selectOnly()
+      ..addColumns([local.id])
+      ..join([
+        innerJoin(other, other.checksum.equalsExp(local.previousChecksum) & other.id.equalsExp(local.id).not()),
+      ])
+      ..where(local.id.equals(id))
+      ..limit(1);
+    return await query.getSingleOrNull() != null;
+  }
+
   Future<void> updatePreviousChecksum(String id, String checksum) async {
     final query = _db.localAssetEntity.update()..where((row) => row.id.equals(id));
     await query.write(LocalAssetEntityCompanion(previousChecksum: Value(checksum)));

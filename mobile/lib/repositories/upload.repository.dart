@@ -82,6 +82,8 @@ class UploadRepository {
           'checksum': fields['checksum'],
           'localId': fields['localId'],
           'instead': ?fields['instead'],
+          'editOf': ?fields['editOf'],
+          'isPreviousUsed': fields['isPreviousUsed'] == 'true',
           'isFavorite': fields['isFavorite'] == 'true',
         },
         progress: onProgress,

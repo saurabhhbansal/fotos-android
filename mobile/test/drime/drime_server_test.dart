@@ -217,6 +217,8 @@ void main() {
     String? checksum,
     String? localId,
     String? instead,
+    String? editOf,
+    bool isPreviousUsed = false,
     bool isFavorite = false,
   }) async {
     final response = await client.post(
@@ -233,6 +235,8 @@ void main() {
         'checksum': checksum,
         'localId': localId,
         'instead': instead,
+        'editOf': editOf,
+        'isPreviousUsed': isPreviousUsed,
         'isFavorite': isFavorite,
       }),
     );
@@ -3922,6 +3926,64 @@ void main() {
       expect(exif['latitude'], closeTo(30.7046, 0.001));
       final taken = (await DrimeDetailsStore.readFile(File('test/drime/fixtures/photo.jpg'))).taken;
       expect(exif['DateTimeOriginal'], taken?.toUtc().toIso8601String());
+    });
+
+    test('a newer edit takes the place of the last one, the first version stays', () async {
+      String id(FakeFile file) => DrimeServer.assetId(file.id);
+      Future<List<String>> appAlbum(String album) async => [
+        for (final row in await ctx.db.select(ctx.db.remoteAlbumAssetEntity).get())
+          if (row.albumId == album) row.assetId,
+      ];
+      Future<FakeFile> version(int content, {Object? of, bool isUsed = false}) async {
+        final sent = await backUp(
+          phoneFile('IMG_1.jpg', [content]),
+          album: 'Trip',
+          editOf: of as String?,
+          isPreviousUsed: isUsed,
+        );
+        return drime.files.values.firstWhere((file) => id(file) == sent.last['id']);
+      }
+
+      final first = await version(1);
+      await syncNow();
+      await api.assetsApi.updateAsset(id(first), UpdateAssetDto(isFavorite: const Optional.present(true)));
+      final album = (await api.albumsApi.createAlbum(
+        CreateAlbumDto(albumName: 'A', assetIds: Optional.present([id(first)])),
+      ))!.id;
+
+      final edit = await version(2, of: id(first));
+      expect(drime.path(edit), endsWith('/Trip/IMG_E1.jpg'));
+      expect(first.trashed, isFalse);
+      await syncNow();
+      expect(await appAlbum(album), [id(edit)]);
+      expect((await ctx.db.select(ctx.db.stackEntity).getSingle()).primaryAssetId, id(edit));
+      expect((await appAssets())['IMG_E1.jpg'].isFavorite, isTrue);
+
+      final again = await version(3, of: id(edit));
+      expect(again.name, startsWith('IMG_E1'));
+      expect((first.trashed, edit.trashed, again.trashed), (false, true, false));
+      await syncNow();
+      expect(await appAlbum(album), [id(again)]);
+      expect((await ctx.db.select(ctx.db.stackEntity).getSingle()).primaryAssetId, id(again));
+
+      // another photo on the phone is still the same as this version
+      final third = await version(4, of: id(again), isUsed: true);
+      expect((again.trashed, third.trashed), (false, false));
+
+      // the first version came back: it is there already and shows again
+      expect(await version(1, of: id(third)), first);
+      await syncNow();
+      expect((await ctx.db.select(ctx.db.stackEntity).getSingle()).primaryAssetId, id(first));
+      expect(third.trashed, isFalse);
+    });
+
+    test('an edit of a photo that was deleted in Drime is a photo of its own', () async {
+      final sent = await backUp(phoneFile('IMG_1.jpg', [1]));
+      drime.named('IMG_1.jpg').single.trashed = true;
+      now = now.add(const Duration(hours: 1));
+      await syncNow();
+      await backUp(phoneFile('IMG_1.jpg', [2]), editOf: sent.last['id'] as String);
+      expect(drime.named('IMG_1.jpg').where((file) => !file.trashed), hasLength(1));
     });
 
     test('a run does not wait for all of Drime to be listed again', () async {

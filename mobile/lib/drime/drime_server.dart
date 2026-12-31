@@ -1551,10 +1551,11 @@ class DrimeServer {
       final taken = body['taken'] as int?;
       // a file that another app shared: what is known about it is in the file
       final read = taken == null ? await DrimeDetailsStore.readFile(file) : null;
+      final before = _before(_entryId('${body['editOf']}'));
       final entry = await library.backUp(
         (
           file: file,
-          name: body['name'] as String,
+          name: _nameAfter(before, body['name'] as String),
           album: body['album'] as String?,
           taken:
               read?.taken ??
@@ -1576,7 +1577,12 @@ class DrimeServer {
           line({'sent': sent, 'total': total});
         },
         instead: _entryId('${body['instead']}'),
+        beside: before,
       );
+      if (before != null) {
+        // (it is in Drime, whatever becomes of this)
+        await _takePlace(entry, before, isNeeded: body['isPreviousUsed'] == true).catchError((_) {});
+      }
       await details.readFrom(file, entry).catchError((_) {});
       final (id, checksum) = (body['localId'], body['checksum']);
       if (id is String && checksum is String && body['isFavorite'] == true) {
