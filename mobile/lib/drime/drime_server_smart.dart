@@ -385,11 +385,11 @@ extension _Smart on DrimeServer {
 
   // Search
 
-  /// How well a photo fits a sentence, for those that do: first the ones that say all of it somewhere (on the picture,
-  /// in the caption or the names of file, album, place and people), then those that look like it, best first.
+  /// How well a photo fits a sentence, for those that do: from 2 the ones with all of it in the text on them, from 1
+  /// those that say it somewhere (also in the caption or the names of file, album, place and people), below 1 those that
+  /// look like it.
   Future<Map<int, double>> _fitting(String sentence) async {
-    final words = SmartStore.fold(sentence).split(RegExp(r'[^\p{L}\p{N}]+', unicode: true))
-      ..removeWhere((word) => word.isEmpty);
+    final words = SearchPlan.words(sentence);
     if (words.isEmpty) {
       return const {};
     }
@@ -419,22 +419,23 @@ extension _Smart on DrimeServer {
       final entry = item.entry.id;
       final place = _place(item);
       final where = place == null ? null : places?.find(place.latitude, place.longitude);
-      final said = SmartStore.fold(
-        [
-          item.entry.name,
-          ?_notes.photo(item.entry, 'description'),
-          ?where?.city,
-          ?where?.country,
-          ...?names[entry],
-        ].join('\n'),
+      final name = SmartStore.fold(item.entry.name);
+      final said = _parted(
+        [?_notes.photo(item.entry, 'description'), ?where?.city, ?where?.country, ...?names[entry]].join('\n'),
       );
       final text = texts[entry] ?? '';
-      if (words.every((word) => said.contains(word) || text.contains(word))) {
+      if (words.every(text.contains)) {
+        scores[entry] = 2 + (scores[entry] ?? 0);
+      } else if (words.every((word) => said.contains(' $word') || name.contains(word) || text.contains(word))) {
         scores[entry] = 1 + (scores[entry] ?? 0);
       }
     }
     return scores;
   }
+
+  /// A space before every word
+  static String _parted(String text) =>
+      ' ${SmartStore.fold(text).replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')}';
 
   Set<int> _photosOf(List<String> people) => people
       .map(

@@ -55,6 +55,7 @@ class SmartStore {
     ''');
     _addColumn('picture', 'checksum', 'TEXT');
     _addColumn('picture', 'without_faces', 'INTEGER NOT NULL DEFAULT 0');
+    _addColumn('picture', 'has_code', 'INTEGER');
     _addColumn('person', 'favorite', 'INTEGER NOT NULL DEFAULT 0');
     _addColumn('person', 'cover', 'INTEGER');
     _addColumn('person', 'not_people', "TEXT NOT NULL DEFAULT '[]'");
@@ -218,12 +219,20 @@ class SmartStore {
   };
 
   /// [withFaces]: false if nobody looked for any; those known before stay
-  void put(int entry, int size, int edge, SeenPicture seen, {String? checksum, bool withFaces = true}) => _together(() {
+  void put(
+    int entry,
+    int size,
+    int edge,
+    SeenPicture seen, {
+    String? checksum,
+    bool withFaces = true,
+    bool? hasCode,
+  }) => _together(() {
     final vector = pack(seen.vector);
     final text = seen.lines.map((line) => line.text).join('\n');
     _db.execute(
-      'INSERT OR REPLACE INTO picture (entry, size, version, edge, vector, text, boxes, checksum, without_faces) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT OR REPLACE INTO picture (entry, size, version, edge, vector, text, boxes, checksum, without_faces, has_code) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         entry,
         size,
@@ -236,6 +245,7 @@ class SmartStore {
         ]),
         checksum,
         if (withFaces) 0 else 1,
+        if (hasCode == null) null else hasCode ? 1 : 0,
       ],
     );
     _vectors[entry] = vector;
@@ -359,6 +369,12 @@ class SmartStore {
   Map<int, String> get texts => _texts ??= {
     for (final row in _db.select("SELECT entry, text FROM picture WHERE text != ''"))
       row['entry'] as int: fold(row['text'] as String),
+  };
+
+  /// Whether there is a QR code on them, for those where somebody looked
+  Map<int, bool> get codes => {
+    for (final row in _db.select('SELECT entry, has_code FROM picture WHERE has_code IS NOT NULL'))
+      row['entry'] as int: row['has_code'] == 1,
   };
 
   /// Where the lines of text are, by entry

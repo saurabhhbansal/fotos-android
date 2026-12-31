@@ -3009,6 +3009,67 @@ void main() {
       expect((await ask('groups'))['groups'], isEmpty);
     });
 
+    test('names, kinds and times that are typed become filters; text on pictures can be told apart', () async {
+      await look();
+      final id = (await ctx.db.peopleDatabaseRepository.watchAll().first).single.id;
+      await api.peopleApi.updatePerson(id, PersonUpdateDto(name: const Optional.present('Anna')));
+      Future<Map<String, dynamic>> offer(Map<String, Object?> body) async {
+        final response = await client.post(uri('/api/drime/offer'), body: jsonEncode(body));
+        return jsonDecode(response.body);
+      }
+
+      List<String> names(Object? list) => [for (final one in list! as List) '${one['type']} ${one['name']}'];
+
+      // red is what 5 and 6 look like, and Anna is on neither
+      expect(await smart({'query': 'something red'}), unorderedEquals(['p5.jpg', 'p6.jpg']));
+      expect(await smart({'query': 'Anna something red'}), isEmpty);
+      expect(await smart({'query': "Anna's photos"}), hasLength(4));
+      expect(await smart({'query': 'anna ${DateTime.now().year + 5}'}), isEmpty);
+      // the text is found first, and alone
+      expect((await smart({'query': 'the sunrise'})).first, 'p5.jpg');
+      expect(
+        await smart({
+          'query': 'the sunrise',
+          'tagIds': ['text'],
+        }),
+        ['p5.jpg'],
+      );
+      final count = await client.post(uri('/api/drime/count-text'), body: jsonEncode({'query': 'sunrise'}));
+      expect(jsonDecode(count.body), {'count': 1});
+      expect(
+        await smart({
+          'query': 'sunrise',
+          'tagIds': ['kind:screenshots'],
+        }),
+        isEmpty,
+      );
+      expect(
+        await smart({
+          'query': 'sunrise',
+          'tagIds': ['some tag'],
+        }),
+        isEmpty,
+      );
+      expect(
+        await smart({
+          'query': 'sunrise',
+          'tagIds': ['near:1,2,3'],
+        }),
+        isEmpty,
+      );
+
+      expect(names((await offer({}))['offers']), contains('person Anna'));
+      final typed = await offer({'query': 'an'});
+      expect(names(typed['offers']), contains('person Anna'));
+      expect(names(typed['found']), ['person Anna']);
+      final folder = await offer({'query': 'iph'});
+      expect(names(folder['found']), contains('folder iPhone'));
+
+      await api.peopleApi.updatePerson(id, PersonUpdateDto(isHidden: const Optional.present(true)));
+      expect(names((await offer({'query': 'an'}))['offers']), isEmpty);
+      expect(names((await offer({}))['offers']), isNot(contains('person Anna')));
+    });
+
     test('the text of a picture on the screen is read, and nothing of it is kept', () async {
       Future<http.Response> read(int first, {int width = 2, int height = 1}) =>
           client.post(uri('/api/drime/text?width=$width&height=$height'), body: [first, ...List.filled(7, 0)]);

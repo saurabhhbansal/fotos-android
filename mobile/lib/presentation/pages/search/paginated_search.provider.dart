@@ -46,6 +46,9 @@ class PaginatedSearchNotifier extends StateNotifier<SearchState> {
   List<BaseAsset> _results = const [];
   int? _nextPage = 1;
 
+  /// What is typed goes on while an answer is on its way: an older one is dropped.
+  int _round = 0;
+
   PaginatedSearchNotifier(this._searchService, this._remoteAssetRepository) : super(const SearchState());
 
   Stream<int> get assetCount => _assetCountController.stream.distinct();
@@ -57,9 +60,10 @@ class PaginatedSearchNotifier extends StateNotifier<SearchState> {
 
     state = SearchState(assets: state.assets, nextPage: state.nextPage, isLoading: true);
 
+    final round = _round;
     final result = await _searchService.search(filter, state.nextPage!);
 
-    if (!mounted) {
+    if (!mounted || round != _round) {
       return;
     }
 
@@ -74,6 +78,7 @@ class PaginatedSearchNotifier extends StateNotifier<SearchState> {
   }
 
   void clear() {
+    _round++;
     unawaited(_deletedIdsSubscription?.cancel());
     _deletedIdsSubscription = null;
     _results = const [];

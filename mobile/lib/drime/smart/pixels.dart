@@ -9,7 +9,10 @@ class Pixels {
   final int height;
   final Uint8List bytes;
 
-  Pixels(this.width, this.height, this.bytes) {
+  /// Whether there is a QR code on it; null if nobody looked
+  final bool? hasCode;
+
+  Pixels(this.width, this.height, this.bytes, {this.hasCode}) {
     if (width <= 0 || height <= 0 || bytes.length < 4 * width * height) {
       throw const FormatException('Not a picture');
     }

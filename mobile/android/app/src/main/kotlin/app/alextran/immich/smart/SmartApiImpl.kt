@@ -69,7 +69,12 @@ class SmartApiImpl(context: Context) : SmartApi {
     val bitmap = if (decoded.config == Bitmap.Config.ARGB_8888) decoded else decoded.copy(Bitmap.Config.ARGB_8888, false)
     val buffer = ByteBuffer.allocate(4 * bitmap.width * bitmap.height)
     bitmap.copyPixelsToBuffer(buffer)
-    PixelData(bitmap.width.toLong(), bitmap.height.toLong(), buffer.array())
+    val hasCode = if (source.isVideo) null else try {
+      PictureCodes.find(buffer.array(), bitmap.width, bitmap.height).isNotEmpty()
+    } catch (_: Exception) {
+      null
+    }
+    PixelData(bitmap.width.toLong(), bitmap.height.toLong(), buffer.array(), hasCode)
   }
 
   override fun jpeg(

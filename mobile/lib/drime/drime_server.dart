@@ -32,10 +32,12 @@ import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/shared_hidden.dart';
 import 'package:immich_mobile/drime/shared_notes.dart';
 import 'package:immich_mobile/drime/smart/face_groups.dart';
+import 'package:immich_mobile/drime/smart/fold.dart';
 import 'package:immich_mobile/drime/smart/people.dart';
 import 'package:immich_mobile/drime/smart/people_edits.dart';
 import 'package:immich_mobile/drime/smart/people_fit.dart';
 import 'package:immich_mobile/drime/smart/pixels.dart';
+import 'package:immich_mobile/drime/smart/search_plan.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_reader.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
@@ -49,6 +51,7 @@ part 'drime_server_edits.dart';
 part 'drime_server_featured.dart';
 part 'drime_server_library.dart';
 part 'drime_server_memories.dart';
+part 'drime_server_search.dart';
 part 'drime_server_shared.dart';
 part 'drime_server_smart.dart';
 part 'drime_server_talk.dart';
@@ -121,6 +124,7 @@ class DrimeServer {
   /// What the text on a picture says it is
   final Map<int, (String, Set<PhotoKind>)> _said = {};
   ({DateTime at, List<DrimeItem> items, Map<PhotoKind, List<int>> found})? _sorted;
+  _Where? _places;
 
   /// The PIN that earlier versions had for the locked folder, salted and hashed. Now the phone's own lock opens it.
   String? _pin;
@@ -454,6 +458,10 @@ class DrimeServer {
         return _quiet(request);
       case 'POST /api/drime/categories':
         return _categories(request);
+      case 'POST /api/drime/offer':
+        return _offer(request);
+      case 'POST /api/drime/count-text':
+        return _countText(request);
       case 'POST /api/drime/find':
         return _findAll(request);
       case 'POST /api/drime/shared-hidden':

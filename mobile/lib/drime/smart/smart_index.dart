@@ -515,6 +515,7 @@ class SmartIndex {
       checksum: item.checksum.startsWith('drime:') ? null : item.checksum,
       // (it may have been taken back meanwhile)
       withFaces: withFaces && mayFindPeople,
+      hasCode: picture.hasCode,
     );
     return true;
   }

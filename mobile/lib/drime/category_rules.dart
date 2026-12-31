@@ -23,6 +23,7 @@ enum PhotoKind {
   handwriting(isUtility: true),
   illustrations(isUtility: true),
   qrCodes(isUtility: true),
+  pets(isUtility: true),
   recentlySaved(isUtility: true),
   recentlyViewed(isUtility: true),
   recentlyEdited(isUtility: true),
@@ -245,6 +246,7 @@ abstract final class CategoryRules {
     PhotoKind.illustrations: 'an illustration',
     PhotoKind.qrCodes: 'a photo of a QR code',
     PhotoKind.documents: 'a photo of a printed document',
+    PhotoKind.pets: 'a photo of a dog or a cat',
   };
   static const others = ['a photo of a person', 'a photo of a place', 'a photo of a thing', 'a screenshot of a phone'];
 

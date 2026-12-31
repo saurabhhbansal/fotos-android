@@ -98,6 +98,7 @@ class AuthService {
       _authRepository.clearLocalData(),
       Store.delete(StoreKey.currentUser),
       Store.delete(StoreKey.accessToken),
+      Store.delete(StoreKey.recentSearches),
       networkApi.clearCookies(),
       _clearPictures(),
       SettingsRepository.instance.clear(const [

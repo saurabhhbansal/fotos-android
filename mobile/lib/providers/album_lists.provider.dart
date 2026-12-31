@@ -101,6 +101,52 @@ class SmartAlbums extends _AccountList<SmartAlbum> {
   ]);
 }
 
+/// Something that was looked for on this phone, with one of the photos that were found
+class RecentSearch {
+  final String text;
+  final String? cover;
+
+  const RecentSearch({required this.text, this.cover});
+
+  factory RecentSearch.fromJson(Map<String, dynamic> json) =>
+      RecentSearch(text: json['text'] as String, cover: json['cover'] as String?);
+
+  Map<String, Object?> toJson() => {'text': text, 'cover': cover};
+}
+
+/// The newest first. They go when somebody signs out.
+final recentSearchesProvider = NotifierProvider<RecentSearches, List<RecentSearch>>(RecentSearches.new);
+
+class RecentSearches extends _AccountList<RecentSearch> {
+  static const _most = 8;
+
+  RecentSearches() : super(StoreKey.recentSearches, RecentSearch.fromJson);
+
+  void remember(String text, {String? cover}) {
+    final said = text.trim();
+    if (said.isEmpty) {
+      return;
+    }
+    bool isSame(RecentSearch search) => search.text.toLowerCase() == said.toLowerCase();
+    final before = state.where(isSame).firstOrNull?.cover;
+    _change(
+      [
+        RecentSearch(text: said, cover: cover ?? before),
+        ...state.where((search) => !isSame(search)),
+      ].take(_most).toList(),
+    );
+  }
+
+  /// Another photo is on top now. Only of a search that is kept.
+  void cover(String text, String cover) {
+    if (state.any((search) => search.text == text && search.cover != cover)) {
+      _change([for (final search in state) search.text == text ? RecentSearch(text: text, cover: cover) : search]);
+    }
+  }
+
+  void clear() => _change(const []);
+}
+
 /// What fits a smart album now. It is looked up again when the library or the rules change.
 final smartAlbumPhotosProvider = FutureProvider.autoDispose.family<List<BaseAsset>, String>((ref, id) async {
   final db = ref.watch(driftProvider);

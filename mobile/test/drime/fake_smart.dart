@@ -81,8 +81,7 @@ class FakePhone implements SmartPhone {
   }
 
   @override
-  Future<PhoneMoment> state() async =>
-      (isCharging: isCharging, isSaving: isSaving, isHot: isHot, isOpen: isOpen);
+  Future<PhoneMoment> state() async => (isCharging: isCharging, isSaving: isSaving, isHot: isHot, isOpen: isOpen);
 
   @override
   Map<String, String> localIds() => {

@@ -27,6 +27,7 @@ import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/shared_hidden.dart';
 import 'package:immich_mobile/drime/smart/analysis_copy.dart';
 import 'package:immich_mobile/drime/smart/people_more.dart';
+import 'package:immich_mobile/drime/smart/search_offer.dart';
 import 'package:immich_mobile/drime/smart/smart_brain.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_phone.dart';
@@ -633,6 +634,12 @@ class DrimeService {
   /// What fits every one of these searches (`SmartAlbum.filters`)
   Future<List<String>> fitting(List<Map<String, Object?>> filters) async =>
       filters.isEmpty ? const [] : ((await call('find', {'all': filters}))['ids'] as List).cast<String>();
+
+  /// What the library has that fits what is typed; without anything, what to begin with
+  Future<SearchOffers> searchOffers(String query, List<String> words) async =>
+      readOffers(await call('offer', {'query': query, 'words': words}));
+
+  Future<int> countText(Map<String, Object?> search) async => (await call('count-text', search))['count'] as int;
 
   /// Which of these may be shown without anybody asking for them, such as on the Home Screen
   Future<Set<String>> featurable(Iterable<String> ids) async => {

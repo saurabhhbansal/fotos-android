@@ -3,6 +3,11 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:immich_mobile/drime/smart/fold.dart';
+
+/// A town of the list and how far around its middle (km) a photo still belongs to it
+typedef DrimeTown = ({String name, String country, double lat, double lon, double km});
+
 /// [city] is null far away from any town.
 typedef DrimePlace = ({String? city, String country});
 
@@ -73,6 +78,27 @@ class DrimePlaceNames {
       null => null,
       final town => (city: null, country: _code(town)),
     };
+  }
+
+  late final _plain = [for (final name in _names) foldText(name)];
+
+  /// The towns whose name begins like this, the largest first
+  Iterable<DrimeTown> startingWith(String plain) {
+    final found = [
+      for (final (town, name) in _plain.indexed)
+        if (name.startsWith(plain)) town,
+    ]..sort((a, b) => _radii[b] - _radii[a]);
+    return found
+        .take(50)
+        .map(
+          (town) => (
+            name: _names[town],
+            country: _code(town),
+            lat: _latitudes[town] / 1e5,
+            lon: _longitudes[town] / 1e5,
+            km: max(10, 1.5 * _radii[town] / 100).toDouble(),
+          ),
+        );
   }
 
   String _code(int town) {

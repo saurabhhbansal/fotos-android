@@ -2,6 +2,8 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/person.model.dart';
 import 'package:immich_mobile/domain/models/tag.model.dart';
+import 'package:immich_mobile/drime/category_rules.dart';
+import 'package:immich_mobile/drime/smart/search_plan.dart';
 import 'package:immich_mobile/utils/option.dart';
 
 part 'search_filter.model.freezed.dart';
@@ -60,6 +62,16 @@ abstract class SearchFilter with _$SearchFilter {
     required SearchRatingFilter rating,
     required SearchDisplayFilters display,
     required AssetType mediaType,
+    @Default({}) Set<PhotoKind> kinds,
+
+    /// ID and name
+    @Default({}) Map<String, String> albums,
+
+    /// Photos near a town
+    SearchArea? area,
+
+    /// Only photos with the words in the text on them
+    @Default(false) bool onlyText,
   }) = _SearchFilter;
 
   bool get isEmpty {
@@ -70,6 +82,9 @@ abstract class SearchFilter with _$SearchFilter {
         (ocr == null || (ocr!.isEmpty)) &&
         (tags?.isEmpty ?? true) &&
         people.isEmpty &&
+        kinds.isEmpty &&
+        albums.isEmpty &&
+        area == null &&
         location.country == null &&
         location.state == null &&
         location.city == null &&

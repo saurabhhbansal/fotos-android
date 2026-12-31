@@ -55,6 +55,7 @@ extension _Categories on DrimeServer {
   Future<Map<PhotoKind, List<int>>> _sort(Iterable<DrimeItem> items) async {
     final smart = _smart;
     final texts = smart?.store.texts ?? const <int, String>{};
+    final codes = smart?.store.codes ?? const <int, bool>{};
     final looks = smart == null ? const <int, PhotoKind>{} : await _looks(smart);
     final since = DateTime.now().subtract(_saved);
     final shown = {
@@ -84,7 +85,12 @@ extension _Categories on DrimeServer {
         if (texts[entry] case final text?) {
           kinds.addAll(_ofText(entry, text));
         }
-        if (looks[entry] case final kind? when !kinds.contains(PhotoKind.screenshots)) {
+        if (codes[entry] ?? false) {
+          kinds.add(.qrCodes);
+        }
+        // (one that was read counts, not one that only looks like it)
+        if (looks[entry] case final kind?
+            when !(kind == .qrCodes && codes.containsKey(entry)) && !kinds.contains(PhotoKind.screenshots)) {
           // the words on it say more than what it looks like
           if (kind != .documents || !kinds.contains(PhotoKind.receipts)) {
             kinds.add(kind);

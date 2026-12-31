@@ -11,11 +11,14 @@ import 'package:pigeon/pigeon.dart';
 )
 /// Red, green, blue and alpha of every pixel, turned the way the picture is seen
 class PixelData {
-  const PixelData({required this.width, required this.height, required this.bytes});
+  const PixelData({required this.width, required this.height, required this.bytes, this.hasCode});
 
   final int width;
   final int height;
   final Uint8List bytes;
+
+  /// Whether there is a QR code on it; null if nobody could look
+  final bool? hasCode;
 }
 
 /// Where a picture is: a photo or video of this phone, a file, a picture file as bytes, or a video at an address

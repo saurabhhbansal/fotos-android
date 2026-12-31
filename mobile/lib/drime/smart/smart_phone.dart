@@ -64,7 +64,7 @@ class AndroidSmartPhone implements SmartPhone {
   @override
   Future<Pixels?> pixels(SmartSource source, int edge) async {
     final data = await _api.pixels(_source(source), edge).timeout(const Duration(minutes: 1), onTimeout: () => null);
-    return data == null ? null : Pixels(data.width, data.height, data.bytes);
+    return data == null ? null : Pixels(data.width, data.height, data.bytes, hasCode: data.hasCode);
   }
 
   @override

@@ -73,7 +73,12 @@ void main() {
   }
 
   testWidgets('what is tapped joins, what is declined is told at once', (tester) async {
-    await show(tester, const PersonReviewPage(person: Person(id: 'a', name: 'Anna')));
+    await show(
+      tester,
+      const PersonReviewPage(
+        person: Person(id: 'a', name: 'Anna'),
+      ),
+    );
     expect(find.text('Tap everyone who is Anna'), findsOneWidget);
     expect(find.text('7 photos'), findsOneWidget);
     await tester.tap(find.byTooltip('Not this person').first);
@@ -105,7 +110,14 @@ void main() {
   });
 
   testWidgets('the most alike come first, and several are merged with one question', (tester) async {
-    await show(tester, const Scaffold(body: PersonPickModal(without: Person(id: 'a', name: 'Anna'))));
+    await show(
+      tester,
+      const Scaffold(
+        body: PersonPickModal(
+          without: Person(id: 'a', name: 'Anna'),
+        ),
+      ),
+    );
     final names = tester.widgetList<CheckboxListTile>(find.byType(CheckboxListTile)).map((tile) => tile.key);
     expect(names, const [ValueKey('c'), ValueKey('b')]);
     await tester.tap(find.byType(CheckboxListTile).first);
