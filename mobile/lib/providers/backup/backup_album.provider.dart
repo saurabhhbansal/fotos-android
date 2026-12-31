@@ -20,6 +20,29 @@ final backupScopeProvider = Provider<BackupScope>(
       const BackupScope(),
 );
 
+/// How many photos of which kinds are in each folder, to count what a choice means
+final backupKindsProvider = FutureProvider.autoDispose((ref) {
+  ref.watch(backupAlbumProvider);
+  return ref.watch(driftProvider).backupRepository.countKinds();
+});
+
+typedef KindCounts = List<({String folder, Set<BackupKind> kinds, int count})>;
+
+extension BackupScopeCount on BackupScope {
+  /// How many of the photos on this phone belong to the backup
+  ({int count, int total}) count(KindCounts photos, Iterable<LocalAlbum> folders) {
+    final selections = this.selections([for (final folder in folders) (id: folder.id, name: folder.name)]);
+    var (count, total) = (0, 0);
+    for (final group in photos) {
+      total += group.count;
+      if (holds(selections[group.folder], group.kinds)) {
+        count += group.count;
+      }
+    }
+    return (count: count, total: total);
+  }
+}
+
 class BackupAlbumNotifier extends StateNotifier<List<LocalAlbum>> {
   BackupAlbumNotifier(this._repository, this._ref) : super([]) {
     unawaited(getAll());

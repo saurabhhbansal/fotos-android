@@ -553,6 +553,7 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
   Future<List<List<PhoneCopy>>> getCopies() async {
     final local = _db.localAssetEntity;
     final other = _db.alias(local, 'other');
+    final isInBackup = _db.backupRepository.isInBackup;
     final query =
         local.select().join([
             leftOuterJoin(_db.localAlbumAssetEntity, _db.localAlbumAssetEntity.assetId.equalsExp(local.id)),
@@ -577,19 +578,22 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
                   _db.hiddenHereEntity.selectOnly()..addColumns([_db.hiddenHereEntity.checksum]),
                 ),
           )
+          ..addColumns([isInBackup])
           ..orderBy([OrderingTerm.desc(local.createdAt), OrderingTerm.asc(local.id)]);
+    final backedUp = <String>{};
     final groups = <String, Map<String, LocalAsset>>{};
     final folders = <String, List<LocalAlbumEntityData>>{};
     for (final row in await query.get()) {
       final asset = row.readTable(local).toDto();
       (groups[asset.checksum!] ??= {})[asset.id] = asset;
+      if (row.read(isInBackup) ?? false) {
+        backedUp.add(asset.id);
+      }
       final folder = row.readTableOrNull(_db.localAlbumEntity);
       if (folder != null) {
         (folders[asset.id] ??= []).add(folder);
       }
     }
-    bool has(String id, BackupSelection selection) =>
-        folders[id]?.any((folder) => folder.backupSelection == selection) ?? false;
     return [
       for (final group in groups.values)
         [
@@ -597,7 +601,7 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
             (
               asset: asset,
               folders: [for (final folder in folders[asset.id] ?? const <LocalAlbumEntityData>[]) folder.name],
-              isBackedUp: has(asset.id, BackupSelection.selected) && !has(asset.id, BackupSelection.excluded),
+              isBackedUp: backedUp.contains(asset.id),
             ),
         ],
     ];

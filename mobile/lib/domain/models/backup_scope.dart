@@ -6,6 +6,30 @@ import 'package:immich_mobile/drime/small_copies.dart';
 
 typedef BackupFolder = ({String id, String name});
 
+/// The kinds of the iPhone app (`BackupScope.Kind`) that can be told on Android. Their names are stored and never change.
+enum BackupKind {
+  favorites(isAlways: true),
+  videos(isAlways: true),
+  screenshots(isAlways: true),
+  screenRecordings(isAlways: true),
+  livePhotos,
+  panoramas,
+  raw,
+  animated;
+
+  /// Offered also while there is nothing of it on the phone
+  final bool isAlways;
+
+  const BackupKind({this.isAlways = false});
+
+  String get id => 'kind:$name';
+
+  /// Stands in the same lists as the folders
+  BackupFolder get pick => (id: id, name: '');
+
+  static BackupKind? of(BackupFolder pick) => values.where((kind) => kind.id == pick.id).firstOrNull;
+}
+
 /// What the person wants backed up, as in the iPhone app: everything but some folders, or only some folders. Kept as JSON
 /// in the settings; the folders say which of them that means now ([selections]).
 @immutable
@@ -29,6 +53,14 @@ class BackupScope {
   /// The list that counts now
   List<BackupFolder> get picks => only ? chosen : leftOut;
 
+  Set<BackupKind> get kinds => {for (final pick in picks) ?BackupKind.of(pick)};
+
+  /// Whether a photo in a folder with this [selection] and of these kinds is backed up (`BackupScopeSql` in the database)
+  bool holds(BackupSelection? selection, Set<BackupKind> ofKinds) {
+    final isPicked = kinds.any(ofKinds.contains);
+    return only ? selection == .selected || isPicked : selection == .selected && !isPicked;
+  }
+
   BackupScope copyWith({bool? only, List<BackupFolder>? chosen, List<BackupFolder>? leftOut}) =>
       BackupScope(only: only ?? this.only, chosen: chosen ?? this.chosen, leftOut: leftOut ?? this.leftOut);
 
@@ -41,8 +73,9 @@ class BackupScope {
   bool isPicked(BackupFolder folder, Iterable<BackupFolder> all) => _has(picks, folder, {for (final f in all) f.id});
 
   /// Whether one of the folders to leave out is not among the [visible] ones
-  bool misses(Iterable<BackupFolder> visible) =>
-      leftOut.any((pick) => !visible.any((folder) => folder.id == pick.id || folder.name == pick.name));
+  bool misses(Iterable<BackupFolder> visible) => leftOut.any(
+    (pick) => !_isKind(pick) && !visible.any((folder) => folder.id == pick.id || folder.name == pick.name),
+  );
 
   /// The folders as they count now, by id. New ones are backed up unless only some are.
   Map<String, BackupSelection> selections(Iterable<BackupFolder> all) {
@@ -59,12 +92,14 @@ class BackupScope {
     };
   }
 
+  static bool _isKind(BackupFolder pick) => pick.id.startsWith('kind:');
+
   /// Folders of the app count without being chosen. That of the small copies is only listed once it holds one that was
   /// edited, and that is a photo like any other.
   static bool _isOfApp(BackupFolder folder) => folder.name == SmallCopies.folder || folder.name == savedFolder;
 
   bool _isOwn(BackupFolder folder, Set<String> ids) =>
-      _isOfApp(folder) && chosen.isNotEmpty && !_has(leftOut, folder, ids);
+      _isOfApp(folder) && chosen.any((pick) => !_isKind(pick)) && !_has(leftOut, folder, ids);
 
   /// With [folder] ticked or not in the list that counts now
   BackupScope pick(BackupFolder folder, bool isPicked, Iterable<BackupFolder> all) {

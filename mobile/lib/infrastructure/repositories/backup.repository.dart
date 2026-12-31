@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:drift/drift.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
-import 'package:immich_mobile/data/db/main/table/local/album_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/backup_issue.dart';
@@ -10,8 +9,11 @@ import 'package:immich_mobile/data/db/main/table/local/backup_issue.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/backup_rules.dart';
+import 'package:immich_mobile/domain/models/backup_scope.dart';
+import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.drift.dart';
+import 'package:immich_mobile/infrastructure/repositories/backup_scope_sql.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 
 @DriftAccessor()
@@ -20,22 +22,9 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
 
   Drift get _db => attachedDatabase;
 
-  JoinedSelectStatement<$LocalAlbumAssetEntityTable, LocalAlbumAssetEntityData> _getExcludedSubquery() {
-    return _db.localAlbumAssetEntity.selectOnly()
-      ..addColumns([_db.localAlbumAssetEntity.assetId])
-      ..join([
-        innerJoin(
-          _db.localAlbumEntity,
-          _db.localAlbumAssetEntity.albumId.equalsExp(_db.localAlbumEntity.id),
-          useColumns: false,
-        ),
-      ])
-      ..where(_db.localAlbumEntity.backupSelection.equalsValue(BackupSelection.excluded));
-  }
-
   /// Returns all backup-related counts in a single query.
   ///
-  /// - total:     number of distinct assets in selected albums, excluding those that are also in excluded albums
+  /// - total:     number of distinct assets that belong to the backup ([isInBackup])
   /// - backup:    number of those assets that already exist on the server for [userId]
   /// - remainder: number of those assets that do not yet exist on the server for [userId]
   ///              (includes processing), nor probably do by their name
@@ -44,7 +33,7 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
   /// Unsupported assets that are not on the server are left out, and what was deleted there ([watchDeletedInDrime]).
   Future<({int total, int remainder, int processing})> getAllCounts(String userId) async {
     // (a small copy without its original is shown, but it is not the original)
-    const sql =
+    final sql =
         '''
         SELECT
         COUNT(*) AS total_count,
@@ -55,25 +44,13 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
         FROM local_asset_entity lae
         LEFT JOIN main.remote_asset_entity rae
             ON lae.checksum = rae.checksum AND rae.owner_id = ?1
-        WHERE EXISTS (
-            SELECT 1
-            FROM local_album_asset_entity laa
-            INNER JOIN main.local_album_entity la on laa.album_id = la.id
-            WHERE laa.asset_id = lae.id
-                AND la.backup_selection = ?2
-        )
+        WHERE ${BackupScopeSql.holds('lae')}
         AND (lae.unsupported = 0 OR rae.id IS NOT NULL)
         AND lae.name NOT LIKE '%${SmallCopies.marker}%'
         AND (rae.id IS NOT NULL OR NOT EXISTS (
             SELECT 1 FROM backed_up_asset_entity bu WHERE bu.account_id = ?1 AND bu.checksum = lae.checksum
         ))
-        AND NOT EXISTS (
-            SELECT 1
-            FROM local_album_asset_entity laa
-            INNER JOIN main.local_album_entity la on laa.album_id = la.id
-            WHERE laa.asset_id = lae.id
-                AND la.backup_selection = ?3
-        );
+;
       ''';
 
     final row = await _db
@@ -81,8 +58,6 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
           sql,
           variables: [
             Variable.withString(userId),
-            Variable.withInt(BackupSelection.selected.index),
-            Variable.withInt(BackupSelection.excluded.index),
           ],
           readsFrom: {
             _db.localAlbumAssetEntity,
@@ -91,6 +66,7 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
             _db.remoteAssetEntity,
             _db.backedUpAssetEntity,
             _db.likelySameAssetEntity,
+            _db.settingsEntity,
           },
         )
         .getSingle();
@@ -111,12 +87,47 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
       )
       .getSingle();
 
+  /// Whether a photo of this phone belongs to what the person chose to back up
+  Expression<bool> get isInBackup => CustomExpression(
+    BackupScopeSql.holds(_db.localAssetEntity.actualTableName),
+    watchedTables: [_db.localAlbumAssetEntity, _db.localAlbumEntity, _db.settingsEntity],
+  );
+
+  /// How many photos of which kinds are in each folder of this phone
+  Future<List<({String folder, Set<BackupKind> kinds, int count})>> countKinds() async {
+    final bits = [
+      for (final kind in BackupKind.values) '(COALESCE(${BackupScopeSql.isOf(kind, 'lae')}, 0) << ${kind.index})',
+    ].join(' + ');
+    final rows = await _db.customSelect('''
+      SELECT laa.album_id AS folder, $bits AS kinds, COUNT(*) AS photos
+      FROM local_asset_entity lae
+      INNER JOIN local_album_asset_entity laa ON laa.asset_id = lae.id
+      WHERE lae.name NOT LIKE '%${SmallCopies.marker}%'
+      GROUP BY 1, 2
+      ''').get();
+    return [
+      for (final row in rows)
+        (
+          folder: row.read<String>('folder'),
+          kinds: {
+            for (final kind in BackupKind.values)
+              if (row.read<int>('kinds') & (1 << kind.index) != 0) kind,
+          },
+          count: row.read<int>('photos'),
+        ),
+    ];
+  }
+
   /// Whether any folder of this phone was chosen for the backup
   Future<bool> hasSelection() async {
     final chosen = _db.localAlbumEntity.count(
       where: (row) => row.backupSelection.equalsValue(BackupSelection.selected),
     );
-    return await chosen.getSingle() > 0;
+    if (await chosen.getSingle() > 0) {
+      return true;
+    }
+    final scope = _db.settingsEntity.select()..where((row) => row.key.equals(SettingsKey.backupScope.name));
+    return BackupScope.read((await scope.getSingleOrNull())?.value)?.kinds.isNotEmpty ?? false;
   }
 
   /// What the backup sends. Not what Drime has had already: it was deleted there.
@@ -186,9 +197,6 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
     required bool wasThere,
     bool withUnsupported = false,
   }) {
-    final selectedAlbumIds = _db.localAlbumEntity.selectOnly(distinct: true)
-      ..addColumns([_db.localAlbumEntity.id])
-      ..where(_db.localAlbumEntity.backupSelection.equalsValue(BackupSelection.selected));
     final backedUp = _db.backedUpAssetEntity;
 
     return _db.localAssetEntity.select()
@@ -198,14 +206,7 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
             ..addColumns([backedUp.checksum])
             ..where(backedUp.accountId.equals(userId) & backedUp.checksum.equalsExp(lae.checksum)),
         );
-        return existsQuery(
-              _db.localAlbumAssetEntity.selectOnly()
-                ..addColumns([_db.localAlbumAssetEntity.assetId])
-                ..where(
-                  _db.localAlbumAssetEntity.albumId.isInQuery(selectedAlbumIds) &
-                      _db.localAlbumAssetEntity.assetId.equalsExp(lae.id),
-                ),
-            ) &
+        return isInBackup &
             notExistsQuery(
               _db.remoteAssetEntity.selectOnly()
                 ..addColumns([_db.remoteAssetEntity.checksum])
@@ -214,8 +215,7 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
                 ),
             ) &
             (wasThere ? hasBeenThere : hasBeenThere.not()) &
-            lae.name.like('%${SmallCopies.marker}%').not() &
-            lae.id.isNotInQuery(_getExcludedSubquery());
+            lae.name.like('%${SmallCopies.marker}%').not();
       })
       ..where((lae) => withUnsupported ? const Constant(true) : lae.unsupported.equals(false))
       ..orderBy([(localAsset) => OrderingTerm.desc(localAsset.createdAt)]);
