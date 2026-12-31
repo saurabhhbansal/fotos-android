@@ -456,6 +456,7 @@ void main() {
       when(() => freed.describe(any())).thenAnswer((_) async => const []);
       when(() => freed.add(any())).thenAnswer((_) async {});
       when(() => freed.setCopy(any(), any())).thenAnswer((_) async {});
+      when(() => freed.forgetCopies(any())).thenAnswer((_) async {});
       when(() => smallCopies.ofEdited(any(), name: asset.name, taken: asset.createdAt)).thenAnswer((_) async => copy);
       when(() => smallCopies.discard(copy)).thenAnswer((_) async {});
       when(() => smallCopies.takeBack(any(), any())).thenAnswer((_) async => order.add('back'));
@@ -509,6 +510,26 @@ void main() {
       expect(await sut.showEdited(asset), isNull);
       expect(await sut.showOriginal(asset), isNull);
       expect(order, isEmpty);
+    });
+
+    test('the picture of an edit before goes as well when the original came back beside it', () async {
+      onPhone(['a'], [held('old', SmallCopyState.own), held('other', SmallCopyState.foreign)]);
+      expect(await sut.showEdited(asset), isTrue);
+      expect(order, ['keep', 'delete', 'remove', 'delete']);
+      verify(() => assetMediaRepository.deleteAll(['other'], trash: true)).called(1);
+      verify(() => freed.setCopy('a', (id: 'new', size: 9))).called(1);
+    });
+
+    test('Reset asks for the picture from before the app was installed again', () async {
+      asset = asset.copyWith(checksum: base64Encode(sha256.convert([2]).bytes));
+      onPhone(const [], [held('old', SmallCopyState.foreign)]);
+      when(
+        () => smallCopies.saveOriginal(any(), name: asset.name, taken: asset.createdAt),
+      ).thenAnswer((_) async => true);
+      when(() => smallCopies.replaced([asset.id])).thenAnswer((_) async {});
+      expect(await sut.showOriginal(asset), isTrue);
+      verify(() => assetMediaRepository.deleteAll(['old'], trash: true)).called(1);
+      verify(() => freed.forgetCopies(['old'])).called(1);
     });
 
     test('Reset brings the original back, but not a file that is another one', () async {

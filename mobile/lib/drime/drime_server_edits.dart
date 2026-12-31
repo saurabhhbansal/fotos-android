@@ -106,7 +106,10 @@ extension _Edits on DrimeServer {
         }
       });
       final noted = _editedNote(entry);
-      final before = {...?noted?.old, if (noted != null && noted.entry != 0) noted.entry}.toList();
+      final before = {
+        ...?noted?.old,
+        if (noted != null && noted.entry != 0) noted.entry else ?_arrived(entry, noted)?.id,
+      }.toList();
       if (recipe == null) {
         if (noted != null && noted.key.isNotEmpty) {
           await note(EditedFile(old: before));
@@ -150,6 +153,19 @@ extension _Edits on DrimeServer {
       }
     }
   }
+
+  /// The edited picture that was sent, but Drime's answer never came: found by its content. Only a file with the name this app
+  /// gives it: a photo of its own can have the same content.
+  DrimeEntry? _arrived(DrimeEntry entry, EditedFile? noted) {
+    if (noted == null || noted.entry != 0 || noted.hash.isEmpty) {
+      return null;
+    }
+    final file = library.editedFile(entry.id);
+    final name = DrimeLibrary.editedName(entry.name);
+    return file != null && _withoutCounter(file.name) == name ? file : null;
+  }
+
+  static String _withoutCounter(String name) => name.replaceFirst(RegExp(r' \(\d+\)(?=\.[^.]*$)'), '');
 
   /// To Drime's trash with the files of earlier edits. Only what the app itself noted as such.
   Future<void> _dropOld(DrimeEntry entry) async {
