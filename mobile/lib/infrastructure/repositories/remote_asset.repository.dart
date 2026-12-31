@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/asset/edit.dart';
+import 'package:immich_mobile/data/db/main/table/local/waiting_caption.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/exif.dart';
@@ -292,6 +293,44 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
     await (_db.remoteExifEntity.update()..where((row) => row.assetId.equals(assetId))).write(
       RemoteExifEntityCompanion(description: Value(description)),
     );
+  }
+
+  /// The caption that waits for one of these [ids], of a photo in Drime or on this phone. null: there is none.
+  Stream<String?> watchWaitingCaption(Iterable<String> ids) =>
+      (_db.waitingCaptionEntity.select()
+            ..where((row) => row.assetId.isIn(ids))
+            ..limit(1))
+          .map((row) => row.caption)
+          .watchSingleOrNull();
+
+  Future<void> keepCaption(String assetId, String caption, {String? checksum}) => _db.waitingCaptionEntity.insertOne(
+    WaitingCaptionEntityCompanion.insert(assetId: assetId, caption: caption, checksum: Value(checksum)),
+    mode: InsertMode.insertOrReplace,
+  );
+
+  /// Not one that somebody has changed since ([caption] is what was saved).
+  Future<void> forgetCaption(Iterable<String> ids, {String? caption}) => _db.waitingCaptionEntity.deleteWhere(
+    (row) => row.assetId.isIn(ids) & (caption == null ? const Constant(true) : row.caption.equals(caption)),
+  );
+
+  /// Captions whose photo is in Drime by now
+  Future<List<({String assetId, String remoteId, String caption})>> getDueCaptions(String userId) async {
+    final rows = await _db
+        .customSelect(
+          '''
+            SELECT w.asset_id, w.caption, r.id
+            FROM waiting_caption_entity w
+            LEFT JOIN local_asset_entity l ON l.id = w.asset_id
+            INNER JOIN remote_asset_entity r ON r.id = w.asset_id OR r.checksum = COALESCE(l.checksum, w.checksum)
+            WHERE r.owner_id = ?1 AND r.deleted_at IS NULL
+            GROUP BY w.asset_id
+          ''',
+          variables: [Variable.withString(userId)],
+        )
+        .get();
+    return [
+      for (final row in rows) (assetId: row.read('asset_id'), remoteId: row.read('id'), caption: row.read('caption')),
+    ];
   }
 
   Future<void> updateRating(String assetId, int? rating) async {

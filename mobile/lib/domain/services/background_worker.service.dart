@@ -23,6 +23,7 @@ import 'package:immich_mobile/infrastructure/repositories/settings.repository.da
 import 'package:immich_mobile/platform/background_worker_api.g.dart';
 import 'package:immich_mobile/platform/background_worker_lock_api.g.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/cancel.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
@@ -411,6 +412,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       if (hasLinks) {
         await service?.syncLinkedAlbums(userId, cancellation: _cancellationToken);
       }
+      await _ref?.read(assetServiceProvider).sendWaitingCaptions(userId);
     } catch (error, stack) {
       _logger.warning("Failed to sync linked albums", error, stack);
     }

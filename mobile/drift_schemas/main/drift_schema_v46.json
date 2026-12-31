@@ -4006,6 +4006,54 @@
       "references": [],
       "type": "table",
       "data": {
+        "name": "waiting_caption_entity",
+        "was_declared_in_moor": false,
+        "columns": [
+          {
+            "name": "asset_id",
+            "getter_name": "assetId",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "checksum",
+            "getter_name": "checksum",
+            "moor_type": "string",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "caption",
+            "getter_name": "caption",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          }
+        ],
+        "is_virtual": false,
+        "without_rowid": true,
+        "constraints": [],
+        "strict": true,
+        "explicit_pk": [
+          "asset_id"
+        ]
+      }
+    },
+    {
+      "id": 67,
+      "references": [],
+      "type": "table",
+      "data": {
         "name": "linked_asset_entity",
         "was_declared_in_moor": false,
         "columns": [
@@ -4041,7 +4089,7 @@
       }
     },
     {
-      "id": 67,
+      "id": 68,
       "references": [
         53
       ],
@@ -4055,7 +4103,7 @@
       }
     },
     {
-      "id": 68,
+      "id": 69,
       "references": [
         55
       ],
@@ -4069,7 +4117,7 @@
       }
     },
     {
-      "id": 69,
+      "id": 70,
       "references": [
         58
       ],
@@ -4083,7 +4131,7 @@
       }
     },
     {
-      "id": 70,
+      "id": 71,
       "references": [
         60
       ],
@@ -4097,7 +4145,7 @@
       }
     },
     {
-      "id": 71,
+      "id": 72,
       "references": [
         60
       ],
@@ -4111,7 +4159,7 @@
       }
     },
     {
-      "id": 72,
+      "id": 73,
       "references": [
         61
       ],
@@ -4125,7 +4173,7 @@
       }
     },
     {
-      "id": 73,
+      "id": 74,
       "references": [
         63
       ],
@@ -4731,6 +4779,15 @@
         {
           "dialect": "sqlite",
           "sql": "CREATE TABLE IF NOT EXISTS \"album_wish_entity\" (\"album_id\" TEXT NOT NULL, \"asset_id\" TEXT NOT NULL, \"checksum\" TEXT NULL, PRIMARY KEY (\"album_id\", \"asset_id\")) WITHOUT ROWID, STRICT;"
+        }
+      ]
+    },
+    {
+      "name": "waiting_caption_entity",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE TABLE IF NOT EXISTS \"waiting_caption_entity\" (\"asset_id\" TEXT NOT NULL, \"checksum\" TEXT NULL, \"caption\" TEXT NOT NULL, PRIMARY KEY (\"asset_id\")) WITHOUT ROWID, STRICT;"
         }
       ]
     },

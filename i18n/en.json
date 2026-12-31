@@ -1641,6 +1641,7 @@
   "local_network": "Local network",
   "local_network_sheet_info": "The app will connect to the server through this URL when using the specified Wi-Fi network",
   "location": "Location",
+  "location_not_allowed": "Fotos may not read where your photos were taken. Tap to allow it.",
   "location_permission": "Location permission",
   "location_permission_content": "In order to use the auto-switching feature, Fotos needs precise location permission so it can read the current Wi-Fi network's name",
   "location_picker_choose_on_map": "Choose on map",
