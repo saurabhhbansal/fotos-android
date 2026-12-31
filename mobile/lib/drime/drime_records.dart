@@ -247,6 +247,12 @@ class DrimeNotes {
 
   Object? photo(DrimeEntry entry, String field) => _value(_photo(entry), field);
 
+  /// When that was said, on this phone or another one
+  DateTime? timeOf(DrimeEntry entry, String field) => switch (_photo(entry)?[field]) {
+    [_, final num seconds] => DateTime.fromMillisecondsSinceEpoch((seconds * 1000).round()),
+    _ => null,
+  };
+
   void setPhoto(DrimeEntry entry, String field, Object? value, DateTime now) {
     final path = ['photos', '${entry.id}'];
     if (_photos['${entry.id}'] == null) {
@@ -369,7 +375,7 @@ class DrimeKeptFile {
     final copies = <DrimeCopy>[];
     var broken = false;
     for (final (index, entry) in files.take(20).indexed) {
-      final json = await _json(entry);
+      final json = await load(api, entry);
       if (json == null) {
         broken = broken || index == 0;
       } else {
@@ -382,7 +388,7 @@ class DrimeKeptFile {
   static double _written(DrimeEntry entry) => (entry.lastModified?.millisecondsSinceEpoch ?? 0) / 1000;
 
   /// null: its content is gone, or is not what it should be
-  Future<Map<String, dynamic>?> _json(DrimeEntry entry) async {
+  static Future<Map<String, dynamic>?> load(DrimeApi api, DrimeEntry entry) async {
     try {
       final json = jsonDecode(await utf8.decodeStream(await api.download(entry.hash)));
       return json is Map<String, dynamic> ? json : null;

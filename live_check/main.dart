@@ -171,6 +171,7 @@ Future<void> main() async {
     directory: directory,
     root: root,
   );
+  await library.load();
   final server = DrimeServer(
     api: api,
     library: library,
@@ -260,6 +261,7 @@ Future<void> main() async {
       device: 'Check phone',
       directory: Directory('${directory.path}/real')..createSync(),
     );
+    await real.load();
     await real.refresh();
     final items = real.items;
     check(
@@ -440,7 +442,14 @@ Future<void> main() async {
       directory: Directory('${directory.path}/other')..createSync(),
       root: root,
     );
+    await other.load();
     await other.refresh();
+    check(
+      'another device sees this one and its folder, and claims nothing',
+      other.devices.others.length == 1 &&
+          other.devices.others.single.hasFolder &&
+          !other.devices.isClaimed,
+    );
     DrimeItem? there(Object? id) => other.item(entryId(id));
     check(
       'a hidden photo is hidden on another phone',
@@ -470,7 +479,8 @@ Future<void> main() async {
         for (final entry in await api.children(top))
           if (!entry.isFolder) entry.name,
       ];
-      return names.where((name) => name.endsWith('.json')).length == 2;
+      // the hidden photos, the notes and the devices, one file each
+      return names.where((name) => name.endsWith('.json')).length == 3;
     }());
 
     check(

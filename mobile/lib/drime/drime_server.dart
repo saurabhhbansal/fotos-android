@@ -13,13 +13,16 @@ import 'package:immich_mobile/drime/agents/agent_center.dart';
 import 'package:immich_mobile/drime/agents/agent_format.dart';
 import 'package:immich_mobile/drime/agents/agent_labels.dart';
 import 'package:immich_mobile/drime/category_rules.dart';
+import 'package:immich_mobile/drime/device_list.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_details.dart';
+import 'package:immich_mobile/drime/drime_devices.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
 import 'package:immich_mobile/drime/drime_media_details.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_place_names.dart';
 import 'package:immich_mobile/drime/drime_records.dart';
+import 'package:immich_mobile/drime/drime_sharing.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/featured_rules.dart';
 import 'package:immich_mobile/drime/gallery_hearts.dart';
@@ -35,6 +38,7 @@ import 'package:immich_mobile/drime/smart/smart_store.dart';
 
 part 'drime_server_agents.dart';
 part 'drime_server_categories.dart';
+part 'drime_server_devices.dart';
 part 'drime_server_duplicates.dart';
 part 'drime_server_edits.dart';
 part 'drime_server_featured.dart';
@@ -90,8 +94,6 @@ class DrimeServer {
   /// The person was told that the sign-in has ended
   bool _wasTold = false;
 
-  /// Another phone is the one that changes this account: here it is only looked at
-  bool _viewOnly = false;
   final Set<WebSocket> _sockets = {};
   final Set<String> _cancelled = {};
   Timer? _telling;
@@ -127,7 +129,7 @@ class DrimeServer {
     Future<bool> Function()? isFree,
     this.heartbeat = const Duration(seconds: 10),
   }) : details = DrimeDetailsStore(api, library, directory: directory, isFree: isFree ?? () async => false),
-       shared = SharedAlbums(api, library, directory: directory),
+       shared = SharedAlbums(api.personal, library, directory: directory),
        hearts = GalleryHearts(library, directory);
 
   int get port => _server!.port;
@@ -146,7 +148,7 @@ class DrimeServer {
     server.idleTimeout = const Duration(minutes: 2);
     await directory.create(recursive: true);
     await _load();
-    await library.load();
+    await library.load(_account?.id);
     await shared.load(_account);
     await details.load();
     await hearts.load();
@@ -157,8 +159,7 @@ class DrimeServer {
     library
       ..changed = _libraryChanged
       ..isShared = shared.holds
-      ..sharedKnown = shared.known
-      ..isReadOnly = _viewOnly;
+      ..sharedKnown = shared.known;
     shared.changed = _tellChange;
     _openSmart();
     if (_account != null) {
@@ -194,7 +195,6 @@ class DrimeServer {
     try {
       final json = jsonDecode(await _stateFile.readAsString()) as Map<String, dynamic>;
       _synced = (json['synced'] as Map?)?.cast<String, String>();
-      _viewOnly = json['viewOnly'] == true;
       _wasTold = json['told'] == true;
       _pin = json['pin'] as String?;
       _seen.addAll((json['seen'] as Map? ?? const {}).cast<String, String>());
@@ -213,7 +213,6 @@ class DrimeServer {
     await partial.writeAsString(
       jsonEncode({
         'synced': _synced,
-        'viewOnly': _viewOnly,
         'told': _wasTold,
         'pin': _pin,
         'seen': _seen,
@@ -329,10 +328,6 @@ class DrimeServer {
       'view',
       'search',
     }.contains(parts.first);
-    final isReading = request.method == 'GET' || const {'memories', 'search'}.contains(parts.first);
-    if (_viewOnly && isPhotoCall && !isReading) {
-      return _fail(request, HttpStatus.forbidden, 'This phone only shows your Drime photos. It changes nothing.');
-    }
     switch (call) {
       case 'GET /api/socket.io/':
         return _listen(request);
@@ -342,10 +337,10 @@ class DrimeServer {
         return _finishSignIn(request);
       case 'POST /api/drime/token':
         return _signInWithToken(request);
-      case 'POST /api/drime/devices':
-        return _reply(request, {'others': await library.otherDevices(), 'canDisconnect': await _canDisconnect()});
-      case 'POST /api/drime/disconnect':
-        await _inTurn(_disconnectAll);
+      case 'POST /api/drime/device':
+        return _device(request);
+      case 'POST /api/drime/reach':
+        await api.me();
         return _reply(request, const <String, Object?>{});
       case 'POST /api/drime/unsent':
         // before somebody signs out: is there anything Drime doesn't have, also after one more try?
@@ -368,17 +363,8 @@ class DrimeServer {
         }
         final (:ids, :checksums) = hearts.wanted;
         return _reply(request, {'ids': ids, 'checksums': checksums});
-      case 'POST /api/drime/mode':
-        _viewOnly = (await _body(request))['viewOnly'] == true;
-        library.isReadOnly = _viewOnly;
-        await _save();
-        return _reply(request, {'viewOnly': _viewOnly});
       case 'POST /api/drime/state':
-        return _reply(request, {
-          'viewOnly': _viewOnly,
-          'needsReconnect': await _needsReconnect(),
-          'folder': '${library.root}/${DrimeLibrary.folderName(library.device)}',
-        });
+        return _reply(request, {'needsReconnect': await _needsReconnect()});
       case 'POST /api/drime/state/tell':
         // true once for each ended sign-in: whoever asks tells the person
         final isNews = !_wasTold && await _needsReconnect();
@@ -387,8 +373,6 @@ class DrimeServer {
           await _save();
         }
         return _reply(request, {'tell': isNews});
-      case 'POST /api/drime/backup' when _viewOnly:
-        return _fail(request, HttpStatus.forbidden, 'This phone only shows your Drime photos. It backs nothing up.');
       case 'POST /api/drime/backup':
         return _backup(request);
       case 'POST /api/drime/prove':
@@ -729,8 +713,6 @@ class DrimeServer {
 
   /// What belongs to the person who was signed in, not to the phone
   Future<void> _forgetPerson() async {
-    _viewOnly = false;
-    library.isReadOnly = false;
     _pin = null;
     _wrongPins = 0;
     _pinAgain = null;
@@ -807,6 +789,7 @@ class DrimeServer {
         }
       case DrimeOwner.first:
         await library.clear();
+        await library.devices.signedIn(account.id);
         await hearts.clear();
         await api.tokens.replace(tokens);
         _synced = null;
@@ -832,16 +815,16 @@ class DrimeServer {
   Future<void> _sendRest() => library.share().timeout(const Duration(seconds: 5), onTimeout: () {}).catchError((_) {});
 
   /// Signs this phone out, at Drime as well. The other devices of the account stay signed in.
-  /// [isEnded]: Drime ended it already
-  Future<void> _forget({bool isEnded = false}) async {
+  Future<void> _forget() async {
     await _agents?.signedOut();
     await _agentSide.forget();
     await _sendRest();
     await library.clear(account: _account?.id);
+    await library.devices.signedOut();
     await hearts.clear();
     final tokens = await api.tokens.current().catchError((_) => null);
     await api.tokens.replace(null);
-    if (tokens != null && !isEnded) {
+    if (tokens != null) {
       await api.endAccess(tokens);
     }
     _synced = null;
@@ -855,30 +838,13 @@ class DrimeServer {
     await _save();
   }
 
-  Future<bool> _canDisconnect() async => (await api.tokens.current())?.refresh.isNotEmpty ?? false;
-
-  /// Ends the sign-in on every device of the account that uses it, this one included. Drime knows no way to end that of
-  /// another device alone. Nothing in Drime is touched.
-  Future<void> _disconnectAll() async {
-    final tokens = await api.tokens.current();
-    if (tokens == null || tokens.refresh.isEmpty) {
-      throw const DrimeException(409, 'An access token can only be ended on Drime’s website.');
-    }
-    // afterwards nothing can be sent any more
-    await _sendRest();
-    final (status, _) = await api.form('/oauth/revoke', {'token': tokens.refresh, 'client_id': DrimeOAuth.clientId});
-    if (status != HttpStatus.ok) {
-      throw DrimeException(status, 'Drime could not disconnect the other devices. Please try again.');
-    }
-    await _forget(isEnded: true);
-  }
-
   Future<DrimeAccount> _me() async {
     final known = _account;
     if (known != null) {
       return known;
     }
     final account = _account = await api.me();
+    await library.devices.isOf(account.id);
     await shared.load(account);
     await _save();
     _openSmart();
@@ -1283,6 +1249,9 @@ class DrimeServer {
   final Map<String, Future<File>> _editing = {};
   final Map<int, Future<void>> _sendingEdits = {};
 
+  /// Photos edited on this phone since the app was started
+  final Set<int> _editedHere = {};
+
   /// Making one reads a part of the video: two at a time.
   final List<Completer<void>> _waiting = [];
   int _atWork = 0;
@@ -1345,6 +1314,7 @@ class DrimeServer {
     _picturing.clear();
     _editing.clear();
     _sendingEdits.clear();
+    _editedHere.clear();
     if (_edited.existsSync()) {
       await _edited.delete(recursive: true);
     }

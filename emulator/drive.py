@@ -106,14 +106,21 @@ def scroll():
     time.sleep(1)
 
 
+def still(pattern, node):
+    """Where it is once the page no longer moves, as it does while parts of it are being read"""
+    for _ in range(8):
+        time.sleep(1)
+        now = find(pattern)
+        if now and now[1] == node[1]:
+            break
+        node = now or node
+    return node
+
+
 def seek(pattern, tries=6):
-    for at in range(tries):
+    for _ in range(tries):
         if node := find(pattern):
-            if at == 0:
-                return node
-            # (the page may still be moving)
-            time.sleep(1)
-            return find(pattern) or node
+            return still(pattern, node)
         scroll()
     return None
 
@@ -160,15 +167,27 @@ def sign_in():
     shell('input text access-1')
     time.sleep(1)
     tap('^Connect$')
-    check('it tells of the iPhone', wait('Another phone uses this Drime', 40) is not None)
-    shot('other-phone')
+    asked = lambda: wait('Add this phone to your library', 40) is not None
+    check('it tells of the iPhone', asked() and find('Already in this library.*iPhone') is not None)
+    time.sleep(3)
+    shot('further-phone')
+    back()
+    check('and waits for the answer', asked())
 
 
-def only_view():
-    tap('Only view photos here')
+def without_backup():
+    press(seek('^Use without backup$', 4))
     check('the timeline opens', wait('^Photos', 60) is not None)
     time.sleep(12)
-    shot('view-only-timeline')
+    shot('timeline')
+    check('nothing is sent without backup', not backed_up(), len(backed_up()))
+    known = devices()
+    check('the phone is in the list of devices, without a folder', len(known) == 1 and not known[0].get('folderPath'), len(known))
+
+
+def devices():
+    lists = [f for f in drime()['files'] if f['path'].endswith('/fotos-devices.json') and not f['trashed']]
+    return json.loads(lists[0]['text'])['devices'] if len(lists) == 1 else []
 
 
 def fresh():
@@ -198,25 +217,6 @@ def account():
     time.sleep(2)
 
 
-def take_over():
-    account()
-    shot('account')
-    check('the account page says that this phone only looks', find('only shows your photos') is not None)
-    tap('Back up from here')
-    tap('^Confirm$')
-    asked = lambda: find('Back up your photos to Drime') is not None
-    check('it asks whether to back up', until(asked, 30))
-    time.sleep(5)
-    shot('consent')
-    back()
-    check('and waits for the answer', asked())
-    check('nothing was sent before the answer', not backed_up(), len(backed_up()))
-    press(seek('^Back up to Drime$', 3))
-    time.sleep(3)
-    check('and no longer does after taking over', find('only shows your photos') is None)
-    back()
-
-
 def the_switch():
     return next(node for node in nodes() if node[2].get('class') == 'android.widget.Switch')
 
@@ -239,12 +239,34 @@ def back_up():
     back()
     time.sleep(2)
     seek('^Enable backup')
-    check('the backup is switched on', the_switch()[2].get('checked') == 'true')
+    check('the backup is off on a further phone', the_switch()[2].get('checked') == 'false')
+    turn()
     shot('backup-on')
     until(lambda: len(backed_up()) == 6, 180)
     check('all pictures of the phone are in Drime, byte for byte', len(backed_up()) == 6, len(backed_up()))
     shot('backed-up')
+    own = [device['folderPath'] for device in devices() if device.get('folderPath')]
+    check('they are in a folder of its own', len(own) == 1 and all(f['path'].startswith(own[0] + '/') for f in backed_up().values()) and not own[0].endswith('/iPhone'))
     back()
+
+
+def folder_pages():
+    tap('Backup|cloud|Back up')
+    press(seek('^Folder in Drime'))
+    check('the folder can be changed', wait('own folder', 20) is not None)
+    shot('folder')
+    tap('^Camera uploads$')
+    tap('^iPhone$')
+    time.sleep(2)
+    shot('folder-iphone')
+    check('a folder can be taken', find('Back up to this folder') is not None)
+    back(4)
+    tap('^Library')
+    press(seek('^iPhone', 8))
+    time.sleep(4)
+    shot('photos-of-the-iphone')
+    # (the library is at its top again)
+    fresh()
 
 
 def later(part):
@@ -611,7 +633,8 @@ def lying():
     """SHA-256 -> paths of all files in the folders for pictures, also of those in the phone's trash (.trashed-...)"""
     found = {}
     for line in shell("su 0 sh -c 'find /data/media/0/DCIM /data/media/0/Pictures -type f -exec sha256sum {} +'").splitlines():
-        if ' /' in line:
+        # (Android's own cache of small pictures goes with them)
+        if ' /' in line and '/.thumbnails/' not in line:
             sha, path = line.split(maxsplit=1)
             found.setdefault(sha, []).append(path)
     return found
@@ -820,9 +843,9 @@ def some_photos(count):
 
 
 if sys.argv[1:] == ['versions']:
-    run(sign_in, only_view, take_over, back_up, before_hiding, home, hide, hidden_from_phone, locked_in_recents, after_hiding, free_up, freed_is_in_trash, delete_one, access)
+    run(sign_in, without_backup, back_up, before_hiding, home, hide, hidden_from_phone, locked_in_recents, after_hiding, free_up, freed_is_in_trash, delete_one, access)
 else:
-    run(sign_in, only_view, look_around, take_over, back_up, home, edit, home, collections, settings, people_in_drime, assistants, search, hide, locked_folder, home, free_up, bring_back, duplicates, trash, fresh, leave_after_tap, leave_by_itself, stop_in_notification)
+    run(sign_in, without_backup, look_around, back_up, folder_pages, home, edit, home, collections, settings, people_in_drime, assistants, search, hide, locked_folder, home, free_up, bring_back, duplicates, trash, fresh, leave_after_tap, leave_by_itself, stop_in_notification)
 check('nothing was asked of Drime that it does not know', not drime()['refused'], len(drime()['refused']))
 log = (OUT / 'logcat.txt').read_text(errors='replace')
 check('no crash', 'FATAL EXCEPTION' not in log and f'Fatal signal' not in log)

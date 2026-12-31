@@ -14,8 +14,9 @@ enum RestoreWait { charger, wifi, connection, permission }
 
 /// The phone and Drime, as far as a restore needs them
 abstract interface class RestorePlace {
-  /// Everything in Drime but hidden photos and the trash. `own`: the folder of this phone.
-  Future<({String own, int hidden, List<RestoreItem> items})> inDrime();
+  /// Everything in Drime but hidden photos and the trash. `own`: the folder of this phone, empty while it has none.
+  /// `names`: those of the devices whose folders these are
+  Future<({String own, Map<String, String> names, int hidden, List<RestoreItem> items})> inDrime();
 
   /// SHA-256 (as the app keeps it, in base64) of the photos on this phone
   Future<Set<String>> onPhone();
@@ -156,7 +157,12 @@ abstract final class RestoreRules {
   }
 }
 
-typedef RestoreOverview = ({String own, int hidden, Map<String, ({int count, int bytes})> devices});
+typedef RestoreOverview = ({
+  String own,
+  Map<String, String> names,
+  int hidden,
+  Map<String, ({int count, int bytes})> devices,
+});
 
 /// "Restore Originals": brings back what is only in Drime, for somebody who stops using the app or changes phones.
 ///
@@ -216,8 +222,8 @@ class RestoreOriginals {
   }
 
   Future<RestoreOverview> overview() async {
-    final (:own, :hidden, :items) = await _place.inDrime();
-    final devices = <String, ({int count, int bytes})>{own: (count: 0, bytes: 0)};
+    final (:own, :names, :hidden, :items) = await _place.inDrime();
+    final devices = <String, ({int count, int bytes})>{if (own.isNotEmpty) own: (count: 0, bytes: 0)};
     for (final item in RestoreRules.missing(items, await _place.onPhone())) {
       // back already, only not read by the app so far
       if (_state.saved[item.id] case final id? when await _place.has(id)) {
@@ -226,7 +232,7 @@ class RestoreOriginals {
       final before = devices[item.device] ?? (count: 0, bytes: 0);
       devices[item.device] = (count: before.count + 1, bytes: before.bytes + item.size);
     }
-    return (own: own, hidden: hidden, devices: devices);
+    return (own: own, names: names, hidden: hidden, devices: devices);
   }
 
   Future<void> start(Set<String> devices) {

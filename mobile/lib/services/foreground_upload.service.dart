@@ -8,6 +8,7 @@ import 'package:immich_mobile/domain/models/asset/asset_metadata.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart' hide AssetVisibility;
 import 'package:immich_mobile/domain/models/backup_rules.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/extensions/network_capability_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -244,7 +245,7 @@ class ForegroundUploadService {
   }
 
   /// Drime is full, or it no longer knows this sign-in: the next file would fail as well.
-  static bool _endsAll(int? status) => const [507, 401].contains(status);
+  static bool _endsAll(int? status) => const [507, 401, DrimeException.folderIsGone].contains(status);
 
   /// Manually upload picked local assets. [instead]: photo → its hidden item in Drime, which turned out not to hold this
   /// file. These are sent although the app knows them as backed up.

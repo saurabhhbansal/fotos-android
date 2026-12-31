@@ -138,6 +138,8 @@ class DrimeTokens {
 
   bool get mayReadUsage => isPersonal || DrimeOAuth.missing(const [DrimeOAuth.storage], scope).isEmpty;
 
+  bool get mayReadWorkspaces => isPersonal || DrimeOAuth.missing(const [DrimeOAuth.workspaces], scope).isEmpty;
+
   bool get mayShare => isPersonal || DrimeOAuth.missing(const [DrimeOAuth.sharing], scope).isEmpty;
 
   DrimeTokens get asEnded =>

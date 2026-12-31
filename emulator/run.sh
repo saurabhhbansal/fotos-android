@@ -64,6 +64,14 @@ start() {
   done
   adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null
   adb install -g "$apk" >/dev/null
+  # now and then it stays on its mobile network, where the backup rightly waits
+  for try in $(seq 30); do
+    adb shell dumpsys connectivity 2>/dev/null | grep "NetworkAgentInfo" | grep "WIFI" >/dev/null && break
+    [ "$try" = 30 ] && echo "No Wi-Fi: nothing will be backed up"
+    adb shell svc wifi enable || true
+    adb shell cmd wifi connect-network AndroidWifi open >/dev/null 2>&1 || true
+    sleep 3
+  done
   adb shell appops set dev.saurabhbansal.fotos MANAGE_MEDIA allow || [ "$ANDROID" -lt 31 ] # (Android 11 has no such right)
   adb logcat -c
   adb logcat -v time >out/logcat.txt &

@@ -70,7 +70,8 @@ class _Phone implements RestorePlace {
   _Phone(this._localAssets, this._storage, this._smallCopies, this._mayRead);
 
   @override
-  Future<({String own, int hidden, List<RestoreItem> items})> inDrime() => DrimeService.instance.originals();
+  Future<({String own, Map<String, String> names, int hidden, List<RestoreItem> items})> inDrime() =>
+      DrimeService.instance.originals();
 
   @override
   Future<Set<String>> onPhone() => _localAssets.getChecksums();

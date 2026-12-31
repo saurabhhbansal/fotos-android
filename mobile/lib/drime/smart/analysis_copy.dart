@@ -41,15 +41,12 @@ class AnalysisCopy {
   final SmartStore store;
   final DrimeApi api;
 
-  /// The app's folder in Drime (`SharedAlbums.ownFolder`)
+  /// The app's folder in the workspace of the library (`SharedAlbums.folderIn`)
   final Future<DrimeEntry?> Function({required bool create}) folder;
 
   /// The ID of this device; null: not known, so nothing is written
   final Future<String?> Function() device;
   final Future<bool> Function() isFree;
-
-  /// This phone only looks: nothing is written.
-  final bool Function() isReadOnly;
 
   /// Every photo that may be looked at here, also a hidden one
   final Iterable<DrimeItem> Function() photos;
@@ -84,7 +81,6 @@ class AnalysisCopy {
     required this.folder,
     required this.device,
     required this.isFree,
-    required this.isReadOnly,
     required this.photos,
     required Directory directory,
     required int account,
@@ -168,7 +164,7 @@ class AnalysisCopy {
   }
 
   Future<void> finishErasing() async {
-    if (_isErasing && !isReadOnly()) {
+    if (_isErasing) {
       await _alone(_erase);
     }
   }
@@ -414,7 +410,7 @@ class AnalysisCopy {
 
   /// Sends what was found since the last time, as a part of its own. false: not now
   Future<bool> write() async {
-    if (isReadOnly() || !await isFree()) {
+    if (!await isFree()) {
       return false;
     }
     // first what was asked for before

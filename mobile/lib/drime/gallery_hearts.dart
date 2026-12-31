@@ -67,7 +67,7 @@ class GalleryHearts {
   /// Takes over what the gallery says. Returns the photos whose heart in the gallery has to become another one.
   /// [uploaded]: the photo was just sent as this file.
   Future<Map<String, bool>> look(List<GalleryHeart> hearts, {DrimeEntry? uploaded}) async {
-    if (library.isReadOnly || hearts.isEmpty) {
+    if (hearts.isEmpty) {
       return const {};
     }
     final entries = {

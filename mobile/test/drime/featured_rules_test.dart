@@ -35,4 +35,10 @@ void main() {
     expect(FeaturedRules.pick([...burst, for (var i = 20; i < 100; i++) photo(i)], seed: ''), hasLength(81));
     expect(FeaturedRules.pick(burst, seed: ''), hasLength(20));
   });
+
+  test('the same photos as on the iPhone', () {
+    // (worked out with the iPhone's rule)
+    final photos = [for (var id = 1; id <= 12; id++) (id: id, date: DateTime(2020, 1, id), isFavorite: false)];
+    expect(FeaturedRules.pick(photos, seed: '2026-12-31'), [3, 9, 12, 6, 5, 2, 4, 8, 10, 1, 7, 11]);
+  });
 }

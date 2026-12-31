@@ -372,12 +372,6 @@ void main() {
     expect(cloudflare.scripts[host]!.code, 'somebody else’s');
   });
 
-  test('a phone that only looks does nothing for assistants', () async {
-    await service.call('mode', {'viewOnly': true});
-    await expectLater(service.agents('signIn'), throwsA(isA<DrimeException>()));
-    expect((await service.agents())['isViewOnly'], isTrue);
-  });
-
   test(
     'an assistant works with the library through the real server',
     () async {

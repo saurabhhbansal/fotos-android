@@ -20,6 +20,7 @@ import 'package:immich_mobile/drime/drime_server.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/gallery_hearts.dart';
 import 'package:immich_mobile/drime/restore_originals.dart';
+import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/smart/analysis_copy.dart';
 import 'package:immich_mobile/drime/smart/smart_brain.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
@@ -68,7 +69,8 @@ class AgentSecureVault implements AgentVault {
       text == null ? _storage.delete(key: _key) : _storage.write(key: _key, value: text);
 }
 
-/// What stays the same for this installation: the secret of the server, its port and the folder of this phone in Drime
+/// What stays the same for this installation: the secret of the server, its port and what this phone calls itself. Before
+/// devices were told apart, that was also the name of its folder in Drime.
 class DrimeInstallation {
   final Directory directory;
   final String secret;
@@ -203,6 +205,7 @@ typedef _Start = ({
   Uint8List places,
   Uint8List agents,
   String app,
+  String model,
 });
 
 /// One of several files with the same content; the folder is below "Camera uploads".
@@ -313,6 +316,7 @@ class DrimeService {
         places: Uint8List.sublistView(places),
         agents: Uint8List.sublistView(agents),
         app: '${package.version} (${package.buildNumber}, Android)',
+        model: await _deviceModel(),
       ),
       debugName: 'drime',
       errorsAreFatal: false,
@@ -325,6 +329,11 @@ class DrimeService {
     final info = await DeviceInfoPlugin().androidInfo;
     final name = info.name.trim();
     return name.isNotEmpty ? name : '${info.manufacturer} ${info.model}'.trim();
+  }
+
+  static Future<String> _deviceModel() async {
+    final info = await DeviceInfoPlugin().androidInfo;
+    return '${info.manufacturer} ${info.model}'.trim();
   }
 
   static Future<void> _serve(_Start start) async {
@@ -345,7 +354,15 @@ class DrimeService {
       final api = DrimeApi(const DrimeSecureStore(), ending: const DrimeSecureStore.ending());
       return DrimeServer(
         api: api,
-        library: DrimeLibrary(api, device: installation.device, directory: directory),
+        library: DrimeLibrary(
+          api,
+          device: installation.device,
+          model: start.model,
+          deviceId: phone.deviceId,
+          hashes: () => phone.localIds().keys,
+          isBackupOn: phone.isBackupOn,
+          directory: directory,
+        ),
         secret: installation.secret,
         directory: directory,
         places: places,
@@ -353,7 +370,7 @@ class DrimeService {
         edit: phone.edit,
         isFree: isFree,
         agents: (server, host) => AgentCenter(
-          api: server.api,
+          api: server.api.personal,
           host: host,
           vault: const AgentSecureVault(),
           directory: directory,
@@ -378,10 +395,9 @@ class DrimeService {
                   copy: (photos) => AnalysisCopy(
                     store: store,
                     api: server.api,
-                    folder: server.shared.ownFolder,
-                    device: phone.deviceId,
+                    folder: ({required bool create}) => SharedAlbums.folderIn(server.api, create: create),
+                    device: () async => server.library.devices.id,
                     isFree: isFree,
-                    isReadOnly: () => server.library.isReadOnly,
                     photos: photos,
                     directory: directory,
                     account: account,
@@ -497,6 +513,10 @@ class DrimeService {
     };
   }
 
+  /// This phone among the devices of the library. For [action] see `drime_server_devices.dart`.
+  Future<Map<String, dynamic>> device([String action = 'state', Map<String, Object?> how = const {}]) =>
+      call('device', {...how, 'action': action});
+
   Future<List<String>> photosOfKind(PhotoKind kind) async =>
       ((await call('categories', {'kind': kind.name}))['ids'] as List).cast<String>();
 
@@ -525,10 +545,11 @@ class DrimeService {
       ((await call('freed', {'ids': ?ids?.toList(), 'isSeen': isSeen}))['lost'] as List).cast<String>().toSet();
 
   /// See [RestorePlace.inDrime].
-  Future<({String own, int hidden, List<RestoreItem> items})> originals() async {
+  Future<({String own, Map<String, String> names, int hidden, List<RestoreItem> items})> originals() async {
     final reply = await call('originals');
     return (
       own: reply['own'] as String,
+      names: (reply['names'] as Map).cast<String, String>(),
       hidden: reply['hidden'] as int,
       items: [
         for (final item in reply['items'] as List)
@@ -587,7 +608,7 @@ class DrimeService {
   /// Does Drime answer?
   Future<bool> isReachable() async {
     try {
-      await call('devices');
+      await call('reach');
       return true;
     } catch (_) {
       return false;

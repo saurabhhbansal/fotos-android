@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       versions:
-        description: "Only what differs between versions of Android, on these (30 31 35)"
+        description: "Only what differs between versions of Android, on these (30 31 35). \"all\" among them: everything else too"
         default: ""
 
 permissions:
@@ -87,9 +87,14 @@ jobs:
             exit
           fi
           result=0
-          for version in $VERSIONS; do
-            echo "== Android with API $version"
-            ANDROID=$version emulator/run.sh fotos-emulator.apk versions || result=1
+          for version in $VERSIONS; do # (all has to be the last one)
+            if [ "$version" = all ]; then
+              echo "== All of it"
+              emulator/run.sh fotos-emulator.apk || result=1
+            else
+              echo "== Android with API $version"
+              ANDROID=$version emulator/run.sh fotos-emulator.apk versions || result=1
+            fi
             mv emulator/out "emulator/out-$version"
             # (room on the machine for the next one)
             rm -rf "$HOME/.android/avd" "$ANDROID_HOME/system-images/android-$version"
