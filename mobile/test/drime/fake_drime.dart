@@ -8,7 +8,7 @@ import 'package:crypto/crypto.dart';
 class FakeFile {
   final int id;
   final String name;
-  final int? parent;
+  int? parent;
   final bool folder;
   Uint8List data;
   final String mime;
@@ -448,7 +448,7 @@ class FakeDrime {
           file.metadata = json;
           return _ok({'status': 'success'});
         case 'verify-integrity':
-          final verified = file.sha == json['sha256'] && !broken.contains(file.id);
+          final verified = file.sha == json['sha256'] && !broken.contains(file.id) && !brokenNames.contains(file.name);
           return _ok({'verified': verified, 'serverHash': file.sha});
       }
     }
@@ -465,6 +465,7 @@ class FakeDrime {
 
   /// Files that are no longer what their hash says
   final broken = <int>{};
+  final brokenNames = <String>{};
 
   (int, Object, Map<String, String>) _storage(HttpRequest request, String path, Uint8List bytes) {
     final query = request.uri.queryParameters;

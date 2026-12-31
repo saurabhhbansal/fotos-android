@@ -32,7 +32,8 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
 
   /// Without the photos of the locked folder whose file is still on this phone
   Expression<bool> _isShown(Expression<String> assetId) =>
-      assetId.isNotInQuery(_db.hiddenLocalAsset.selectOnly()..addColumns([_db.hiddenLocalAsset.assetId]));
+      assetId.isNotInQuery(_db.hiddenLocalAsset.selectOnly()..addColumns([_db.hiddenLocalAsset.assetId])) &
+      assetId.isNotInQuery(_db.maybeHiddenLocalAsset.selectOnly()..addColumns([_db.maybeHiddenLocalAsset.assetId]));
 
   Selectable<LocalAlbum> _selectAll({Set<SortLocalAlbumsBy> sortBy = const {}}) {
     final assetCount = _db.localAlbumAssetEntity.assetId.count();
@@ -71,6 +72,20 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     final query = _db.localAlbumEntity.select()
       ..where((row) => row.backupSelection.equalsValue(BackupSelection.selected));
 
+    return query.map((row) => row.toDto()).get();
+  }
+
+  /// Every folder whose photos are compared with Drime, those of the backup first. Not those that are excluded from All
+  /// Photos and not backed up.
+  Future<List<LocalAlbum>> getAlbumsToHash() async {
+    final query = _db.localAlbumEntity.select()
+      ..where(
+        (row) => row.backupSelection.equalsValue(BackupSelection.selected) | row.isExcludedFromTimeline.equals(false),
+      )
+      ..orderBy([
+        (row) => OrderingTerm.desc(row.backupSelection.equalsValue(BackupSelection.selected)),
+        (row) => OrderingTerm.asc(row.name),
+      ]);
     return query.map((row) => row.toDto()).get();
   }
 

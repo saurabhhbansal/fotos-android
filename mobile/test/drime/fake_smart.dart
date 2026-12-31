@@ -80,5 +80,14 @@ class FakePhone implements SmartPhone {
       (isCharging: isCharging, isSaving: isSaving, isHot: isHot);
 
   @override
-  Map<String, String> localIds() => photos.map((hash, first) => MapEntry(hash, '$first'));
+  Map<String, String> localIds() => {
+    ...photos.map((hash, first) => MapEntry(hash, '$first')),
+    for (final photo in only) photo.checksum: photo.id,
+  };
+
+  /// Photos of All Photos that Drime does not have
+  var only = <PhonePhoto>[];
+
+  @override
+  List<PhonePhoto>? onlyHere() => only;
 }

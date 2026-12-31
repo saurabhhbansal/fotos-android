@@ -7,12 +7,15 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/backup_rules.dart';
+import 'package:immich_mobile/domain/models/freed_asset.model.dart';
 import 'package:immich_mobile/domain/services/background_worker.service.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/platform/background_worker_api.g.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
+import 'package:immich_mobile/providers/sync_status.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
@@ -329,7 +332,11 @@ class BackupNotifier extends StateNotifier<BackupState> {
       _logger.warning("Skip _handleForegroundBackupSuccess: notifier disposed");
       return;
     }
-    state = state.copyWith(backupCount: state.backupCount + 1, remainderCount: state.remainderCount - 1);
+    state = state.copyWith(
+      // (one that was counted already, by its name)
+      backupCount: min(state.backupCount + 1, state.totalCount),
+      remainderCount: max(state.remainderCount - 1, 0),
+    );
     _countDone();
     _uploadSpeedManager.removeTask(localAssetId);
 
@@ -340,7 +347,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
 
   void _handleForegroundBackupSkip(String localAssetId) {
     if (mounted) {
-      state = state.copyWith(totalCount: state.totalCount - 1, remainderCount: state.remainderCount - 1);
+      state = state.copyWith(totalCount: state.totalCount - 1, remainderCount: max(state.remainderCount - 1, 0));
     }
   }
 
@@ -422,4 +429,12 @@ final deletedInDrimeProvider = StreamProvider.autoDispose<List<LocalAsset>>((ref
   return userId == null
       ? Stream.value(const [])
       : ref.watch(driftProvider).backupRepository.watchDeletedInDrime(userId);
+});
+
+/// Photos that left this phone and that Drime does not have any more, although nobody deleted them in the app
+final lostInDrimeProvider = FutureProvider.autoDispose<List<FreedAsset>>((ref) async {
+  // (known once Drime's folders were read)
+  ref.watch(syncStatusProvider.select((status) => status.isRemoteSyncing));
+  final freed = ref.watch(driftProvider).freedAssetRepository;
+  return DrimeService.isRunning ? freed.get(await DrimeService.instance.freed(null)) : const [];
 });

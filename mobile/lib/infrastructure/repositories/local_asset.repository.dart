@@ -8,8 +8,10 @@ import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/local/album.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
+import 'package:immich_mobile/data/db/main/table/local/likely_same_asset.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/utils/same_photo.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.drift.dart';
 
 class RemovalCandidatesResult {
@@ -57,6 +59,20 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     final query = _db.localAssetEntity.select()..where((lae) => lae.checksum.equals(checksum));
 
     return query.map((row) => row.toDto()).get();
+  }
+
+  /// The photos that are only on this phone, by the name search and people know them by
+  Future<Map<String, LocalAsset>> getOnlyHere(Iterable<String> phoneIds) async {
+    final (local, only) = (_db.localAssetEntity, _db.phoneOnlyAsset);
+    final found = <String, LocalAsset>{};
+    for (final slice in phoneIds.toSet().slices(kDriftMaxChunk)) {
+      final query = local.select().join([innerJoin(only, only.assetId.equalsExp(local.id))])
+        ..where(only.faceAssetId.isIn(slice));
+      for (final row in await query.get()) {
+        found[row.readTable(only).faceAssetId!] = row.readTable(local).toDto();
+      }
+    }
+    return found;
   }
 
   /// IDs of the files on this phone with one of these contents
@@ -108,6 +124,91 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
           where: (e) => e.id.equals(entry.key),
         );
       }
+    });
+  }
+
+  /// Finds out by name which photos are probably in Drime ([SamePhoto]), so that they show and count once before their
+  /// content was compared.
+  Future<void> findLikelySame() async {
+    final (local, remote, exif, likely) = (
+      _db.localAssetEntity,
+      _db.remoteAssetEntity,
+      _db.remoteExifEntity,
+      _db.likelySameAssetEntity,
+    );
+    // photos that are the same on both sides already
+    final same = _db.alias(remote, 'same');
+    final read = _db.alias(local, 'read');
+    final isInDrime = existsQuery(
+      same.selectOnly()
+        ..addColumns([same.id])
+        ..where(same.checksum.equalsExp(local.checksum)),
+    );
+    final isOnPhone = existsQuery(
+      read.selectOnly()
+        ..addColumns([read.id])
+        ..where(read.checksum.equalsExp(remote.checksum)),
+    );
+    final hasNoHash = remote.checksum.like('drime:%');
+    final isListed =
+        remote.deletedAt.isNull() &
+        remote.visibility.equalsValue(AssetVisibility.hidden).not() &
+        remote.ownerId.isInQuery(_db.selectOnly(_db.authUserEntity)..addColumns([_db.authUserEntity.id]));
+
+    await _db.transaction(() async {
+      final unknown =
+          await (remote.selectOnly()
+                ..addColumns([remote.id])
+                ..where(isListed & hasNoHash)
+                ..limit(1))
+              .get();
+      final phone =
+          await (local.select()
+                ..where((row) => unknown.isEmpty ? row.checksum.isNull() : row.checksum.isNull() | isInDrime.not()))
+              .map(
+                (row) => (
+                  id: row.id,
+                  name: row.name,
+                  isVideo: row.type == AssetType.video,
+                  size: row.size,
+                  taken: row.createdAt,
+                  isRead: row.checksum != null,
+                ),
+              )
+              .get();
+      var found = const <String, String>{};
+      if (phone.isNotEmpty) {
+        final query = remote.selectOnly()
+          ..addColumns([remote.id, remote.name, remote.type, remote.createdAt, exif.fileSize, hasNoHash])
+          ..join([leftOuterJoin(exif, exif.assetId.equalsExp(remote.id), useColumns: false)])
+          ..where(isListed & isOnPhone.not());
+        final drime = await query
+            .map(
+              (row) => (
+                id: row.read(remote.id)!,
+                name: row.read(remote.name)!,
+                isVideo: row.readWithConverter<AssetType, int>(remote.type) == AssetType.video,
+                size: row.read(exif.fileSize),
+                taken: row.read(remote.createdAt)!,
+                isRead: !row.read(hasNoHash)!,
+              ),
+            )
+            .get();
+        found = SamePhoto.match(phone, drime);
+      }
+      final before = {for (final row in await likely.select().get()) row.assetId: row.remoteId};
+      if (const MapEquality<String, String>().equals(before, found)) {
+        return;
+      }
+      await _db.batch((batch) {
+        for (final id in before.keys.where((id) => !found.containsKey(id))) {
+          batch.deleteWhere(likely, (row) => row.assetId.equals(id));
+        }
+        batch.insertAllOnConflictUpdate(likely, [
+          for (final MapEntry(:key, :value) in found.entries)
+            if (before[key] != value) LikelySameAssetEntityCompanion.insert(assetId: key, remoteId: value),
+        ]);
+      });
     });
   }
 
@@ -318,7 +419,13 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
         );
       final query = local.selectOnly()
         ..addColumns([local.id])
-        ..where(local.checksum.isNull() & local.size.isInQuery(sizes));
+        ..where(
+          local.checksum.isNull() &
+              // (one without a size is not shown either while something is hidden)
+              (remoteIds == null
+                  ? local.size.isInQuery(sizes) | local.size.isNull() & existsQuery(sizes)
+                  : local.size.isInQuery(sizes)),
+        );
       found.addAll(await query.map((row) => row.read(local.id)!).get());
     }
     return found.toList();

@@ -22,6 +22,19 @@ extension _Duplicates on DrimeServer {
     });
   }
 
+  /// What left this phone (`ids`, all of it). Answers which of it Drime no longer has, until the person took note
+  /// (`isSeen`).
+  Future<void> _freed(HttpRequest request) async {
+    final body = await DrimeServer._body(request);
+    if (body['isSeen'] == true) {
+      library.forgetLost();
+    }
+    if (body['ids'] case final List<dynamic> ids) {
+      await library.setFreed({for (final id in ids) ?DrimeServer._entryId('$id')});
+    }
+    await DrimeServer._reply(request, {'lost': library.lost.map(DrimeServer.assetId).toList()});
+  }
+
   /// Everything there is, for "Restore Originals". Hidden photos are only counted: they would be seen on the phone.
   Future<void> _originals(HttpRequest request) async {
     await library.refresh();

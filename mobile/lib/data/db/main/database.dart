@@ -23,6 +23,7 @@ import 'package:immich_mobile/data/db/main/table/local/backed_up_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/backup_issue.dart';
 import 'package:immich_mobile/data/db/main/table/local/former_album_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/freed_asset.dart';
+import 'package:immich_mobile/data/db/main/table/local/likely_same_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/trashed_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/trashed_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/memory/asset.dart';
@@ -94,11 +95,14 @@ import 'package:sqlite_async/sqlite_async.dart';
     FreedAssetEntity,
     BackedUpAssetEntity,
     BackupIssueEntity,
+    LikelySameAssetEntity,
   ],
   include: {
     'package:immich_mobile/data/db/main/query/merged_asset.drift',
     'package:immich_mobile/data/db/main/query/timeline_exclusion.drift',
     'package:immich_mobile/data/db/main/query/hidden_local_asset.drift',
+    'package:immich_mobile/data/db/main/query/likely_same_asset.drift',
+    'package:immich_mobile/data/db/main/query/phone_only_asset.drift',
     'package:immich_mobile/data/db/main/query/backed_up_asset.drift',
   },
   daos: [
@@ -175,7 +179,7 @@ class Drift extends $Drift {
   }
 
   @override
-  int get schemaVersion => 43;
+  int get schemaVersion => 45;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -439,6 +443,14 @@ class Drift extends $Drift {
               },
               from42To43: (m, v43) async {
                 await m.create(v43.backupIssueEntity);
+              },
+              from43To44: (m, v44) async {
+                await m.create(v44.likelySameAssetEntity);
+                await m.create(v44.assumedLocalAsset);
+                await m.create(v44.maybeHiddenLocalAsset);
+              },
+              from44To45: (m, v45) async {
+                await m.create(v45.phoneOnlyAsset);
               },
             ),
           );

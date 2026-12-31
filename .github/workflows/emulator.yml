@@ -91,6 +91,9 @@ jobs:
             echo "== Android with API $version"
             ANDROID=$version emulator/run.sh fotos-emulator.apk versions || result=1
             mv emulator/out "emulator/out-$version"
+            # (room on the machine for the next one)
+            rm -rf "$HOME/.android/avd" "$ANDROID_HOME/system-images/android-$version"
+            df -h / | tail -n 1; free -m | sed -n 2p
           done
           mkdir -p emulator/out && mv emulator/out-* emulator/out/
           exit "$result"

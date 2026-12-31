@@ -228,12 +228,12 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     }
     final isSynced = await manager.syncRemote();
     await viewIntent.flushDeferredViewIntent();
-    await manager.hashAssets();
-    // with the same account again the switch is as it was
+    // with the same account again the switch is as it was. The backup reads what it sends by itself.
     final user = Store.tryGet(StoreKey.currentUser);
     if (isSynced && user != null && SettingsRepository.instance.appConfig.backup.enabled) {
       unawaited(backup.startForegroundBackup(user.id));
     }
+    await manager.hashAssets();
     await upkeep.run();
     if (SettingsRepository.instance.appConfig.backup.syncAlbums) {
       await manager.syncLinkedAlbum();

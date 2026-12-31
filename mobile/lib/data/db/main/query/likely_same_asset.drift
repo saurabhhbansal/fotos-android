@@ -1,0 +1,33 @@
+import '../table/local/asset.dart';
+import '../table/local/likely_same_asset.dart';
+import '../table/remote/asset.dart';
+import '../table/remote/exif.dart';
+
+-- Photos of this phone that show as their item in Drime although nobody has compared the content yet. As soon as it is
+-- known on both sides, only that counts. (An item whose content Drime does not know has a checksum of its own.)
+CREATE VIEW assumed_local_asset AS
+SELECT likely.asset_id AS asset_id
+FROM likely_same_asset_entity likely
+INNER JOIN local_asset_entity lae ON lae.id = likely.asset_id
+INNER JOIN remote_asset_entity rae ON rae.id = likely.remote_id
+WHERE rae.deleted_at IS NULL
+	AND (lae.checksum IS NULL OR rae.checksum LIKE 'drime:%');
+
+-- Files that were not read yet and may be a photo of the locked folder (visibility 3): as large as one, or of its name.
+-- They are not shown before they were read.
+CREATE VIEW maybe_hidden_local_asset AS
+SELECT lae.id AS asset_id
+FROM local_asset_entity lae
+WHERE lae.checksum IS NULL
+	AND (lae.size IS NULL OR lae.size IN (
+		SELECT ree.file_size FROM remote_asset_entity rae
+		INNER JOIN remote_exif_entity ree ON ree.asset_id = rae.id
+		WHERE rae.visibility = 3 AND rae.deleted_at IS NULL AND ree.file_size IS NOT NULL
+	))
+	AND EXISTS (SELECT 1 FROM remote_asset_entity rae WHERE rae.visibility = 3 AND rae.deleted_at IS NULL)
+UNION
+SELECT likely.asset_id AS asset_id
+FROM likely_same_asset_entity likely
+INNER JOIN local_asset_entity lae ON lae.id = likely.asset_id
+INNER JOIN remote_asset_entity rae ON rae.id = likely.remote_id
+WHERE lae.checksum IS NULL AND rae.visibility = 3 AND rae.deleted_at IS NULL;

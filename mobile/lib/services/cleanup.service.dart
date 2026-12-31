@@ -228,7 +228,7 @@ class CleanupService {
   /// false: it could not, or somebody said no, and the original is still there. null: the photo is not on this phone.
   Future<bool?> showEdited(RemoteAsset asset) async {
     final localIds = await _localAssetRepository.getIdsByChecksums([?asset.checksum]);
-    final before = localIds.isNotEmpty ? const <HeldCopy>[] : (await _smallCopies.look([asset.id])).copies;
+    final before = (await _smallCopies.look([asset.id])).copies;
     if (localIds.isEmpty && before.isEmpty) {
       return null;
     }
@@ -262,7 +262,11 @@ class CleanupService {
           await _freed.setCopy(gone.first, kept);
         }
       }
-      return gone.length == same.length;
+      if (gone.length != same.length) {
+        return false;
+      }
+      // the picture of an edit before, when the original came back beside it
+      return (await _removeOld(before)).isEmpty;
     } finally {
       if (picture.existsSync()) {
         await picture.delete();
@@ -273,7 +277,8 @@ class CleanupService {
   /// After "Reset": the original comes from Drime and takes its place in the gallery again. false: it could not. null:
   /// nothing of the photo is on this phone, or the original never left.
   Future<bool?> showOriginal(RemoteAsset asset) async {
-    if ((await _smallCopies.look([asset.id])).copies.isEmpty) {
+    final before = (await _smallCopies.look([asset.id])).copies;
+    if (before.isEmpty) {
       return null;
     }
     if ((await _localAssetRepository.getIdsByChecksums([?asset.checksum])).isEmpty) {
@@ -291,8 +296,10 @@ class CleanupService {
         }
       }
     }
+    // (those from before the app was installed again stay otherwise, and stand beside the original and the next edit)
+    final left = await _removeOld(before);
     await _smallCopies.replaced([asset.id]);
-    return true;
+    return left.isEmpty;
   }
 
   /// A new picture in place of the copies of a photo that left this phone before
@@ -302,6 +309,19 @@ class CleanupService {
       return false;
     }
     final record = before.first.asset;
+    if ((await _removeOld(before)).isNotEmpty) {
+      await _smallCopies.takeBack(kept.id, record.name);
+      return false;
+    }
+    await _freed.setCopy(record.id, kept);
+    return true;
+  }
+
+  /// Takes the pictures of an edit before off the phone. Returns those that are still there, by their ID in the phone's photos.
+  Future<Set<String?>> _removeOld(List<HeldCopy> before) async {
+    if (before.isEmpty) {
+      return const {};
+    }
     final own = [
       for (final (:asset, :state) in before)
         if (state != SmallCopyState.foreign) asset,
@@ -322,12 +342,7 @@ class CleanupService {
       for (final (:asset, :state) in before)
         if (state == SmallCopyState.edited) asset.copyId,
     ]);
-    if (left.isNotEmpty) {
-      await _smallCopies.takeBack(kept.id, record.name);
-      return false;
-    }
-    await _freed.setCopy(record.id, kept);
-    return true;
+    return left;
   }
 
   /// Hide, for photos that left this phone before: their small copies go as well, for good, once Drime was asked that it

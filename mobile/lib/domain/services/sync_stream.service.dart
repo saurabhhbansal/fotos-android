@@ -92,6 +92,9 @@ class SyncStreamService {
       );
     }
 
+    // what was just listed is not shown a second time while the photos of the phone are still to be read
+    await _localAssetRepository.findLikelySame();
+
     previousLength = migrations.length;
     await _runPostSyncTasks(migrations);
 

@@ -80,6 +80,15 @@ class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepos
     });
   }
 
+  /// The items in Drime of everything that left this phone
+  Future<Set<String>> getRemoteIds() async {
+    final freed = _db.freedAssetEntity;
+    final query = freed.selectOnly(distinct: true)
+      ..addColumns([freed.remoteId])
+      ..where(_isMine(freed.accountId));
+    return (await query.map((row) => row.read(freed.remoteId)!).get()).toSet();
+  }
+
   Future<void> setCopy(String id, ({String id, int size}) copy) async {
     final query = _db.freedAssetEntity.update()..where((row) => _isMine(row.accountId) & row.id.equals(id));
     await query.write(FreedAssetEntityCompanion(copyId: Value(copy.id), copySize: Value(copy.size)));

@@ -53,6 +53,7 @@ extension _Photos on DrimeServer {
   /// As the person said, else as the file says
   ({double latitude, double longitude})? _place(DrimeItem item) => switch (_notes.photo(item.entry, 'place')) {
     [final num latitude, final num longitude] => (latitude: latitude.toDouble(), longitude: longitude.toDouble()),
+    _ when item.entry.id < 0 => _smart?.placeOf(item.entry.id),
     _ => switch (details.of(item.entry)) {
       DrimeDetails(:final latitude?, :final longitude?) => (latitude: latitude, longitude: longitude),
       _ => null,
@@ -72,7 +73,7 @@ extension _Photos on DrimeServer {
     final edit = _editOf(item.entry);
     final size = _sizeOf(item.entry);
     return {
-      'id': DrimeServer.assetId(item.entry.id),
+      'id': _Smart._assetId(item),
       'ownerId': owner,
       'checksum': item.checksum,
       'originalFileName': item.entry.name,
@@ -558,7 +559,8 @@ extension _Photos on DrimeServer {
       final type => type,
     };
     final names = <String>{};
-    for (final item in library.items) {
+    _smart?.settle();
+    for (final item in _everywhere) {
       if (!_isOpen(item)) {
         continue;
       }
@@ -575,6 +577,7 @@ extension _Photos on DrimeServer {
   /// The newest first, or with [isSmart] what fits the sentence, or another photo, best
   Future<void> _search(HttpRequest request, {bool isSmart = false}) async {
     final body = await DrimeServer._body(request);
+    _smart?.settle();
     final inAlbum = {for (final album in _notes.sets(DrimeNotes.albums)) ...album.photos};
     // a day as the person sees it here, to compare with the clock where the photo was taken
     DateTime? date(String key) => switch (DateTime.tryParse('${body[key] ?? ''}')?.toLocal()) {
@@ -595,7 +598,7 @@ extension _Photos on DrimeServer {
     Map<int, double>? scores;
     if (isSmart) {
       final sentence = '${body['query'] ?? ''}';
-      final like = DrimeServer._entryId('${body['queryAssetId'] ?? ''}');
+      final like = _photoOf('${body['queryAssetId'] ?? ''}');
       final vector = like == null ? null : _smart?.store.vector(like);
       scores = sentence.trim().isNotEmpty
           ? await _fitting(sentence)
@@ -621,7 +624,7 @@ extension _Photos on DrimeServer {
     final found = [
       // there are no tags
       if ((body['tagIds'] as List? ?? const []).isEmpty)
-        for (final item in library.items)
+        for (final item in _everywhere)
           if (_isOpen(item) &&
               (scores == null || scores.containsKey(item.entry.id)) &&
               (withPeople == null || withPeople.contains(item.entry.id)) &&

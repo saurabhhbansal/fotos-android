@@ -52,6 +52,35 @@ void main() {
     expect(sizes(), before);
   });
 
+  test('a photo of the phone keeps what was seen and said when it goes to Drime', () {
+    final numbers = store.addPhonePhotos(['one', 'two', 'one']);
+    expect(numbers.values, everyElement(isNegative));
+    expect(numbers.keys, ['one', 'two']);
+    photos(1, 3, 1);
+    store.put(numbers['one']!, 0, 1920, seen(kind: 5, faces: [seenFace(1, seed: 9)], text: ['Hello']));
+    sort();
+    final person = store.people().single.id;
+    store
+      ..change(person, now, name: 'Anna')
+      ..merge(person, const [], now)
+      ..assign([store.faces(entry: numbers['one']).single.id], person, now)
+      ..move({numbers['one']!: (entry: 40, size: 77)});
+    expect(store.done()[40], (size: 77, edge: 1920));
+    expect(store.texts, {40: 'hello'});
+    expect(store.vector(40), isNotNull);
+    expect(store.faces(entry: 40).single.person, person);
+    expect(store.faces(entry: 40).single.isManual, true);
+    expect(store.phonePhotos().keys, ['two']);
+    // looked at under both numbers: what somebody said wins
+    store
+      ..put(41, 5, 1920, seen(kind: 5, faces: [seenFace(1, seed: 9)]))
+      ..move({40: (entry: 41, size: 5)});
+    expect(store.faces(entry: 41).single.isManual, true);
+    expect(store.done().keys, isNot(contains(40)));
+    // the numbers are not used again
+    expect(store.addPhonePhotos(['three'])['three'], isNot(numbers['one']));
+  });
+
   test('two in the same photo are two people', () {
     for (var i = 1; i <= 4; i++) {
       store.put(

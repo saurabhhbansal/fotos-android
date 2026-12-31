@@ -75,6 +75,7 @@ void main() {
     mockSyncStreamRepo = MockSyncStreamRepository();
     mockSyncApiRepo = MockSyncApiRepository();
     mockLocalAssetRepo = MockLocalAssetRepository();
+    when(mockLocalAssetRepo.findLikelySame).thenAnswer((_) async {});
     mockTrashedLocalAssetRepo = MockTrashedLocalAssetRepository();
     mockAssetMediaRepo = MockAssetMediaRepository();
     mockPermissionRepo = MockPermissionRepository();
@@ -415,8 +416,11 @@ void main() {
   });
 
   group("SyncStreamService - pending reset", () {
-    SyncEvent pendingReset(SyncRequestType type, String ack) =>
-        SyncEvent(type: SyncEntityType.syncPendingResetV1, data: SyncPendingResetV1(type: type), ack: ack);
+    SyncEvent pendingReset(SyncRequestType type, String ack) => SyncEvent(
+      type: SyncEntityType.syncPendingResetV1,
+      data: SyncPendingResetV1(type: type),
+      ack: ack,
+    );
 
     setUp(() {
       when(() => mockSyncStreamRepo.resetAssetOcrV1()).thenAnswer((_) async {});
@@ -425,7 +429,10 @@ void main() {
     test("resets OCR and acks the event", () async {
       await simulateEvents([pendingReset(SyncRequestType.assetOcrV1, "1")]);
 
-      verifyInOrder([() => mockSyncStreamRepo.resetAssetOcrV1(), () => mockSyncApiRepo.ack(["1"])]);
+      verifyInOrder([
+        () => mockSyncStreamRepo.resetAssetOcrV1(),
+        () => mockSyncApiRepo.ack(["1"]),
+      ]);
     });
 
     test("acks each reset individually", () async {
@@ -443,10 +450,7 @@ void main() {
     });
 
     test("throws and does not ack an unsupported reset", () async {
-      await expectLater(
-        simulateEvents([pendingReset(SyncRequestType.usersV1, "1")]),
-        throwsA(isA<UnsupportedError>()),
-      );
+      await expectLater(simulateEvents([pendingReset(SyncRequestType.usersV1, "1")]), throwsA(isA<UnsupportedError>()));
 
       verifyNever(() => mockSyncStreamRepo.resetAssetOcrV1());
       verifyNever(() => mockSyncApiRepo.ack(any()));

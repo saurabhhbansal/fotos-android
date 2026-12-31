@@ -1,5 +1,6 @@
 import 'package:async/async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
@@ -356,7 +357,7 @@ void main() {
         await ctx.newLocalAsset(checksum: hidden.checksum, createdAt: DateTime(2026, 5, 3)),
         await ctx.newLocalAsset(checksum: open.checksum, createdAt: DateTime(2026, 5, 2)),
         await ctx.newLocalAsset(createdAt: DateTime(2026, 5)),
-        await ctx.newLocalAsset(checksumOption: const .none(), createdAt: DateTime(2026, 4)),
+        await ctx.newLocalAsset(size: 5, checksumOption: const .none(), createdAt: DateTime(2026, 4)),
       ];
       for (final file in files) {
         await ctx.newLocalAlbumAsset(albumId: album.id, assetId: file.id);
@@ -389,31 +390,24 @@ void main() {
     });
   });
 
-  group('main backup selection', () {
-    test('excludes local assets whose album is not selected for backup', () async {
+  group('main and the backup', () {
+    test('shows the photos of every phone folder, whatever the backup is set to', () async {
       final user = await ctx.newUser();
-      final album = await ctx.newLocalAlbum(backupSelection: .none);
-      final asset = await ctx.newLocalAsset();
-      await ctx.newLocalAlbumAsset(albumId: album.id, assetId: asset.id);
-
+      final photos = <String>[];
+      for (final selection in BackupSelection.values) {
+        final album = await ctx.newLocalAlbum(backupSelection: selection);
+        final asset = await ctx.newLocalAsset();
+        await ctx.newLocalAlbumAsset(albumId: album.id, assetId: asset.id);
+        photos.add(asset.id);
+      }
       final query = sut.main([user.id], .day);
 
-      expect(await query.bucketSource().first, isEmpty);
-      expect(await query.assetSource(0, 10), isEmpty);
-    });
-
-    test('excludes local assets in an excluded album even when also in a selected album', () async {
-      final user = await ctx.newUser();
-      final selected = await ctx.newLocalAlbum(backupSelection: .selected);
-      final excluded = await ctx.newLocalAlbum(backupSelection: .excluded);
-      final asset = await ctx.newLocalAsset();
-      await ctx.newLocalAlbumAsset(albumId: selected.id, assetId: asset.id);
-      await ctx.newLocalAlbumAsset(albumId: excluded.id, assetId: asset.id);
-
-      final query = sut.main([user.id], .day);
-
-      expect(await query.bucketSource().first, isEmpty);
-      expect(await query.assetSource(0, 10), isEmpty);
+      final buckets = await query.bucketSource().first;
+      expect(buckets.fold<int>(0, (sum, bucket) => sum + bucket.assetCount), photos.length);
+      final assets = await query.assetSource(0, 10);
+      expect(assets.map((asset) => (asset as LocalAsset).id), unorderedEquals(photos));
+      // (not in Drime)
+      expect(assets.every((asset) => asset.storage == AssetState.local), isTrue);
     });
 
     test('mainWithAllLocalAssets includes local assets regardless of album selection', () async {
