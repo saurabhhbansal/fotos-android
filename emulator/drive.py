@@ -1,6 +1,8 @@
 """Uses the app as a person would and checks what comes of it. Started by run.sh."""
 import hashlib
+import io
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -10,8 +12,12 @@ import traceback
 import urllib.request
 import xml.etree.ElementTree as ET
 
+from PIL import Image
+
 APP = 'dev.saurabhbansal.fotos'
-OUT = pathlib.Path('out')
+# 30 is Android 11, 31 Android 12, 35 Android 15
+ANDROID = int(os.environ.get('ANDROID', '35'))
+OUT = pathlib.Path('out')  # (run.sh empties it)
 failed = []
 hidden_names = []
 shots = 0
@@ -392,6 +398,7 @@ def free_up():
     time.sleep(2)
     shot('free-up-asks')
     tap('^Confirm$', 10)
+    allow()
     until(lambda: len(on_phone()) <= 1, 60)
     time.sleep(5)
     shot('freed')
@@ -488,6 +495,7 @@ def hide():
     time.sleep(1)
     shot('hide-asks')
     tap('^Confirm$', 10)
+    allow()
     hidden = lambda: {f['path']: f.get('text') for f in drime()['files'] if 'hidden' in f['path']} != before
     check('what is hidden is noted in Drime, for the iPhone too', until(hidden, 40))
     until(lambda: on_phone() != phone, 30)
@@ -497,7 +505,14 @@ def hide():
     back()
 
 
-def locked_folder():
+def allow():
+    """Before Android 12 no app may remove photos without a question of Android"""
+    if ANDROID < 31 and (node := wait('^Allow$', 40)):
+        shot('android-asks')
+        press(node)
+
+
+def open_locked_folder():
     tap('^Library')
     press(seek('^Locked folder$'))
     time.sleep(3)
@@ -518,6 +533,10 @@ def locked_folder():
         shell('input text 246802')
     check('the hidden photo is in the locked folder', wait('Dec 1\\d', 30) is not None)
     shot('locked-folder')
+
+
+def locked_folder():
+    open_locked_folder()
     fresh()
 
 
@@ -564,7 +583,221 @@ def run(*steps):
             fresh()
 
 
-run(sign_in, only_view, look_around, take_over, back_up, home, edit, home, collections, settings, assistants, search, hide, locked_folder, home, free_up, bring_back, duplicates, trash, fresh, leave_after_tap, leave_by_itself, stop_in_notification)
+# --- what older versions of Android do differently: `run.sh <apk> versions`
+
+
+def lying():
+    """SHA-256 -> paths of all files in the folders for pictures, also of those in the phone's trash (.trashed-...)"""
+    found = {}
+    for line in shell("su 0 sh -c 'find /data/media/0/DCIM /data/media/0/Pictures -type f -exec sha256sum {} +'").splitlines():
+        if ' /' in line:
+            sha, path = line.split(maxsplit=1)
+            found.setdefault(sha, []).append(path)
+    return found
+
+
+def in_trash(sha):
+    paths = lying().get(sha, [])
+    return bool(paths) and all('/.trashed-' in path for path in paths)
+
+
+def share_of(index, data):
+    """How much of a screenshot is the circle of that phone picture: its color is in no other one (see pictures.py)"""
+    image = Image.open(io.BytesIO(data)).convert('RGB').convert('HSV')
+    hue = (index / 6 + 0.55) % 1 * 255
+    pixels = image.getdata()
+    return round(100 * sum(1 for h, s, v in pixels if abs(h - hue) < 7 and s > 140 and v > 140) / len(pixels), 2)
+
+
+SNAPSHOTS = '/data/system_ce/0/snapshots'
+
+
+def recents(name, index):
+    """Leaves the app and looks at the list of recent apps, and at the pictures Android has stored for it."""
+    shell(f"su 0 sh -c 'rm -f {SNAPSHOTS}/*'")
+    shell('input keyevent HOME')
+    time.sleep(4)
+    shell('input keyevent APP_SWITCH')
+    time.sleep(4)
+    shot(f'recents-{name}')
+    seen = share_of(index, adb('exec-out', 'screencap', '-p', binary=True))
+    stored = [
+        share_of(index, adb('exec-out', 'su', '0', 'cat', f'{SNAPSHOTS}/{file}', binary=True))
+        for file in shell(f'su 0 ls {SNAPSHOTS}').split()
+        if file.endswith('.jpg')
+    ]
+    shell('input keyevent HOME')
+    time.sleep(1)
+    shell(f'monkey -p {APP} -c android.intent.category.LAUNCHER 1')
+    time.sleep(4)
+    print(f'{name}: {seen} % of the list, {stored} % of the stored pictures')
+    return seen, max(stored, default=0)
+
+
+def open_photo(day):
+    _, _, _, below = wait(rf'\bDec {day}\b', 30)[1]
+    shell(f'input tap 180 {below + 120}')
+    time.sleep(4)
+
+
+def other_photo_in_recents(when):
+    """The check can see a photo there at all, and the list is as usual outside the locked folder."""
+    home()
+    open_photo(14)
+    shot(f'open-photo-{when}')
+    seen, stored = recents(f'open-photo-{when}', 4)
+    check(f'{when}: an open photo is in the list of recent apps', seen > 1 and stored > 1, f'{seen}, {stored}')
+    fresh()
+
+
+def before_hiding():
+    other_photo_in_recents('before')
+
+
+def after_hiding():
+    other_photo_in_recents('after')
+
+
+def hidden_from_phone():
+    shas = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in pathlib.Path('pictures/phone').iterdir()}
+    check('what is hidden is not in the trash of the phone either', len(hidden_names) == 1 and shas[hidden_names[0]] not in lying())
+
+
+def is_unseen(what):
+    seen, stored = recents(what, 5)
+    check(f'{what}: no hidden photo in the list of recent apps', seen < 0.05 and stored < 0.05, f'{seen}, {stored}')
+
+
+def locked_in_recents():
+    open_locked_folder()
+    is_unseen('locked-folder')
+    check('the folder is locked again', find('Dec 15') is None or find('^Photos') is not None)
+    enter()
+    open_photo(15)
+    shot('hidden-photo')
+    is_unseen('hidden-photo')
+    enter()
+    open_photo(15)
+    # the menu at the top right has no name
+    shell('input tap 1010 200')
+    time.sleep(2)
+    shot('hidden-photo-menu')
+    tap('^Slideshow$', 10)
+    time.sleep(4)
+    data = adb('exec-out', 'screencap', '-p', binary=True)
+    (OUT / 'slideshow.png').write_bytes(data)
+    is_unseen('slideshow')
+    fresh()
+
+
+def enter():
+    home()
+    tap('^Library')
+    press(seek('^Locked folder$'))
+    if wait('Enter your PIN code', 15):
+        time.sleep(1)
+        shell('input text 246802')
+    if wait('Dec 15', 30) is None:
+        raise RuntimeError('the locked folder does not open')
+
+
+def freed_is_in_trash():
+    shas = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in pathlib.Path('pictures/phone').iterdir()}
+    freed = [sha for name, sha in shas.items() if name not in on_phone() and name not in hidden_names]
+    check('what Free Up Space removed is in the trash of the phone, byte for byte', len(freed) == 4 and all(map(in_trash, freed)), len(freed))
+
+
+def delete_one():
+    count = later(0)
+    fresh()
+    check('new pictures are backed up', until(lambda: count() >= 14, 120), count())
+    fresh()
+    before = lying()
+    shell('input tap 180 800')
+    time.sleep(3)
+    shot('to-delete')
+    tap('^Trash$', 10)
+    time.sleep(2)
+    if node := find('^(Confirm|Delete|OK)$'):
+        press(node)
+    allow()
+    gone_ones = lambda: [sha for sha, paths in before.items() if '/.trashed-' not in ' '.join(paths) and in_trash(sha)]
+    check('a deleted photo is in the trash of the phone, byte for byte', until(lambda: len(gone_ones()) == 1, 40), len(gone_ones()))
+    check('no file of the phone is gone for good', set(before) <= set(lying()))
+    shot('deleted')
+    fresh()
+
+
+def take_access_away():
+    names = ['READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'ACCESS_MEDIA_LOCATION', 'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'READ_MEDIA_VISUAL_USER_SELECTED']
+    for name in names:
+        shell(f'pm revoke {APP} android.permission.{name}')
+        shell(f'pm clear-permission-flags {APP} android.permission.{name} user-set user-fixed')
+
+
+def access():
+    trashed = lambda: len([f for f in drime()['files'] if f['trashed']])
+    files, in_drime_trash = len(drime()['files']), trashed()
+    shell(f'am force-stop {APP}')
+    take_access_away()
+    count = later(1)
+    shell(f'monkey -p {APP} -c android.intent.category.LAUNCHER 1')
+    no = "^(Deny|Don.t allow)$"
+    node = wait(no, 60)
+    shot('access-asked')
+    check('without access the app asks again at the start', node is not None)
+    if node:
+        press(node)
+    time.sleep(5)
+    tap('^Backup|cloud|Back up')
+    check('the Backup page says that there is no access', wait('No access to your photos', 20) is not None)
+    shot('access-none')
+    check('and shows no counts', find('Remainder') is None)
+    time.sleep(10)
+    check('nothing is sent without access', count() == 0, count())
+    check('nothing counts as deleted', trashed() == in_drime_trash and len(drime()['files']) >= files, trashed())
+    tap('^Allow all photos$')
+    time.sleep(3)
+    shot('access-question')
+    if ANDROID >= 34:
+        some_photos(count)
+    else:
+        tap('^Allow$|^While using the app$', 20)
+    check('with access the backup goes on by itself', until(lambda: count() >= 14, 120), count())
+    time.sleep(3)
+    shot('access-all')
+    check('and the page says nothing of access any more', find('No access to your photos|Access to some photos') is None)
+    check('nothing counts as deleted after that', trashed() == in_drime_trash, trashed())
+    fresh()
+
+
+def some_photos(count):
+    tap('^(Select photos|Allow limited access)', 20)
+    time.sleep(5)
+    shot('access-picker')
+    photo = next(node for node in nodes() if re.search('Photo taken|Media taken', node[0], re.I))
+    press(photo)
+    shot('access-picked')
+    tap(r'^(Allow|Add|Done)\b(?!.*(all|limited))', 10)
+    check('the Backup page says that it sees only some photos', wait('Access to some photos only', 30) is not None)
+    until(lambda: count() >= 1, 60)
+    time.sleep(15)
+    shot('access-some')
+    check('only the chosen photo is sent', count() == 1, count())
+    tap('^Allow all photos$')
+    time.sleep(3)
+    shot('app-settings')
+    press(seek('^Permissions', 3))
+    tap('^Photos and videos', 15)
+    tap('^(Always allow all|Allow all|Allow)$', 15)
+    shot('app-settings-allowed')
+    back(3)
+
+
+if sys.argv[1:] == ['versions']:
+    run(sign_in, only_view, take_over, back_up, before_hiding, home, hide, hidden_from_phone, locked_in_recents, after_hiding, free_up, freed_is_in_trash, delete_one, access)
+else:
+    run(sign_in, only_view, look_around, take_over, back_up, home, edit, home, collections, settings, assistants, search, hide, locked_folder, home, free_up, bring_back, duplicates, trash, fresh, leave_after_tap, leave_by_itself, stop_in_notification)
 check('nothing was asked of Drime that it does not know', not drime()['refused'], len(drime()['refused']))
 log = (OUT / 'logcat.txt').read_text(errors='replace')
 check('no crash', 'FATAL EXCEPTION' not in log and f'Fatal signal' not in log)

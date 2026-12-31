@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# run.sh <apk>: starts the emulator, the small Drime and drive.py. See README.md.
+# run.sh <apk> [versions]: starts the emulator, the small Drime and drive.py. ANDROID=30 takes Android 11. See README.md.
 set -euo pipefail
 apk=$(realpath "$1")
+what=${2:-}
+export ANDROID=${ANDROID:-35}
 cd "$(dirname "$0")"
 sdk=${ANDROID_HOME:?}
-image="system-images;android-35;google_apis;x86_64"
+image="system-images;android-$ANDROID;google_apis;x86_64"
 export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
 # the tools don't agree on where a device lies unless told
 export ANDROID_AVD_HOME="$HOME/.android/avd"
@@ -62,7 +64,7 @@ start() {
   done
   adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null
   adb install -g "$apk" >/dev/null
-  adb shell appops set dev.saurabhbansal.fotos MANAGE_MEDIA allow
+  adb shell appops set dev.saurabhbansal.fotos MANAGE_MEDIA allow || [ "$ANDROID" -lt 31 ] # (Android 11 has no such right)
   adb logcat -c
   adb logcat -v time >out/logcat.txt &
 }
@@ -72,7 +74,7 @@ start() {
 for gpu in host lavapipe host; do
   start "$gpu"
   result=0
-  python3 drive.py || result=$?
+  python3 drive.py $what || result=$?
   [ "$result" = 3 ] || exit "$result"
   echo "The emulator ($gpu) fell over. Once more."
   stop

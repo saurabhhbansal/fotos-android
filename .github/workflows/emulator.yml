@@ -4,6 +4,10 @@ on:
     branches: ["main"]
     paths: ["emulator/**", ".github/workflows/emulator.yml"]
   workflow_dispatch:
+    inputs:
+      versions:
+        description: "Only what differs between versions of Android, on these (30 31 35)"
+        default: ""
 
 permissions:
   contents: read
@@ -19,7 +23,7 @@ env:
 jobs:
   emulator:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -73,14 +77,33 @@ jobs:
           (cd open-api && [ -d ../mobile/openapi/lib ] || bash bin/generate-dart-sdk.sh >/dev/null)
           cd mobile && flutter pub get --enforce-lockfile >/dev/null
       - name: Use it
+        env:
+          VERSIONS: ${{ inputs.versions }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-vulkan-drivers >/dev/null
-          emulator/run.sh fotos-emulator.apk
+          if [ -z "$VERSIONS" ]; then
+            emulator/run.sh fotos-emulator.apk
+            exit
+          fi
+          result=0
+          for version in $VERSIONS; do
+            echo "== Android with API $version"
+            ANDROID=$version emulator/run.sh fotos-emulator.apk versions || result=1
+            mv emulator/out "emulator/out-$version"
+          done
+          mkdir -p emulator/out && mv emulator/out-* emulator/out/
+          exit "$result"
       - name: What was on the screen
         if: always()
         run: |
           cd emulator/out
+          for folder in out-*; do
+            [ -d "$folder" ] || continue
+            echo "::group::$folder"; grep -E "E/AndroidRuntime|F/DEBUG" "$folder/logcat.txt" | cut -c1-300 | tail -n 60; echo "::endgroup::"
+            for file in "$folder"/*.txt; do [ "$file" = "$folder/logcat.txt" ] || { echo "::group::$file"; cat "$file"; echo; echo "::endgroup::"; }; done
+          done
+          [ -f logcat.txt ] || exit 0
           for file in *.txt; do [ "$file" = logcat.txt ] || { echo "::group::$file"; cat "$file"; echo; echo "::endgroup::"; }; done
           echo "::group::emulator.log"; grep -v libunwind emulator.log | tail -n 40; echo "::endgroup::"
           echo "::group::logcat"; grep -E "/flutter|E/AndroidRuntime|F/DEBUG" logcat.txt | cut -c1-400 | tail -n 400; echo "::endgroup::"
