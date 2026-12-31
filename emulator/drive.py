@@ -117,12 +117,21 @@ def still(pattern, node):
     return node
 
 
+def is_in_view(node):
+    """Rows beyond the edge are there too, with an empty box or one that is cut off, and tabs lie over the last ones"""
+    _, top, _, bottom = node[1]
+    return bottom - top > 40 and top >= 200 and bottom <= 2060
+
+
 def seek(pattern, tries=6):
+    node = None
     for _ in range(tries):
         if node := find(pattern):
-            return still(pattern, node)
+            node = still(pattern, node)
+            if is_in_view(node):
+                return node
         scroll()
-    return None
+    return node or find(pattern)
 
 
 def shot(name):
@@ -559,9 +568,13 @@ def to_locked_folder():
     """The page of the library may grow above the row just when it is tapped: then another page opened"""
     for _ in range(4):
         tap('^Library')
-        press(seek('^Locked folder$'))
+        node = seek('^Locked folder$')
+        shot('library-locked-folder')
+        print('Locked folder is at', node[1])
+        press(node)
         if wait('PIN code', 10):
             return
+        shot('another-page')
         fresh()
     raise RuntimeError('the locked folder does not ask for its code')
 
