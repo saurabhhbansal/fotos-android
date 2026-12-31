@@ -123,7 +123,8 @@ void main() {
   group('LocalSyncService - fullSync media changes', () {
     setUp(() {
       when(() => mockNativeSyncApi.getAlbums()).thenAnswer((_) async => []);
-      when(() => mockLocalAlbumRepository.getAll(sortBy: any(named: 'sortBy'))).thenAnswer((_) async => []);
+      when(() => mockLocalAlbumRepository.lookForGone(any())).thenAnswer((_) async {});
+    when(() => mockLocalAlbumRepository.getAll(sortBy: any(named: 'sortBy'))).thenAnswer((_) async => []);
       when(() => mockNativeSyncApi.checkpointSync()).thenAnswer((_) async {});
       when(
         () => mockLocalAlbumRepository.processDelta(

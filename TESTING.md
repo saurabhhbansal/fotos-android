@@ -71,10 +71,18 @@ Top bar on **Photos**:
 6. With one very large video among small photos, the photos must not wait for it.
 7. In Android's settings, take the photo permission away or allow only some photos. **Check:** the Backup page says so, offers a way to change it, and no longer shows counts as if all was done.
 8. Tap **View details** under **Remainder**. **Check:** a file that could not be backed up is listed with the reason, how often it was tried, and **Retry**.
-9. With 10 or more photos waiting, tap **Back up now** (or switch the backup on) and leave the app. **Check:** a notification shows the progress, **Stop** in it ends the run, and the backup goes on while the screen is off.
+9. With 10 or more photos waiting, tap **Back up now** at the top of the page (or switch the backup on) and leave the app. **Check:** a notification shows the progress, **Stop** in it ends the run, and the backup goes on while the screen is off.
 10. Leave the app while a backup runs that began by itself. **Check:** it goes on for some minutes at a time. Open the app again: it still runs, and no photo is sent twice.
 11. Swipe the app away from the list of recent apps while a backup runs. **Check:** it goes on by itself after a short while.
 12. In the settings of the backup, switch **Continue in background** off. **Check:** the backup stops when you leave the app.
+13. Switch Wi-Fi off while a large video is sent. **Check:** the backup stops, the card at the top says what it waits for, nothing is listed as failed, and it goes on by itself once Wi-Fi is back.
+14. Tap **Pause for a day**. **Check:** nothing is sent, also in the background, until you tap **Resume**.
+15. Take a photo with another app while Fotos stays open (split screen). **Check:** it shows and is backed up within a minute.
+16. In **Choose what to back up**, leave out **Videos**. **Check:** no video is sent, whatever folder it is in, and the counts follow.
+17. Edit a photo with the phone's gallery so that it is changed in place, wait for the backup, and do it again. **Check:** Drime has the first version and the last edit (`IMG_E…` or `…_edited`), the edit before is in the trash, and the photo shows once with its heart and albums.
+18. Share a photo from another app to Fotos without a connection. **Check:** the page says that it is kept, and it is sent once the connection is back. Its day in Drime is the one in the file.
+19. Rename a folder that is left out. **Check:** it stays left out.
+20. In the settings of the backup, switch **Notifications** on. **Check:** after 10 or more photos were sent with the app closed, a notice says that the backup is finished.
 
 ### B. Editing (non-destructive)
 1. Open a backed-up photo from **Photos**.
@@ -105,6 +113,8 @@ Top bar on **Photos**:
 12. Put the widget **Backup** on the home screen. **Check:** its numbers fit those in the app, also after a backup at night.
 13. Leave the phone on the charger over night. **Check:** **Settings** → **Search and people** says that more pictures were looked at.
 14. Open a person and use **Review more photos**, the heart, and **Make key photo** on one of the photos. Put two people into a group. **Check:** all of it is still there after the app was closed.
+15. In **Library**, pin an album and a kind, change the order of the sections, and open one of the **Recent Days**. **Check:** all of it is the same after the app was closed.
+16. Press the app icon for a while. **Check:** it offers **Search** and the albums you open most.
 
 ### D. Locked Folder (hiding photos)
 1. Open a photo, tap **Add to**, then under **Move to** tap **Move to locked folder**.

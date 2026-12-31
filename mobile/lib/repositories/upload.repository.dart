@@ -83,7 +83,7 @@ class UploadRepository {
           'localId': fields['localId'],
           'instead': ?fields['instead'],
           'editOf': ?fields['editOf'],
-          'isPreviousUsed': fields['isPreviousUsed'] == 'true',
+          if (fields['editOf'] != null) 'isPreviousUsed': fields['isPreviousUsed'] == 'true',
           'isFavorite': fields['isFavorite'] == 'true',
         },
         progress: onProgress,
