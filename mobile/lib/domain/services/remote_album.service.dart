@@ -5,6 +5,7 @@ import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_album.repository.dart';
 import 'package:immich_mobile/models/albums/album_search.model.dart';
@@ -22,6 +23,10 @@ class AlbumAssetCandidates {
 
   const AlbumAssetCandidates({required this.remoteAssetIds, required this.localAssetsToUpload});
 }
+
+/// What came of adding photos to an album. `waiting`: they join it once they are backed up. `notBackedUp` and `reason`
+/// are about shared albums, which get copies of what Drime has.
+typedef AddedToAlbum = ({int added, int waiting, int failed, int notBackedUp, String? reason});
 
 class RemoteAlbumService {
   static final _logger = Logger('RemoteAlbumService');
@@ -71,12 +76,12 @@ class RemoteAlbumService {
   }) async {
     // list of albums sorted ascendingly according to the selected sort mode
     final List<RemoteAlbum> sorted = switch (sortMode) {
-      AlbumSortMode.created => albums.sortedBy((album) => album.createdAt),
-      AlbumSortMode.title => albums.sortedBy((album) => album.name),
-      AlbumSortMode.lastModified => albums.sortedBy((album) => album.updatedAt),
-      AlbumSortMode.assetCount => albums.sortedBy((album) => album.assetCount),
-      AlbumSortMode.mostRecent => await _sortByAssetDate(albums, aggregation: AssetDateAggregation.end),
+      AlbumSortMode.created ||
       AlbumSortMode.mostOldest => await _sortByAssetDate(albums, aggregation: AssetDateAggregation.start),
+      AlbumSortMode.title => albums.sortedBy((album) => album.name),
+      AlbumSortMode.lastModified ||
+      AlbumSortMode.mostRecent => await _sortByAssetDate(albums, aggregation: AssetDateAggregation.end),
+      AlbumSortMode.assetCount => albums.sortedBy((album) => album.assetCount),
     };
     final effectiveOrder = isReverse ? sortMode.defaultOrder.reverse() : sortMode.defaultOrder;
 
@@ -194,83 +199,97 @@ class RemoteAlbumService {
     return (added: album.added.length, failed: album.failed.length);
   }
 
-  /// !TODO The name here is not clear as we have addAssets method above,
-  /// which is only add remote assets to album, for the next PR, we will allow
-  /// adding local assets from album from the timeline as well with this flow.
-  /// So saving that for the next refactor
-  Future<int> addAssetsToAlbum({
+  /// Puts photos of this phone into an album of the library before Drime has them: they wait for the album, also after
+  /// the app was closed, and join it when they are backed up, whoever sends them. They are sent now.
+  Future<int> addWaiting({
     required String albumId,
     required UserDto uploader,
-    required AlbumAssetCandidates candidates,
+    required List<LocalAsset> assets,
     UploadCallbacks uploadCallbacks = const UploadCallbacks(),
     Completer<void>? cancelToken,
   }) async {
-    int addedCount = 0;
-    if (candidates.remoteAssetIds.isNotEmpty) {
-      addedCount += (await addAssets(albumId: albumId, assetIds: candidates.remoteAssetIds)).added;
+    var addedCount = 0;
+    final byId = {for (final asset in assets) asset.id: asset};
+    final adding = <Future<void>>[];
+    Future<void> join(String localId, String remoteId) async {
+      try {
+        addedCount += await linkUploadedAssetToAlbum(albumId, remoteId, uploader, byId[localId]!);
+        await _repository.removeWishes(albumId, assetIds: [localId]);
+      } catch (error, stack) {
+        _logger.warning('Uploaded asset $remoteId could not join album $albumId yet', error, stack);
+      }
     }
+
+    await _uploadService.uploadManual(
+      assets,
+      callbacks: _guarded(uploadCallbacks, onSuccess: (localId, remoteId) => adding.add(join(localId, remoteId))),
+      cancelToken: cancelToken,
+    );
+    await Future.wait(adding);
+    return addedCount;
+  }
+
+  Future<void> addWishes(String albumId, Iterable<LocalAsset> assets) => _repository.addWishes(albumId, assets);
+
+  Future<void> removeWishes(String albumId, Iterable<String> assetIds) =>
+      _repository.removeWishes(albumId, assetIds: assetIds);
+
+  Stream<List<LocalAsset>> watchWishes(String albumId) => _repository.watchWishes(albumId);
+
+  /// Puts copies into an album shared through Drime. What is only on this phone is backed up first, then all go in
+  /// together, so that the album's notes are written once.
+  Future<AddedToAlbum> addToShared({
+    required String albumId,
+    required AlbumAssetCandidates candidates,
+    void Function(int done, int total)? progress,
+    Completer<void>? cancelToken,
+  }) async {
+    final ids = [...candidates.remoteAssetIds];
+    final total = ids.length + candidates.localAssetsToUpload.length;
     if (candidates.localAssetsToUpload.isNotEmpty) {
-      addedCount += await _uploadAndAddLocals(
-        albumId,
-        uploader,
+      await _uploadService.uploadManual(
         candidates.localAssetsToUpload,
-        uploadCallbacks,
-        cancelToken,
+        callbacks: _guarded(const UploadCallbacks(), onSuccess: (_, remoteId) => ids.add(remoteId)),
+        cancelToken: cancelToken,
       );
     }
-    return addedCount;
-  }
-
-  Future<int> _uploadAndAddLocals(
-    String albumId,
-    UserDto uploader,
-    List<LocalAsset> localAssets,
-    UploadCallbacks userCallbacks,
-    Completer<void>? cancelToken,
-  ) async {
-    int addedCount = 0;
-    final pendingAdds = <Future<void>>[];
-    final localById = {for (final a in localAssets) a.id: a};
-
-    final wrappedCallbacks = UploadCallbacks(
-      onProgress: (localId, filename, bytes, totalBytes) => _runUploadCallback(
-        'Upload progress callback failed for $localId',
-        () => userCallbacks.onProgress?.call(localId, filename, bytes, totalBytes),
-      ),
-      onICloudProgress: (localId, progress) => _runUploadCallback(
-        'iCloud progress callback failed for $localId',
-        () => userCallbacks.onICloudProgress?.call(localId, progress),
-      ),
-      onError: (localId, errorMessage) => _runUploadCallback(
-        'Upload error callback failed for $localId',
-        () => userCallbacks.onError?.call(localId, errorMessage),
-      ),
-      onSuccess: (localId, remoteId) {
-        _runUploadCallback(
-          'Upload success callback failed for $localId',
-          () => userCallbacks.onSuccess?.call(localId, remoteId),
-        );
-        final source = localById[localId];
-        if (source == null) {
-          _logger.warning('Upload success for $localId but source LocalAsset missing; skipping album link');
-          return;
-        }
-        pendingAdds.add(
-          linkUploadedAssetToAlbum(albumId, remoteId, uploader, source)
-              .then<void>((added) {
-                addedCount += added;
-              })
-              .catchError((Object error, StackTrace stack) {
-                _logger.warning('Failed to add uploaded asset $remoteId to album $albumId', error, stack);
-              }),
-        );
-      },
+    final notBackedUp = total - ids.length;
+    if (ids.isEmpty) {
+      return (added: 0, waiting: 0, failed: 0, notBackedUp: notBackedUp, reason: null);
+    }
+    final result = await DrimeService.instance.addShared(
+      albumId,
+      ids,
+      progress: (done, _) => progress?.call(done, total),
     );
-
-    await _uploadService.uploadManual(localAssets, callbacks: wrappedCallbacks, cancelToken: cancelToken);
-    await Future.wait(pendingAdds);
-    return addedCount;
+    return (added: result.added, waiting: 0, failed: result.failed, notBackedUp: notBackedUp, reason: result.reason);
   }
+
+  /// Runs [onSuccess] besides [callbacks], none of which can break the upload.
+  UploadCallbacks _guarded(
+    UploadCallbacks callbacks, {
+    required void Function(String localId, String remoteId) onSuccess,
+  }) => UploadCallbacks(
+    onProgress: (localId, filename, bytes, totalBytes) => _runUploadCallback(
+      'Upload progress callback failed for $localId',
+      () => callbacks.onProgress?.call(localId, filename, bytes, totalBytes),
+    ),
+    onICloudProgress: (localId, progress) => _runUploadCallback(
+      'iCloud progress callback failed for $localId',
+      () => callbacks.onICloudProgress?.call(localId, progress),
+    ),
+    onError: (localId, errorMessage) => _runUploadCallback(
+      'Upload error callback failed for $localId',
+      () => callbacks.onError?.call(localId, errorMessage),
+    ),
+    onSuccess: (localId, remoteId) {
+      _runUploadCallback(
+        'Upload success callback failed for $localId',
+        () => callbacks.onSuccess?.call(localId, remoteId),
+      );
+      _runUploadCallback('Could not go on with $localId', () => onSuccess(localId, remoteId));
+    },
+  );
 
   void _runUploadCallback(String message, void Function() callback) {
     try {
@@ -302,6 +321,7 @@ class RemoteAlbumService {
   Future<void> deleteAlbum(String albumId) async {
     await _albumApiRepository.deleteAlbum(albumId);
 
+    await _repository.removeWishes(albumId);
     await _repository.deleteAlbum(albumId);
   }
 

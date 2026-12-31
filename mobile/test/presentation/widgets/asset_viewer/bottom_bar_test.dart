@@ -69,7 +69,7 @@ void main() {
     ref.read(videoPlayerProvider(searchCopy.id).notifier).attachController(controller);
     updates.add(mergedCopy);
     await tester.pump();
-    await tester.tap(find.byType(IconButton));
+    await tester.tap(find.byType(IconButton).first);
     await tester.pump();
 
     verify(controller.play).called(1);

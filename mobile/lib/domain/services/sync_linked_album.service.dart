@@ -39,6 +39,32 @@ class SyncLinkedAlbumService {
 
   final _log = Logger("SyncLinkedAlbumService");
 
+  /// Photos that waited for their backup join the albums they were put into.
+  Future<void> fulfilWishes(String userId, {Completer<void>? cancellation}) async {
+    for (final MapEntry(key: albumId, value: ids) in (await _remoteAlbumRepository.getFulfilledWishes(
+      userId,
+    )).entries) {
+      try {
+        final result = await _albumApiRepository.addAssets(
+          albumId,
+          ids.values.toSet(),
+          abortTrigger: cancellation?.future,
+        );
+        await _remoteAlbumRepository.addAssets(albumId, result.added);
+        final failed = result.failed.toSet();
+        await _remoteAlbumRepository.removeWishes(
+          albumId,
+          assetIds: [
+            for (final MapEntry(key: localId, value: id) in ids.entries)
+              if (!failed.contains(id)) localId,
+          ],
+        );
+      } catch (error, stack) {
+        _log.warning("Photos could not join their album yet", error, stack);
+      }
+    }
+  }
+
   Future<void> syncLinkedAlbums(String userId, {Completer<void>? cancellation}) async {
     final selectedAlbums = await _localAlbumRepository.getBackupAlbums();
 
@@ -62,7 +88,9 @@ class SyncLinkedAlbumService {
           return;
         }
 
-        // get assets that are uploaded but not in the remote album
+        await _remoteAlbumRepository.rememberLinked(localAlbum.id, linkedRemoteAlbumId);
+
+        // get assets that are uploaded but not in the remote album. What was in it before was taken out by somebody.
         final assetIds = await _remoteAlbumRepository.getLinkedAssetIds(userId, localAlbum.id, linkedRemoteAlbumId);
         _log.fine("Syncing ${assetIds.length} assets to remote album: ${remoteAlbum.name}");
         if (assetIds.isNotEmpty) {
@@ -72,6 +100,7 @@ class SyncLinkedAlbumService {
             abortTrigger: cancellation?.future,
           );
           await _remoteAlbumRepository.addAssets(remoteAlbum.id, album.added);
+          await _remoteAlbumRepository.rememberLinked(localAlbum.id, linkedRemoteAlbumId);
         }
       }),
     );
@@ -95,9 +124,13 @@ class SyncLinkedAlbumService {
     return remoteAlbum.id;
   }
 
-  Future<void> manageLinkedAlbums(List<LocalAlbum> localAlbums, String ownerId) async {
+  /// Gives each folder its album. One that was deleted is made again only when somebody just [asks] for the albums.
+  Future<void> manageLinkedAlbums(List<LocalAlbum> localAlbums, String ownerId, {bool asks = false}) async {
     try {
       for (final album in localAlbums) {
+        if (asks && album.linkedRemoteAlbumId == null) {
+          await _remoteAlbumRepository.forgetLinked(album.id);
+        }
         await _processLocalAlbum(album, ownerId);
       }
     } catch (error, stackTrace) {
@@ -134,7 +167,7 @@ class SyncLinkedAlbumService {
 
     if (existingRemoteAlbum != null) {
       return _linkToExistingRemoteAlbum(localAlbum, existingRemoteAlbum);
-    } else {
+    } else if (!await _remoteAlbumRepository.wasLinked(localAlbum.id)) {
       return _createAndLinkNewRemoteAlbum(localAlbum);
     }
   }

@@ -47,7 +47,7 @@ void main() {
     when(() => assets.deleteLocal(any())).thenAnswer((call) async => (call.positionalArguments.first as List).length);
     nativeSync = MockNativeSyncApi();
     final localAssets = LocalAssetRepository(ctx.db);
-    copies = PhoneCopies(localAssets, storage, assets, PhoneFiles(localAssets, nativeSync));
+    copies = PhoneCopies(localAssets, storage, assets, PhoneFiles(localAssets, nativeSync), nativeSync);
   });
 
   tearDown(() async {
@@ -106,7 +106,7 @@ void main() {
       (keep: 'keep', remove: ['same', 'edited', 'missing', 'keep']),
       (keep: 'missing', remove: ['same']),
     ]);
-    expect(gone, 1);
+    expect(gone, (gone: 1, changed: 0, unread: 1));
     verify(() => assets.deleteLocal(['same'])).called(1);
   });
 
@@ -123,8 +123,54 @@ void main() {
     final gone = await copies.merge([
       for (final n in [1, 2, 3]) (keep: 'keep $n', remove: ['copy $n']),
     ]);
-    expect(gone, 1);
+    expect(gone, (gone: 1, changed: 2, unread: 0));
     verify(() => assets.deleteLocal(['copy 3'])).called(1);
+  });
+
+  test('a copy that is backed up is kept before others, and a favorite stays one', () async {
+    final chosen = await ctx.newLocalAlbum(name: 'WhatsApp Images', backupSelection: .selected);
+    final camera = await ctx.newLocalAlbum(name: 'Camera', backupSelection: .excluded);
+    await ctx.newLocalAsset(id: '1', checksum: 'same', type: .image, isFavorite: true);
+    await ctx.newLocalAsset(id: '2', checksum: 'same', type: .image, isFavorite: false);
+    await ctx.newLocalAlbumAsset(albumId: camera.id, assetId: '1');
+    await ctx.newLocalAlbumAsset(albumId: chosen.id, assetId: '2');
+    expect((await copies.find()).single.map((copy) => copy.asset.id), ['2', '1']);
+
+    // the person wants the other one: it would never be sent
+    expect(
+      await copies.outsideBackup([
+        (keep: '1', remove: ['2']),
+      ]),
+      {'1'},
+    );
+    expect(
+      await copies.outsideBackup([
+        (keep: '2', remove: ['1']),
+      ]),
+      isEmpty,
+    );
+    final user = await ctx.newUser();
+    await ctx.newRemoteAsset(ownerId: user.id, checksum: 'same');
+    expect(
+      await copies.outsideBackup([
+        (keep: '1', remove: ['2']),
+      ]),
+      isEmpty,
+      reason: 'Drime has it',
+    );
+
+    for (final id in ['1', '2']) {
+      storage.files[id] = File('${directory.path}/$id')..writeAsBytesSync([1]);
+    }
+    var mayLike = false;
+    when(() => nativeSync.setFavorites(any(), any(), any())).thenAnswer((_) async => mayLike);
+    final work = [
+      (keep: '2', remove: ['1']),
+    ];
+    expect(await copies.merge(work), (gone: 0, changed: 1, unread: 0));
+    mayLike = true;
+    expect(await copies.merge(work), (gone: 1, changed: 0, unread: 0));
+    verify(() => nativeSync.setFavorites(['2'], [], true)).called(2);
   });
 
   test('the files behind a photo are found by content, in every folder', () async {

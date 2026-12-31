@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
 import 'package:immich_mobile/drime/drime_proof.dart';
@@ -118,6 +119,34 @@ void main() {
       for (final asset in await freed.get(remoteIds)) asset.remoteId: asset.copyId,
     };
 
+    test('one whose original is nowhere any more is shown as a photo', () async {
+      phone.files.addAll({
+        '11': _file('A (Drime preview).jpg', first),
+        '12': _file('B (Drime preview).jpg', first),
+        '13': _file('C (Drime preview).jpg', first),
+        '14': _file('D (Drime preview).jpg', first),
+        '15': _file('E (Drime preview).jpg', first),
+      });
+      await free('1', 'r1', 'A.jpg', first, copyId: '11');
+      await free('2', 'r2', 'B.jpg', first, copyId: '12');
+      await free('3', 'r3', 'C.jpg', first, copyId: '13');
+      // sent again under another number
+      await context.newRemoteAsset(ownerId: userId, checksum: 'sum r2');
+      // without a record, in Drime's trash
+      await newDrimePhoto('r4', 'D.jpg', first);
+      await (context.db.remoteAssetEntity.update()..where((row) => row.id.equals('r4'))).write(
+        RemoteAssetEntityCompanion(deletedAt: Value(second)),
+      );
+
+      await sut.tidy();
+      expect(await sut.showAlone(gone: {'r1', 'r2'}, knowsAll: false), isTrue);
+      expect(phone.shown, {'11'});
+      expect(await sut.showAlone(gone: {'r1', 'r2'}, knowsAll: true), isTrue);
+      expect(phone.shown, {'11', '15'});
+      expect(await sut.showAlone(gone: {'r1', 'r2'}, knowsAll: true), isFalse);
+      expect(await recorded(['r4']), isEmpty);
+    });
+
     test('two photos of the same name', () async {
       phone.files.addAll({
         '11': _file('IMG_1 (Drime preview).jpg', first),
@@ -216,6 +245,15 @@ void main() {
 }) => (file: SmallCopyFile(id: '', name: name, size: 5, taken: taken.millisecondsSinceEpoch), state: state);
 
 class _Phone extends Fake implements SmartApi {
+  var shown = <String>{};
+
+  @override
+  Future<bool> showCopies(List<String> ids) async {
+    final isNews = !setEquals(shown, ids.toSet());
+    shown = ids.toSet();
+    return isNews;
+  }
+
   final files = <String, ({SmallCopyFile file, SmallCopyState state})>{};
   final trashed = <String, ({SmallCopyFile file, SmallCopyState state})>{};
 

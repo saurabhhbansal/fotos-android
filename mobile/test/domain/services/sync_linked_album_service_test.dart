@@ -77,6 +77,7 @@ void main() {
       when(
         () => albumApi.addAssets(remoteAlbum.id, ['asset-1'], abortTrigger: cancellation.future),
       ).thenAnswer((_) async => (added: ['asset-1'], failed: <String>[]));
+      when(() => remoteAlbums.rememberLinked(localAlbum.id, remoteAlbum.id)).thenAnswer((_) async {});
 
       await sut.syncLinkedAlbums('user-1', cancellation: cancellation);
 

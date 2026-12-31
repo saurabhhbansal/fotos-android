@@ -10,6 +10,7 @@ import 'package:immich_mobile/data/db/main/table/local/backup_issue.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/backup_rules.dart';
+import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.drift.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 
@@ -42,6 +43,7 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
   ///
   /// Unsupported assets that are not on the server are left out, and what was deleted there ([watchDeletedInDrime]).
   Future<({int total, int remainder, int processing})> getAllCounts(String userId) async {
+    // (a small copy without its original is shown, but it is not the original)
     const sql = '''
         SELECT
         COUNT(*) AS total_count,
@@ -60,6 +62,7 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
                 AND la.backup_selection = ?2
         )
         AND (lae.unsupported = 0 OR rae.id IS NOT NULL)
+        AND lae.name NOT LIKE '%${SmallCopies.marker}%'
         AND (rae.id IS NOT NULL OR NOT EXISTS (
             SELECT 1 FROM backed_up_asset_entity bu WHERE bu.account_id = ?1 AND bu.checksum = lae.checksum
         ))
@@ -194,6 +197,7 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
                 ),
             ) &
             (wasThere ? hasBeenThere : hasBeenThere.not()) &
+            lae.name.like('%${SmallCopies.marker}%').not() &
             lae.id.isNotInQuery(_getExcludedSubquery());
       })
       ..where((lae) => withUnsupported ? const Constant(true) : lae.unsupported.equals(false))

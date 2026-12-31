@@ -17,6 +17,7 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
+import 'package:immich_mobile/services/keep_awake.dart';
 import 'package:immich_mobile/utils/bytes_units.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_mobile/widgets/sharing/shared_report.dart';
@@ -54,7 +55,25 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
   @override
   void initState() {
     super.initState();
-    unawaited(_do(() => _drime.share(widget.album.id)));
+    unawaited(_open());
+  }
+
+  /// A copying that is going on, begun when the page was open before, is followed again.
+  Future<void> _open() async {
+    await _do(() => _drime.share(widget.album.id));
+    if (!mounted || _sharing?.copying == null) {
+      return;
+    }
+    await _do(() async {
+      await _copy(isPlain: false);
+      return _sharing!;
+    });
+  }
+
+  @override
+  void dispose() {
+    KeepAwake.set(this, isOn: false);
+    super.dispose();
   }
 
   /// Does one step after the other and shows what came of it.
@@ -88,12 +107,18 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
     }
     setState(() {
       _isBusy = false;
-      _job = null;
+      _setJob(null);
       _progress = null;
       _sharing = sharing ?? _sharing;
       _problem = problem ?? _problem;
     });
     return isDone;
+  }
+
+  /// The screen stays on while an album is copied.
+  void _setJob(String? job) {
+    _job = job;
+    KeepAwake.set(this, isOn: job != null);
   }
 
   Future<AlbumSharing> _act(String action, [Map<String, Object?> how = const {}]) =>
@@ -104,12 +129,13 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
     final sharing = _sharing!;
     // (an empty one is looked at again: there has to be something to show)
     final isFilled = sharing.missing == 0 && sharing.photos != 0;
-    if (sharing.album != null && (isFilled || SharedAlbums.isId(widget.album.id))) {
+    final running = sharing.copying;
+    if (running == null && sharing.album != null && (isFilled || SharedAlbums.isId(widget.album.id))) {
       return;
     }
-    final job = DrimeOAuth.random();
+    final job = running ?? DrimeOAuth.random();
     _isCancelled = false;
-    setState(() => _job = job);
+    setState(() => _setJob(job));
     final copied = await _drime.copyAlbum(
       widget.album.id,
       isPlain: isPlain,
@@ -122,7 +148,7 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
     );
     if (mounted) {
       setState(() {
-        _job = null;
+        _setJob(null);
         _sharing = copied.sharing;
         _problem = copied.problem;
       });
@@ -149,6 +175,7 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
     missing: _sharing?.missing ?? 0,
     bytes: _sharing?.bytes ?? 0,
     isListed: done.isListed,
+    letsAdd: done.letsAdd,
   );
 
   Future<bool> _confirm(String title, String content) async =>
@@ -161,7 +188,7 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
   Future<void> _invite() async {
     final invitation = await showDialog<({String email, bool canEdit})>(
       context: context,
-      builder: (_) => const _InviteDialog(),
+      builder: (_) => _InviteDialog(canEdit: _sharing?.letsAdd ?? false),
     );
     if (invitation == null || !mounted) {
       return;
@@ -195,6 +222,12 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
   Future<void> _unlink() async {
     if (await _confirm(context.t.share_album_link_off, context.t.share_album_link_off_confirm)) {
       await _do(() async => _with(await _act('unlink')));
+    }
+  }
+
+  Future<void> _remove(AlbumMember person) async {
+    if (await _confirm(context.t.share_album_remove_person, context.t.share_album_remove_person_confirm)) {
+      await _do(() async => _with(await _act('remove', {'person': person.id})));
     }
   }
 
@@ -419,9 +452,25 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
       ListTile(
         leading: const Icon(Icons.person_add_rounded),
         title: Text(context.t.invite_people),
-        subtitle: sharing.people.isEmpty ? Text(context.t.share_album_invite_first) : null,
+        subtitle: !sharing.arePeopleKnown
+            ? Text(context.t.share_album_people_unknown)
+            : sharing.people.isEmpty
+            ? Text(context.t.share_album_invite_first)
+            : null,
         enabled: !_isBusy,
         onTap: _invite,
+      )
+    else if (!sharing.arePeopleKnown)
+      ListTile(title: Text(context.t.share_album_people_unknown)),
+    if (sharing.isMine && sharing.album != null)
+      SwitchListTile(
+        secondary: const Icon(Icons.add_photo_alternate_outlined),
+        title: Text(context.t.share_album_all_can_add),
+        subtitle: Text(context.t.share_album_all_can_add_about),
+        value: sharing.letsAdd,
+        onChanged: _isBusy || !sharing.arePeopleKnown
+            ? null
+            : (value) => unawaited(_do(() async => _with(await _act('permitAll', {'canEdit': value})))),
       ),
     for (final person in sharing.people)
       ListTile(
@@ -436,7 +485,8 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
         ),
         trailing: _buildPersonMenu(context, person, isMine: sharing.isMine),
       ),
-    if (sharing.isMine && sharing.people.isNotEmpty)
+    // (without a list of the people the answer says how it can be stopped)
+    if (sharing.isMine && sharing.album != null && (sharing.people.isNotEmpty || !sharing.arePeopleKnown))
       ListTile(
         leading: Icon(Icons.block_rounded, color: context.colorScheme.error),
         title: Text(context.t.share_album_stop),
@@ -469,7 +519,7 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
             ),
           if (isMine)
             PopupMenuItem(
-              value: () => unawaited(_do(() async => _with(await _act('remove', {'person': person.id})))),
+              value: () => unawaited(_remove(person)),
               child: Text(context.t.remove_user),
             ),
           if (person.number case final number?)
@@ -483,7 +533,10 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
 }
 
 class _InviteDialog extends StatefulWidget {
-  const _InviteDialog();
+  /// The first choice
+  final bool canEdit;
+
+  const _InviteDialog({required this.canEdit});
 
   @override
   State<_InviteDialog> createState() => _InviteDialogState();
@@ -491,7 +544,7 @@ class _InviteDialog extends StatefulWidget {
 
 class _InviteDialogState extends State<_InviteDialog> {
   final _email = TextEditingController();
-  bool _canEdit = false;
+  late bool _canEdit = widget.canEdit;
 
   @override
   void dispose() {

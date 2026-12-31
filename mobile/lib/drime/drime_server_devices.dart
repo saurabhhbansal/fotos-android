@@ -188,7 +188,9 @@ extension _Devices on DrimeServer {
           if (_isOpen(item) &&
               _visibility(item) == _timeline &&
               choice != null &&
-              DrimeDevices.choiceOf(item.folder ?? '', choices)?.id == id)
+              (item.copies.isEmpty ? [item.folder ?? ''] : item.folders).any(
+                (folder) => DrimeDevices.choiceOf(folder, choices)?.id == id,
+              ))
             DrimeServer.assetId(item.entry.id),
       ],
     };

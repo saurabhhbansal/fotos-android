@@ -8,6 +8,7 @@ import 'package:immich_mobile/domain/services/memory.service.dart';
 import 'package:immich_mobile/domain/services/remote_album.service.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/asset_viewer.page.dart';
+import 'package:immich_mobile/providers/album_talk.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart' as beta_asset_provider;
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
@@ -135,7 +136,7 @@ class DeepLinkService {
   Future<PageRouteInfo?> _buildActivityDeepLink(String albumId) async {
     final album = await _betaRemoteAlbumService.get(albumId);
 
-    if (album == null || album.isActivityEnabled == false) {
+    if (!canTalk(album)) {
       return null;
     }
 

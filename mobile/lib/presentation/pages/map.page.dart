@@ -11,7 +11,10 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 class MapPage extends StatelessWidget {
   final LatLng? initialLocation;
 
-  const MapPage({super.key, this.initialLocation});
+  /// What to show at first, for the map of an album
+  final LatLngBounds? initialBounds;
+
+  const MapPage({super.key, this.initialLocation, this.initialBounds});
 
   Future<void> onSettingsPressed(BuildContext context) {
     return showModalBottomSheet(
@@ -29,7 +32,7 @@ class MapPage extends StatelessWidget {
       extendBodyBehindAppBar: true,
       body: Stack(
         children: [
-          MapView(initialLocation: initialLocation),
+          MapView(initialLocation: initialLocation, initialBounds: initialBounds),
           Positioned(
             left: 20,
             top: 70,
@@ -45,21 +48,23 @@ class MapPage extends StatelessWidget {
               ),
             ),
           ),
-          Positioned(
-            right: 20,
-            top: 70,
-            child: IconButton.filled(
-              color: Colors.white,
-              onPressed: () => onSettingsPressed(context),
-              icon: const Icon(Icons.more_vert_rounded),
-              style: IconButton.styleFrom(
-                padding: const EdgeInsets.all(8),
-                backgroundColor: Colors.indigo,
-                shadowColor: Colors.black26,
-                elevation: 4,
+          // (what is set there doesn't apply to an album)
+          if (initialBounds == null)
+            Positioned(
+              right: 20,
+              top: 70,
+              child: IconButton.filled(
+                color: Colors.white,
+                onPressed: () => onSettingsPressed(context),
+                icon: const Icon(Icons.more_vert_rounded),
+                style: IconButton.styleFrom(
+                  padding: const EdgeInsets.all(8),
+                  backgroundColor: Colors.indigo,
+                  shadowColor: Colors.black26,
+                  elevation: 4,
+                ),
               ),
             ),
-          ),
         ],
       ),
     );

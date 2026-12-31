@@ -5,8 +5,6 @@ import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
-import 'package:immich_mobile/domain/models/settings_key.dart';
-import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/platform/local_image_api.g.dart';
 import 'package:immich_mobile/presentation/widgets/images/image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/images/local_image_provider.dart';
@@ -150,14 +148,13 @@ void main() {
     });
   });
 
-  group('LocalFullImageProvider with load original', () {
+  group('LocalFullImageProvider in full sharpness', () {
     const api = 'dev.flutter.pigeon.immich_mobile.LocalImageApi';
 
-    testWidgets('skips the original when the preview is already full size', (tester) async {
+    testWidgets('asks for nothing more when the first picture is already full size', (tester) async {
       final context = await PresentationContext.create();
       addTearDown(context.dispose);
       addTearDown(PaintingBinding.instance.imageCache.clear);
-      await SettingsRepository.instance.write(SettingsKey.imageLoadOriginal, true);
       final requests = <(Object?, Object?)>[];
       tester.binding.defaultBinaryMessenger
         ..setMockDecodedMessageHandler<Object?>(
@@ -182,6 +179,7 @@ void main() {
         isAnimated: false,
         width: 4,
         height: 4,
+        isSharp: true,
       );
 
       final stream = provider.resolve(ImageConfiguration.empty);
@@ -193,8 +191,8 @@ void main() {
       }
       stream.removeListener(listener);
 
-      // the original is the only request without a size
-      expect(requests, isNot(contains((0, 0))));
+      // (only the sharp picture is asked for without a height)
+      expect(requests.where((request) => request.$2 == 0), isEmpty);
       // closing it keeps the image cached, so the load counted as finished
       expect(PaintingBinding.instance.imageCache.statusForKey(provider).tracked, isTrue);
     });
@@ -203,7 +201,6 @@ void main() {
       final context = await PresentationContext.create();
       addTearDown(context.dispose);
       addTearDown(PaintingBinding.instance.imageCache.clear);
-      await SettingsRepository.instance.write(SettingsKey.imageLoadOriginal, true);
       final imageCache = PaintingBinding.instance.imageCache;
       final (thumbnail, preview) = (await tester.runAsync(
         () async => (await createTestImage(), await createTestImage(width: 5121, height: 5121)),
@@ -215,7 +212,6 @@ void main() {
         isAnimated: false,
         width: 5121,
         height: 5121,
-        previewOnly: true,
       );
       const provider = LocalFullImageProvider(
         id: 'asset-1',
@@ -224,6 +220,7 @@ void main() {
         isAnimated: false,
         width: 5121,
         height: 5121,
+        isSharp: true,
       );
       final previewListener = ImageStreamListener((image, _) => image.dispose());
       late int shownWidth;

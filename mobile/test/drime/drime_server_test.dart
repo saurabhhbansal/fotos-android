@@ -26,6 +26,7 @@ import 'package:immich_mobile/drime/smart/analysis_copy.dart';
 import 'package:immich_mobile/drime/smart/analysis_parts.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
+import 'package:immich_mobile/drime/smart_album.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
@@ -75,6 +76,7 @@ void main() {
   FakeLooker? looker;
   bool? mayFindPeople = true;
   late FakePhone phone;
+  var phoneDates = <String, DateTime>{};
 
   /// The ID of this device; null: nothing is kept of the analysis
   String? deviceId;
@@ -92,6 +94,7 @@ void main() {
         device: 'Galaxy S25',
         model: 'samsung SM-S931B',
         deviceId: () async => deviceId ?? 'this-phone',
+        phoneDates: () => phoneDates,
         directory: directory,
         now: () => now,
       ),
@@ -827,12 +830,43 @@ void main() {
       expect(assets['IMG_8.MOV'].visibility, AssetVisibility.timeline);
     });
 
-    test('files with the same content, or without a hash, are all there', () async {
+    test('a video of any kind is the motion of a photo with its name and time, a long or later one is not', () async {
+      final taken = DateTime.utc(2025);
+      drime.file('IMG_7.HEIC', iPhone, [1], taken: taken);
+      final motion = drime.file('IMG_7.mp4', drime.folder('Paris', iPhone), [2], mime: 'video/mp4', taken: taken);
+      drime.file('IMG_8.HEIC', iPhone, [3], taken: taken);
+      drime.file('IMG_8.MOV', iPhone, [4], mime: 'video/quicktime', taken: taken.add(const Duration(minutes: 3)));
+      await syncNow();
+      final assets = await appAssets();
+      expect(assets['IMG_7.HEIC'].livePhotoVideoId, DrimeServer.assetId(motion.id));
+      expect(assets['IMG_7.mp4'].visibility, AssetVisibility.hidden);
+      expect(assets['IMG_8.HEIC'].livePhotoVideoId, isNull);
+      expect(assets['IMG_8.MOV'].visibility, AssetVisibility.timeline);
+    });
+
+    test('files with the same content are one photo, those without a hash are all there', () async {
       drime.file('a.jpg', iPhone, [1]);
       drime.file('b.jpg', drime.folder('Other', root), [1]);
       drime.file('c.jpg', iPhone, [1], hashed: false);
       await syncNow();
-      expect((await appAssets()).keys, unorderedEquals(['a.jpg', 'b.jpg', 'c.jpg']));
+      expect((await appAssets()).keys, unorderedEquals(['a.jpg', 'c.jpg']));
+    });
+
+    test('the same picture with another motion is another Live Photo', () async {
+      final other = drime.folder('Other', root);
+      final taken = DateTime.utc(2025);
+      drime.file('IMG_1.HEIC', iPhone, [1], taken: taken);
+      drime.file('IMG_1.MOV', iPhone, [2], mime: 'video/quicktime', taken: taken);
+      drime.file('IMG_2.HEIC', other, [1], taken: taken);
+      drime.file('IMG_2.MOV', other, [3], mime: 'video/quicktime', taken: taken);
+      drime.file('IMG_3.HEIC', other, [1], taken: taken);
+      drime.file('IMG_3.MOV', other, [2], mime: 'video/quicktime', taken: taken);
+      await syncNow();
+      final assets = await appAssets();
+      expect([
+        for (final MapEntry(:key, :value) in assets.entries)
+          if (value.visibility == AssetVisibility.timeline) key,
+      ], unorderedEquals(['IMG_1.HEIC', 'IMG_2.HEIC']));
     });
 
     test('several pages, a busy Drime and a slow one', () async {
@@ -1256,6 +1290,57 @@ void main() {
       expect((await appAssets())['a.jpg'].deletedAt, isNull);
     });
 
+    test('the date of the phone counts, also for a freed photo, until the person corrects it', () async {
+      final undated = drime.file('chat.jpg', iPhone, [1]);
+      final zone = drime.file('IMG_1.HEIC', iPhone, [2], taken: DateTime.utc(2024, 7, 1, 18, 30));
+      final same = drime.file('IMG_2.HEIC', iPhone, [3], taken: DateTime.utc(2024, 7, 1, 18, 30, 5, 250));
+      phoneDates = {
+        DrimeItem.toBase64(undated.sha): DateTime.utc(2023, 5, 6, 7),
+        DrimeItem.toBase64(zone.sha): DateTime.utc(2024, 7, 1, 13),
+        DrimeItem.toBase64(same.sha): DateTime.utc(2024, 7, 1, 18, 30, 5),
+      };
+      addTearDown(() => phoneDates = {});
+      await syncNow();
+      Future<DateTime> taken(String name) async => ((await appAssets())[name].createdAt as DateTime).toUtc();
+      expect(await taken('chat.jpg'), DateTime.utc(2023, 5, 6, 7));
+      expect(await taken('IMG_1.HEIC'), DateTime.utc(2024, 7, 1, 13));
+      expect(await taken('IMG_2.HEIC'), DateTime.utc(2024, 7, 1, 18, 30, 5, 250));
+
+      await call('PATCH', '/assets', {
+        'ids': [id(undated)],
+        'dateTimeOriginal': '2020-01-02T03:04:05.000Z',
+      });
+      await syncNow();
+      expect(await taken('chat.jpg'), DateTime.utc(2020, 1, 2, 3, 4, 5));
+    });
+
+    test('another form of a photo of this phone is no second photo', () async {
+      final taken = DateTime.utc(2024, 7, 1, 13);
+      final other = drime.folder('Google Photos', root);
+      final photo = drime.file('IMG_1.HEIC', iPhone, [1], taken: taken);
+      final form = drime.file('IMG_E1 (1).JPG', other, [2], taken: taken.add(const Duration(hours: 2)));
+      drime.file('IMG_1.JPG', other, [3], taken: taken.add(const Duration(minutes: 5)));
+      final second = drime.file('IMG_1 (2).HEIC', iPhone, [5], taken: taken);
+      await syncNow();
+      expect(await appAssets(), hasLength(4), reason: 'photos of nobody here are left alone');
+
+      phoneDates = {DrimeItem.toBase64(photo.sha): taken, DrimeItem.toBase64(second.sha): taken};
+      addTearDown(() => phoneDates = {});
+      await syncNow();
+      expect(
+        (await appAssets()).keys,
+        unorderedEquals(['IMG_1.HEIC', 'IMG_1 (2).HEIC', 'IMG_1.JPG']),
+        reason: 'what was taken at another time and both files of the phone stay',
+      );
+
+      await api.assetsApi.deleteAssets(AssetBulkDeleteDto(ids: [id(photo)]));
+      expect((photo.trashed, form.trashed, second.trashed), (true, true, false));
+      phoneDates.remove(DrimeItem.toBase64(photo.sha));
+      await syncNow();
+      await api.trashApi.restoreAssets(BulkIdsDto(ids: [id(photo)]));
+      expect((photo.trashed, form.trashed), (false, false));
+    });
+
     test('several photos keep their distance and their time zone when their dates move', () async {
       final first = DateTime.utc(2024, 5, 5, 10, 0, 7);
       final photos = [
@@ -1345,6 +1430,58 @@ void main() {
       expect(await ctx.db.select(ctx.db.remoteAlbumEntity).get(), isEmpty);
       expect(await ctx.db.select(ctx.db.remoteAlbumAssetEntity).get(), isEmpty);
       expect(await appAssets(), hasLength(3));
+    });
+
+    test('a photo that was sent again stays in its album, with its caption', () async {
+      final photo = drime.file('a.jpg', iPhone, [1, 2]);
+      final other = drime.file('b.jpg', iPhone, [3]);
+      await syncNow();
+      final album = (await api.albumsApi.createAlbum(
+        CreateAlbumDto(albumName: 'Lake', assetIds: Optional.present([id(photo), id(other)])),
+      ))!;
+      await api.assetsApi.updateAsset(id(photo), UpdateAssetDto(description: const Optional.present('Boat')));
+      await syncNow();
+
+      drime.files.remove(photo.id);
+      final again = drime.file('a.jpg', iPhone, [1, 2]);
+      now = now.add(const Duration(hours: 1));
+      await syncNow();
+      Future<List<String>> members() async =>
+          (await ctx.db.select(ctx.db.remoteAlbumAssetEntity).get()).map((row) => row.assetId).toList();
+      expect(await members(), unorderedEquals([id(again), id(other)]));
+      expect((await api.assetsApi.getAssetInfo(id(again)))!.exifInfo.orElse(null)?.description.orElse(null), 'Boat');
+
+      // taken out under the new number, it does not come back under the old one
+      await api.albumsApi.removeAssetFromAlbum(album.id, BulkIdsDto(ids: [id(again)]));
+      await syncNow();
+      expect(await members(), [id(other)]);
+    });
+
+    test('a photo that is in Drime twice is hidden, deleted and restored as one', () async {
+      final photo = drime.file('a.jpg', iPhone, [1, 2]);
+      final copy = drime.file('a.jpg', drime.folder('Other', root), [1, 2]);
+      await syncNow();
+      expect(await appAssets(), hasLength(1));
+
+      await call('PATCH', '/assets', {
+        'ids': [id(photo)],
+        'visibility': 'locked',
+      });
+      await syncNow();
+      expect((await appAssets()).values.single.visibility, AssetVisibility.locked);
+      await unlock();
+      await call('PATCH', '/assets', {
+        'ids': [id(photo)],
+        'visibility': 'timeline',
+      });
+      await syncNow();
+      expect((await appAssets()).values.single.visibility, AssetVisibility.timeline);
+
+      await api.assetsApi.deleteAssets(AssetBulkDeleteDto(ids: [id(photo)]));
+      expect((photo.trashed, copy.trashed), (true, true));
+      await syncNow();
+      await api.trashApi.restoreAssets(BulkIdsDto(ids: [id(photo)]));
+      expect((photo.trashed, copy.trashed), (false, false));
     });
 
     test('notes of an iPhone: a second copy, whole seconds and a caption that was taken away', () async {
@@ -1626,7 +1763,7 @@ void main() {
 
     test('search by name, kind, favourite and caption', () async {
       final beach = drime.file('beach.jpg', iPhone, [1]);
-      drime.file('beach.mp4', iPhone, [2], mime: 'video/mp4');
+      drime.file('beach walk.mp4', iPhone, [2], mime: 'video/mp4');
       final hidden = drime.file('beach 2.jpg', iPhone, [3]);
       await syncNow();
       await call('PATCH', '/assets', {
@@ -1642,9 +1779,9 @@ void main() {
           (await api.searchApi.searchAssets(wanted))!.assets.items.map((item) => item.originalFileName).toList();
       expect(
         await find(MetadataSearchDto(originalFileName: const Optional.present('BEACH'))),
-        unorderedEquals(['beach.jpg', 'beach.mp4']),
+        unorderedEquals(['beach.jpg', 'beach walk.mp4']),
       );
-      expect(await find(MetadataSearchDto(type: const Optional.present(AssetTypeEnum.VIDEO))), ['beach.mp4']);
+      expect(await find(MetadataSearchDto(type: const Optional.present(AssetTypeEnum.VIDEO))), ['beach walk.mp4']);
       expect(await find(MetadataSearchDto(isFavorite: const Optional.present(true))), ['beach.jpg']);
       expect(await find(MetadataSearchDto(description: const Optional.present('sun'))), ['beach.jpg']);
     });
@@ -1770,7 +1907,7 @@ void main() {
       final album = (await api.albumsApi.createAlbum(
         CreateAlbumDto(albumName: 'Summer', assetIds: Optional.present([id(second)])),
       ))!;
-      expect((await groups()).single.first, startsWith(id(second)), reason: 'the one there is more about');
+      expect((await groups()).single.first, startsWith(id(first)), reason: 'what is noted counts for both');
 
       expect(
         (await call({
@@ -1789,6 +1926,25 @@ void main() {
       );
       expect((await api.albumsApi.getAlbumInfo(album.id))!.assetCount, 1);
       expect(await groups(), isEmpty);
+    });
+
+    test('the one that stays takes the place of the others in their stack', () async {
+      await api.stacksApi.createStack(StackCreateDto(assetIds: [id(first), id(other)]));
+      await syncNow();
+      expect(
+        (await call({
+          'keep': id(second),
+          'remove': [id(first)],
+        })).statusCode,
+        200,
+      );
+      expect((first.trashed, second.trashed), (true, false));
+      await syncNow();
+      final assets = await appAssets();
+      final stack = await ctx.db.select(ctx.db.stackEntity).getSingle();
+      expect(stack.primaryAssetId, id(second));
+      expect((assets['IMG_1 copy.JPG'].stackId, assets['IMG_2.JPG'].stackId), (stack.id, stack.id));
+      expect(assets['IMG_1 copy.JPG'].visibility, AssetVisibility.timeline);
     });
 
     test('nothing goes when it is not the same, or Drime can’t confirm the copy that stays', () async {
@@ -1878,6 +2034,74 @@ void main() {
       final rows = await (ctx.db.select(ctx.db.remoteAlbumAssetEntity)..where((row) => row.albumId.equals(id))).get();
       return [for (final row in rows) row.assetId];
     }
+
+    test('iCloud albums that the iPhone copied to Drime are shown, and can only be looked at', () async {
+      final own = drime.folder('Fotos');
+      drime.folder('Shared', own);
+      final folder = drime.folder('Goa 2', drime.folder('Synced Albums', own));
+      final photo = drime.file('IMG_1.HEIC', folder, [1], mime: 'image/heic', taken: DateTime.utc(2026));
+      final motion = drime.file('IMG_1.MOV', folder, [2], mime: 'video/quicktime', taken: DateTime.utc(2026));
+      final later = drime.file('b.jpg', folder, [3], taken: DateTime.utc(2026));
+      drime.file('stranger.jpg', folder, [4], taken: DateTime.utc(2026));
+      Map<String, Object?> item(int entry, DateTime taken, {bool chosen = true, int? live}) => {
+        'lid': '$entry',
+        'taken': taken.millisecondsSinceEpoch / 1000,
+        'video': false,
+        'chosen': chosen,
+        'offset': 3600,
+        'entry': entry,
+        'liveEntry': live,
+      };
+      final notes = {
+        'version': 1,
+        'id': 'x',
+        'localID': 'y',
+        'title': 'Goa: together',
+        'everything': true,
+        'items': [
+          item(later.id, taken.add(const Duration(days: 1))),
+          item(photo.id, taken, live: motion.id),
+          item(999, taken),
+        ],
+      };
+      drime.file('fotos-album-sync.json', folder, utf8.encode(jsonEncode(notes)), mime: 'application/json');
+      await syncNow();
+      await server.shared.refresh(force: true);
+      await syncNow();
+
+      final album = (await ctx.db.select(ctx.db.remoteAlbumEntity).get()).single;
+      expect(album.name, 'Goa: together');
+      final users = await (ctx.db.select(
+        ctx.db.remoteAlbumUserEntity,
+      )..where((row) => row.albumId.equals(album.id))).get();
+      expect(
+        {for (final user in users) user.userId: user.role.name},
+        {SharedAlbums.icloudId: 'owner', DrimeServer.userId(7): 'viewer'},
+      );
+      expect(await appAlbum(album.id), unorderedEquals([photo.id, later.id].map(DrimeServer.assetId)));
+      final assets = await ctx.db.select(ctx.db.remoteAssetEntity).get();
+      final shown = assets.singleWhere((asset) => asset.name == 'IMG_1.HEIC');
+      expect((shown.createdAt.toUtc(), shown.livePhotoVideoId), (taken, DrimeServer.assetId(motion.id)));
+      final copy = DrimeEntry(id: photo.id, name: photo.name, type: 'image', hash: '', parentId: folder.id);
+      expect(server.shared.holds(copy), isTrue, reason: 'never a backup');
+
+      final files = drime.files.values.where((file) => file.parent == folder.id && !file.trashed).length;
+      for (final (method, path, body) in [
+        ('DELETE', '', const <String, Object?>{}),
+        ('PATCH', '', {'albumName': 'Mine'}),
+      ]) {
+        final request = http.Request(method, uri('/api/albums/${album.id}$path'))..body = jsonEncode(body);
+        expect((await client.send(request)).statusCode, isNot(anyOf(200, 204)));
+      }
+      final gone = await server.shared.remove(folder.id, [photo.id]);
+      expect(gone, isEmpty);
+      expect(drime.files.values.where((file) => file.parent == folder.id && !file.trashed), hasLength(files));
+      expect(folder.trashed, isFalse);
+
+      // the next start knows it before Drime was asked
+      final kept = jsonDecode(File('${directory.path}/shared-albums.json').readAsStringSync()) as Map<String, dynamic>;
+      expect(SharedAlbum.fromJson((kept['albums'] as List).single as Map<String, dynamic>).isSynced, isTrue);
+    });
 
     test('an album of the library is copied by Drime and shared, and is in no timeline', () async {
       final photo = drime.file('IMG_1.HEIC', phone, [1], mime: 'image/heic', taken: taken);
@@ -2029,6 +2253,136 @@ void main() {
       expect((await appAssets()).keys, ['a.jpg']);
       final albums = await ctx.db.select(ctx.db.remoteAlbumEntity).get();
       expect(albums.map((album) => album.id), [id]);
+    });
+
+    test('photos added at the same time all get their notes, and copying twice makes one album', () async {
+      final photos = [
+        for (var i = 0; i < 4; i++) drime.file('p$i.jpg', phone, [i, 9], taken: taken),
+      ];
+      final id = await album([photos.first]);
+      drime.delays['file-entries/duplicate'] = const Duration(milliseconds: 100);
+      final copies = await Future.wait([
+        share(id, 'copy', {'job': '1'}),
+        share(id, 'copy', {'job': '2'}),
+      ]);
+      expect(copies.map((copy) => copy['error']), [null, null]);
+      expect(drime.named('Goa'), hasLength(1));
+      final shared = (copies.first['state'] as Map)['album'] as String;
+      final folder = drime.named('Goa').single;
+      expect(inFolder(folder).where((file) => file.name == 'p0.jpg'), hasLength(1));
+
+      await Future.wait([
+        for (final photo in photos.skip(1))
+          share(shared, 'add', {
+            'ids': [DrimeServer.assetId(photo.id)],
+          }),
+      ]);
+      expect(inFolder(folder).where((file) => file.name.endsWith('.jpg')), hasLength(4));
+      final notes = inFolder(folder).singleWhere((file) => file.name.endsWith('.json'));
+      expect((jsonDecode(utf8.decode(notes.data)) as Map)['items'], hasLength(4));
+    });
+
+    test('one switch lets everybody add; only what one may remove is offered', () async {
+      final id = await album([
+        drime.file('a.jpg', phone, [1], taken: taken),
+      ]);
+      final shared = ((await share(id, 'copy', {'job': '1'}))['state'] as Map)['album'] as String;
+      await share(shared, 'invite', {'email': 'a@example.org'});
+      await share(shared, 'invite', {'email': 'b@example.org'});
+      final all = await share(shared, 'permitAll', {'canEdit': true});
+      expect([for (final person in all['people'] as List) person['canEdit']], [true, true]);
+      expect((await share(shared, 'show'))['letsAdd'], true);
+      await syncNow();
+      expect((await share(shared, 'removable'))['ids'], await appAlbum(shared));
+
+      final folder = drime.folder('Party');
+      drime.sharedWithMe.add(folder.id);
+      drime.file('theirs.jpg', folder, [5], taken: taken);
+      await server.shared.refresh(force: true);
+      final party = '00000000-0000-4000-8005-${folder.id.toRadixString(16).padLeft(12, '0')}';
+      await letIn(folder);
+      expect((await share(party, 'removable'))['ids'], isEmpty);
+    });
+
+    test('likes and comments are kept in Drime, and shown offline', () async {
+      final photos = [
+        for (var i = 0; i < 2; i++) drime.file('p$i.jpg', phone, [i, 9], taken: taken),
+      ];
+      final id = await album(photos);
+      final shared = ((await share(id, 'copy', {'job': '1'}))['state'] as Map)['album'] as String;
+      final copies = inFolder(drime.named('Goa').single).where((file) => file.name.endsWith('.jpg')).toList();
+      final ids = [for (final copy in copies) DrimeServer.assetId(copy.id)];
+      drime.say(copies.first, '👍🏽', user: 20);
+      drime.say(copies.last, 'Nice', user: 20);
+
+      final first = await share(shared, 'talk');
+      expect(first['problem'], null);
+      expect(
+        [for (final comment in first['comments'] as List) (comment['who'], comment['text'], comment['isMe'])],
+        [('Anna', null, false), ('Anna', 'Nice', false)],
+      );
+
+      List<Map> mine(Map answer) => [
+        for (final comment in answer['comments'] as List)
+          if (comment['isMe'] == true) comment as Map,
+      ];
+      final liked = mine(await share(shared, 'like', {'photos': ids, 'isOn': true}));
+      expect([liked.single['photo'], liked.single['text']], [ids.first, null], reason: 'one thumb for all of them');
+      expect(mine(await share(shared, 'like', {'photos': ids, 'isOn': true})), hasLength(1));
+      expect(mine(await share(shared, 'like', {'photos': ids, 'isOn': false})), isEmpty);
+      expect(drime.comments[copies.first.id], hasLength(1), reason: 'the thumb of somebody else stays');
+
+      final said = mine(await share(shared, 'comment', {'photo': ids.last, 'text': ' Hello\n\n\n\nthere '}));
+      expect(said.single['text'], 'Hello\n\nthere');
+      final theirs = (first['comments'] as List).last['id'];
+      await share(shared, 'uncomment', {'comment': theirs});
+      expect(drime.comments[copies.last.id], hasLength(2), reason: 'only own ones can be deleted');
+      expect(mine(await share(shared, 'uncomment', {'comment': said.single['id']})), isEmpty);
+
+      drime.failures['file-activities/${drime.named('Goa').single.id}'] = [500, 500];
+      expect((await share(shared, 'talk', {'force': true}))['comments'], hasLength(2));
+
+      Future<Map> about(int comment) async =>
+          jsonDecode(
+                (await client.post(
+                  uri('/api/drime/shared-hidden'),
+                  body: jsonEncode({'action': 'about', 'album': shared, 'asset': ids.last, 'comment': comment}),
+                )).body,
+              )
+              as Map;
+      final other = await about(theirs as int);
+      expect([other['person']['id'], other['person']['name'], other['isOwn']], [20, 'Anna', false]);
+      await hidden('hide', [('comment', theirs, 'Nice')]);
+      expect((await share(shared, 'talk'))['comments'], hasLength(1));
+      await hidden('hide', [('person', 20, 'Anna')]);
+      expect((await share(shared, 'talk'))['comments'], isEmpty);
+    });
+
+    test('who added what, by person and day', () async {
+      final folder = drime.folder('Party');
+      drime.sharedWithMe.add(folder.id);
+      drime.file('one.jpg', folder, [5], taken: taken);
+      drime.file('two.mp4', folder, [6], mime: 'video/mp4', taken: taken);
+      final id = await album([
+        drime.file('a.jpg', phone, [1], taken: taken),
+      ]);
+      final shared = ((await share(id, 'copy', {'job': '1'}))['state'] as Map)['album'] as String;
+      await server.shared.refresh(force: true);
+      await letIn(folder);
+      final all = (await share('', 'activity'))['events'] as List;
+      expect(all, hasLength(2));
+      final own = all.singleWhere((event) => event['album'] == shared) as Map;
+      expect([own['isMe'], own['photos'], own['videos']], [true, hasLength(1), 0]);
+      final party = all.singleWhere((event) => event['album'] != shared) as Map;
+      expect([party['isMe'], party['photos'], party['videos']], [false, hasLength(2), 1]);
+      expect((await share(shared, 'activity'))['events'], hasLength(1));
+    });
+
+    test('a new shared album starts empty', () async {
+      await syncNow();
+      final made = await share('', 'create', {'name': 'Weekend'});
+      expect(made['error'], null);
+      expect(drime.path(drime.named('Weekend').single), 'Fotos/Shared/Weekend');
     });
 
     test('an album of somebody else: what they allow, and leaving it', () async {
@@ -2545,6 +2899,22 @@ void main() {
       await api.peopleApi.updatePerson(id, PersonUpdateDto(isHidden: const Optional.present(true)));
       await syncNow();
       expect(await ctx.db.peopleDatabaseRepository.watchAll().first, isEmpty);
+    });
+
+    test('the text of a picture on the screen is read, and nothing of it is kept', () async {
+      Future<http.Response> read(int first, {int width = 2, int height = 1}) =>
+          client.post(uri('/api/drime/text?width=$width&height=$height'), body: [first, ...List.filled(7, 0)]);
+      await syncNow();
+      final response = await read(5);
+      expect(response.statusCode, 200);
+      final lines = jsonDecode(response.body)['lines'] as List;
+      expect([for (final line in lines) line['text']], ['HOTEL SUNRISE', 'Total 184.50']);
+      expect(lines.first['corners'], hasLength(8));
+      expect(server.index!.store.done(), isEmpty);
+      expect((await read(5, width: 3)).statusCode, 400);
+      expect((await read(5, width: 0)).statusCode, 400);
+      // nothing can be read
+      expect((await read(99)).statusCode, 500);
     });
 
     test('featured photos: nothing unwanted, hidden or not looked at yet', () async {
@@ -3427,6 +3797,29 @@ void main() {
       expect(await find({'country': 'Australia'}), ['b.mov']);
       expect(await find({'make': 'Samsung'}), ['a.jpg']);
       expect(await find({'make': 'Nobody'}), isEmpty);
+
+      // the rules of a smart album: all of them
+      Future<List<String>> fitting(List<SmartRule> rules) async {
+        final filters = SmartAlbum(id: '1', rules: rules).filters(DateTime(2026, 5, 10));
+        final response = await client.post(uri('/api/drime/find'), body: jsonEncode({'all': filters}));
+        final ids = (jsonDecode(response.body)['ids'] as List).toSet();
+        return [
+          for (final file in drime.files.values)
+            if (ids.contains(DrimeServer.assetId(file.id))) file.name,
+        ];
+      }
+
+      expect(await fitting(const [SmartRule(field: .photo)]), ['a.jpg', 'c.jpg']);
+      expect(await fitting(const [SmartRule(field: .video), SmartRule(field: .country, text: 'Australia')]), ['b.mov']);
+      expect(await fitting(const [SmartRule(field: .photo), SmartRule(field: .video)]), isEmpty);
+      expect(await fitting(const [SmartRule(field: .lastDays, days: 15)]), ['a.jpg', 'b.mov']);
+      expect(await fitting([SmartRule(field: .between, to: DateTime(2026, 4, 2))]), ['c.jpg']);
+      expect(await fitting(const [SmartRule(field: .filename, text: ' A.JP ')]), ['a.jpg']);
+      expect(await fitting(const [SmartRule(field: .kind, text: 'videos')]), ['b.mov']);
+      expect(await fitting(const [SmartRule(field: .live, isOn: false), SmartRule(field: .photo)]), ['a.jpg', 'c.jpg']);
+      expect(await fitting(const [SmartRule(isOn: false)]), hasLength(3));
+      expect(await fitting(const [SmartRule()]), isEmpty);
+      expect(await fitting(const [SmartRule(field: .city)]), isEmpty, reason: 'a rule left empty is none');
       final countries = await client.get(uri('/api/search/suggestions?type=country'));
       expect(jsonDecode(countries.body), ['Australia', 'India']);
       final cities = await client.get(uri('/api/search/suggestions?type=city&country=Australia'));

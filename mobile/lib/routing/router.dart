@@ -12,6 +12,7 @@ import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/drime/category_rules.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
+import 'package:immich_mobile/drime/smart_album.dart';
 import 'package:immich_mobile/models/folder/recursive_folder.model.dart';
 import 'package:immich_mobile/models/shared_link/shared_link.model.dart';
 import 'package:immich_mobile/models/upload/share_intent_attachment.model.dart';
@@ -42,6 +43,7 @@ import 'package:immich_mobile/pages/settings/sync_status.page.dart';
 import 'package:immich_mobile/pages/share_intent/share_intent.page.dart';
 import 'package:immich_mobile/presentation/pages/activities.page.dart';
 import 'package:immich_mobile/presentation/pages/album.page.dart';
+import 'package:immich_mobile/presentation/pages/album_folder.page.dart';
 import 'package:immich_mobile/presentation/pages/album_options.page.dart';
 import 'package:immich_mobile/presentation/pages/asset_selection_timeline.page.dart';
 import 'package:immich_mobile/presentation/pages/asset_troubleshoot.page.dart';
@@ -75,6 +77,7 @@ import 'package:immich_mobile/presentation/pages/recently_taken.page.dart';
 import 'package:immich_mobile/presentation/pages/remote_album.page.dart';
 import 'package:immich_mobile/presentation/pages/search/search.page.dart';
 import 'package:immich_mobile/presentation/pages/slideshow.page.dart';
+import 'package:immich_mobile/presentation/pages/smart_album.page.dart';
 import 'package:immich_mobile/presentation/pages/trash.page.dart';
 import 'package:immich_mobile/presentation/pages/trips.page.dart';
 import 'package:immich_mobile/presentation/pages/video.page.dart';
@@ -200,6 +203,9 @@ class AppRouter extends RootStackRouter {
     AutoRoute(page: PersonRoute.page, guards: [_authGuard]),
     AutoRoute(page: BackupOptionsRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: AlbumOptionsRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: SmartAlbumRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: SmartAlbumEditRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: AlbumFolderRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: MapRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: EditImageRoute.page),
     AutoRoute(page: ActivitiesRoute.page, guards: [_authGuard, _duplicateGuard]),

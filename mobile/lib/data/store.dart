@@ -1,7 +1,6 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/data_controller.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
-import 'package:immich_mobile/data/store/activity.dart';
 import 'package:immich_mobile/data/store/ocr.dart';
 import 'package:immich_mobile/data/store/passkey.dart';
 import 'package:immich_mobile/data/store/person.dart';
@@ -38,8 +37,6 @@ abstract final class Store {
   // ----
 
   static final people = PersonStore.instance;
-
-  static final activity = ActivityStore.instance;
 
   static final ocr = OcrStore.instance;
 

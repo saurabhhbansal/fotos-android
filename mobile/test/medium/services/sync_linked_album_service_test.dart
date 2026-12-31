@@ -1,4 +1,7 @@
+import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/data/db/main/table/local/asset.dart';
+import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/domain/services/sync_linked_album.service.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -6,7 +9,11 @@ import '../../infrastructure/repository.mock.dart';
 import '../../service.mocks.dart';
 import '../service_context.dart';
 
+class _FakeUser extends Fake implements UserDto {}
+
 void main() {
+  setUpAll(() => registerFallbackValue(_FakeUser()));
+
   late MediumServiceContext ctx;
   late MockAlbumApiRepository albumApi;
   late SyncLinkedAlbumService sut;
@@ -142,6 +149,76 @@ void main() {
       expect(await links(), [null]);
       verifyZeroInteractions(albumApi);
     });
+  });
+
+  test('a photo taken out of its album stays out, also when it comes with new ones', () async {
+    final user = await ctx.newUser();
+    final album = await ctx.newRemoteAlbum(name: 'Camera', ownerId: user.id);
+    final folder = await ctx.newLocalAlbum(name: 'Camera', backupSelection: .selected, linkedRemoteAlbumId: album.id);
+    Future<String> photo() async {
+      final local = await ctx.newLocalAsset();
+      await ctx.newLocalAlbumAsset(albumId: folder.id, assetId: local.id);
+      return (await ctx.newRemoteAsset(ownerId: user.id, checksum: local.checksum)).id;
+    }
+
+    when(
+      () => albumApi.addAssets(album.id, any()),
+    ).thenAnswer((call) async => (added: [...call.positionalArguments[1] as Iterable<String>], failed: <String>[]));
+    final first = await photo();
+    await sut.syncLinkedAlbums(user.id);
+    await ctx.db.remoteAlbumRepository.removeAssets(album.id, [first]);
+    final second = await photo();
+    await sut.syncLinkedAlbums(user.id);
+
+    final inAlbum = await ctx.db.remoteAlbumRepository.getAssets(album.id);
+    expect(inAlbum.map((asset) => asset.id), [second]);
+  });
+
+  test('an album that was deleted comes back only when it is asked for', () async {
+    final user = await ctx.newUser();
+    final folder = await ctx.newLocalAlbum(name: 'Camera', backupSelection: .selected);
+    final photo = await ctx.newLocalAsset();
+    await ctx.newLocalAlbumAsset(albumId: folder.id, assetId: photo.id);
+    final asset = await ctx.newRemoteAsset(ownerId: user.id, checksum: photo.checksum);
+    final album = await ctx.newRemoteAlbum(name: 'Camera', ownerId: user.id);
+    when(() => albumApi.addAssets(album.id, any())).thenAnswer((_) async => (added: [asset.id], failed: <String>[]));
+    await sut.syncLinkedAlbums(user.id);
+    await ctx.db.remoteAlbumRepository.deleteAlbum(album.id);
+
+    Future<void> manage({bool asks = false}) async =>
+        sut.manageLinkedAlbums(await ctx.db.localAlbumRepository.getBackupAlbums(), user.id, asks: asks);
+    await manage();
+    await manage();
+    verifyNever(() => albumApi.createDriftAlbum(any(), any(), assetIds: any(named: 'assetIds')));
+    expect(await ctx.db.remoteAlbumRepository.wasLinked(folder.id), true);
+    try {
+      await manage(asks: true);
+    } catch (_) {}
+    expect(await ctx.db.remoteAlbumRepository.wasLinked(folder.id), false, reason: 'the way is free for a new one');
+  });
+
+  test('photos put into an album before their backup join it as soon as Drime has them', () async {
+    final user = await ctx.newUser();
+    final album = await ctx.newRemoteAlbum(name: 'Goa', ownerId: user.id);
+    final sent = await ctx.newLocalAsset();
+    final waits = await ctx.newLocalAsset();
+    final albums = ctx.db.remoteAlbumRepository;
+    expect(await albums.hasWishes(), false);
+    await albums.addWishes(album.id, [sent.toDto(), waits.toDto()]);
+    expect(await albums.hasWishes(), true);
+    await sut.fulfilWishes(user.id);
+    verifyZeroInteractions(albumApi);
+
+    final asset = await ctx.newRemoteAsset(ownerId: user.id, checksum: sent.checksum);
+    when(
+      () => albumApi.addAssets(album.id, {asset.id}),
+    ).thenAnswer((_) async => (added: [asset.id], failed: <String>[]));
+    await sut.fulfilWishes(user.id);
+    expect((await albums.getAssets(album.id)).map((asset) => asset.id), [asset.id]);
+    expect((await albums.watchWishes(album.id).first).map((asset) => asset.id), [waits.id]);
+    await ctx.db.localAlbumRepository.getAll();
+    await ctx.db.localAssetEntity.deleteWhere((row) => row.id.equals(waits.id));
+    expect(await albums.hasWishes(), false, reason: 'the photo is gone from the phone');
   });
 
   group('manageLinkedAlbums', () {

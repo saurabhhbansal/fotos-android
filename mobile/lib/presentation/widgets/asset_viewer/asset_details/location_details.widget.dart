@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
@@ -9,8 +10,17 @@ import 'package:immich_mobile/extensions/theme_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/edit_location.action.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/sheet_tile.widget.dart';
+import 'package:immich_mobile/providers/infrastructure/asset_viewer/asset.provider.dart';
+import 'package:immich_mobile/repositories/permission.repository.dart';
 import 'package:immich_mobile/widgets/asset_viewer/detail_panel/exif_map.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
+
+/// Without this Android leaves the place out of every photo it hands over.
+final _mayReadPlaceProvider = FutureProvider.autoDispose<bool>(
+  (ref) async =>
+      await ref.watch(permissionRepositoryProvider).getStatus(DevicePermission.mediaLocation) ==
+      DevicePermissionStatus.granted,
+);
 
 class LocationDetails extends ConsumerStatefulWidget {
   final BaseAsset asset;
@@ -30,13 +40,20 @@ class _LocationDetailsState extends ConsumerState<LocationDetails> {
       return null;
     }
 
-    final cityName = exifInfo.city;
-    final stateName = exifInfo.state;
+    final names = [exifInfo.city, exifInfo.state ?? exifInfo.country].nonNulls;
+    return names.isEmpty ? null : names.join(', ');
+  }
 
-    if (cityName != null && stateName != null) {
-      return "$cityName, $stateName";
+  Future<void> _allowPlace(BaseAsset asset) async {
+    final permissions = ref.read(permissionRepositoryProvider);
+    final status = await permissions.request(DevicePermission.mediaLocation);
+    if (status == DevicePermissionStatus.permanentlyDenied) {
+      await permissions.openSettings();
     }
-    return null;
+    if (mounted) {
+      ref.invalidate(_mayReadPlaceProvider);
+      ref.invalidate(assetExifProvider(asset));
+    }
   }
 
   void _onMapCreated(MapLibreMapController controller) {
@@ -60,9 +77,15 @@ class _LocationDetailsState extends ConsumerState<LocationDetails> {
     final exifInfo = widget.exifInfo;
     final hasCoordinates = exifInfo?.hasCoordinates ?? false;
 
-    // Guard local assets
-    if (asset is! RemoteAsset) {
-      return const SizedBox.shrink();
+    if (asset is LocalAsset && !hasCoordinates) {
+      return exifInfo != null && ref.watch(_mayReadPlaceProvider).valueOrNull == false
+          ? SheetTile(
+              title: context.t.location_not_allowed,
+              titleStyle: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.onSurfaceSecondary),
+              leading: const Icon(Icons.location_off_outlined),
+              onTap: () => _allowPlace(asset),
+            )
+          : const SizedBox.shrink();
     }
 
     final editLocation = const EditLocationAction(source: .viewer).create(context, ref);
@@ -88,8 +111,8 @@ class _LocationDetailsState extends ConsumerState<LocationDetails> {
                 children: [
                   ExifMap(
                     exifInfo: exifInfo!,
-                    markerId: asset.id,
-                    markerAssetThumbhash: asset.thumbHash,
+                    markerId: asset.remoteId,
+                    markerAssetThumbhash: asset is RemoteAsset ? asset.thumbHash : null,
                     onMapCreated: _onMapCreated,
                   ),
                   const SizedBox(height: 16),

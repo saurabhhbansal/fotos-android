@@ -11,11 +11,13 @@ import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/models/albums/album_search.model.dart';
+import 'package:immich_mobile/presentation/widgets/album/album_folders.widget.dart';
 import 'package:immich_mobile/presentation/widgets/album/album_tile.dart';
 import 'package:immich_mobile/presentation/widgets/album/new_album_name_modal.widget.dart';
 import 'package:immich_mobile/presentation/widgets/bottom_sheet/base_bottom_sheet.widget.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
 import 'package:immich_mobile/providers/album/album_sort_by_options.provider.dart';
+import 'package:immich_mobile/providers/album_lists.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
@@ -30,22 +32,34 @@ import 'package:sliver_tools/sliver_tools.dart';
 
 typedef AlbumSelectorCallback = void Function(RemoteAlbum album);
 
-enum _AlbumChoice { all, ownLibrary, shared }
+enum _AlbumChoice { all, ownLibrary, shared, folder }
 
 /// The albums of the library and those shared through Drime.
 class AlbumSelector extends ConsumerStatefulWidget {
   final AlbumSelectorCallback onAlbumSelected;
   final Function? onKeyboardExpanded;
+  final String? _folder;
   final _AlbumChoice _choice;
 
-  const AlbumSelector({super.key, required this.onAlbumSelected, this.onKeyboardExpanded}) : _choice = .all;
+  const AlbumSelector({super.key, required this.onAlbumSelected, this.onKeyboardExpanded})
+    : _choice = .all,
+      _folder = null;
 
   /// For adding photos: only the albums of the library. What goes to other people is chosen in a list of its own, so that
   /// nobody takes the shared copy of an album for the album.
   const AlbumSelector.forAdding({super.key, required this.onAlbumSelected, this.onKeyboardExpanded})
-    : _choice = .ownLibrary;
+    : _choice = .ownLibrary,
+      _folder = null;
 
-  const AlbumSelector._shared({required this.onAlbumSelected}) : onKeyboardExpanded = null, _choice = .shared;
+  /// The albums in one folder
+  const AlbumSelector.inFolder(String this._folder, {super.key, required this.onAlbumSelected})
+    : onKeyboardExpanded = null,
+      _choice = .folder;
+
+  const AlbumSelector._shared({required this.onAlbumSelected})
+    : onKeyboardExpanded = null,
+      _folder = null,
+      _choice = .shared;
 
   @override
   ConsumerState<AlbumSelector> createState() => _AlbumSelectorState();
@@ -60,7 +74,7 @@ class _AlbumSelectorState extends ConsumerState<AlbumSelector> {
   List<RemoteAlbum> shownAlbums = [];
 
   AlbumFilter filter = const AlbumFilter(query: "", mode: QuickFilterMode.all);
-  AlbumSort sort = const AlbumSort(mode: AlbumSortMode.lastModified, isReverse: true);
+  AlbumSort sort = const AlbumSort(mode: AlbumSortMode.lastModified);
 
   @override
   void initState() {
@@ -70,7 +84,7 @@ class _AlbumSelectorState extends ConsumerState<AlbumSelector> {
       final albumConfig = ref.read(appConfigProvider).album;
 
       setState(() {
-        sort = AlbumSort(mode: albumConfig.sortMode, isReverse: albumConfig.isReverse);
+        sort = AlbumSort.of(albumConfig.sortMode, isReverse: albumConfig.isReverse);
         isGrid = albumConfig.isGrid;
       });
 
@@ -185,14 +199,26 @@ class _AlbumSelectorState extends ConsumerState<AlbumSelector> {
   @override
   Widget build(BuildContext context) {
     final userId = ref.watch(currentUserProvider.select((user) => user?.id));
-    final addable = widget._choice == .all
+    final addable = widget._choice == .all || widget._choice == .folder
         ? const <String>{}
         : ref.watch(addableSharedAlbumsProvider).valueOrNull ?? {};
+    final folders = ref.watch(albumFoldersProvider);
+    // a search, and a filter, look into the folders too
+    final isPlain = widget._choice == .all && (filter.query ?? '').isEmpty && filter.mode == .all;
+    final inFolders = {
+      for (final folder in folders)
+        if (isPlain || folder.id == widget._folder) ...folder.albums,
+    };
     final albums = switch (widget._choice) {
-      .all => shownAlbums,
+      .all => shownAlbums.where((album) => !inFolders.contains(album.id)).toList(),
+      .folder => shownAlbums.where((album) => inFolders.contains(album.id)).toList(),
       .ownLibrary => shownAlbums.where((album) => !SharedAlbums.isId(album.id)).toList(),
       .shared => shownAlbums.where((album) => addable.contains(album.id)).toList(),
     };
+
+    final onLongPress = widget._choice == .all || widget._choice == .folder
+        ? (RemoteAlbum album) => unawaited(moveAlbumToFolder(context, ref, album))
+        : null;
 
     // refilter and sort when albums change
     ref.listen(remoteAlbumProvider.select((state) => state.albums), (_, _) async {
@@ -228,9 +254,30 @@ class _AlbumSelectorState extends ConsumerState<AlbumSelector> {
             currentSortMode: sort.mode,
             currentIsReverse: sort.isReverse,
           ),
-          isGrid
-              ? _AlbumGrid(albums: albums, userId: userId, onAlbumSelected: widget.onAlbumSelected)
-              : _AlbumList(albums: albums, userId: userId, onAlbumSelected: widget.onAlbumSelected),
+          if (isPlain) const AlbumExtras(),
+          if (widget._choice == .folder && inFolders.isEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(context.t.album_folder_empty, textAlign: TextAlign.center),
+              ),
+            )
+          else if (isPlain && albums.isEmpty && shownAlbums.isNotEmpty)
+            const SliverToBoxAdapter(child: SizedBox(height: 64))
+          else
+            isGrid
+                ? _AlbumGrid(
+                    albums: albums,
+                    userId: userId,
+                    onAlbumSelected: widget.onAlbumSelected,
+                    onLongPress: onLongPress,
+                  )
+                : _AlbumList(
+                    albums: albums,
+                    userId: userId,
+                    onAlbumSelected: widget.onAlbumSelected,
+                    onLongPress: onLongPress,
+                  ),
         ],
       ),
     );
@@ -357,7 +404,7 @@ class _SortButtonState extends ConsumerState<_SortButton> {
         padding: const WidgetStatePropertyAll(EdgeInsets.all(4)),
       ),
       consumeOutsideTap: true,
-      menuChildren: AlbumSortMode.values
+      menuChildren: AlbumSortMode.offered
           .map(
             (sortMode) => MenuItemButton(
               leadingIcon: albumSortOption == sortMode
@@ -620,11 +667,12 @@ class _QuickSortAndViewMode extends StatelessWidget {
 }
 
 class _AlbumList extends StatelessWidget {
-  const _AlbumList({required this.albums, required this.userId, required this.onAlbumSelected});
+  const _AlbumList({required this.albums, required this.userId, required this.onAlbumSelected, this.onLongPress});
 
   final List<RemoteAlbum> albums;
   final String? userId;
   final AlbumSelectorCallback onAlbumSelected;
+  final AlbumSelectorCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -644,7 +692,12 @@ class _AlbumList extends StatelessWidget {
 
           return Padding(
             padding: const EdgeInsets.only(bottom: 8.0),
-            child: AlbumTile(album: album, isOwner: album.ownerId == userId, onAlbumSelected: onAlbumSelected),
+            child: AlbumTile(
+              album: album,
+              isOwner: album.ownerId == userId,
+              onAlbumSelected: onAlbumSelected,
+              onLongPress: onLongPress,
+            ),
           );
         },
         itemCount: albums.length,
@@ -654,11 +707,12 @@ class _AlbumList extends StatelessWidget {
 }
 
 class _AlbumGrid extends StatelessWidget {
-  const _AlbumGrid({required this.albums, required this.userId, required this.onAlbumSelected});
+  const _AlbumGrid({required this.albums, required this.userId, required this.onAlbumSelected, this.onLongPress});
 
   final List<RemoteAlbum> albums;
   final String? userId;
   final AlbumSelectorCallback onAlbumSelected;
+  final AlbumSelectorCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -681,7 +735,12 @@ class _AlbumGrid extends StatelessWidget {
         ),
         delegate: SliverChildBuilderDelegate((context, index) {
           final album = albums[index];
-          return _GridAlbumCard(album: album, userId: userId, onAlbumSelected: onAlbumSelected);
+          return _GridAlbumCard(
+            album: album,
+            userId: userId,
+            onAlbumSelected: onAlbumSelected,
+            onLongPress: onLongPress,
+          );
         }, childCount: albums.length),
       ),
     );
@@ -689,11 +748,12 @@ class _AlbumGrid extends StatelessWidget {
 }
 
 class _GridAlbumCard extends ConsumerWidget {
-  const _GridAlbumCard({required this.album, required this.userId, required this.onAlbumSelected});
+  const _GridAlbumCard({required this.album, required this.userId, required this.onAlbumSelected, this.onLongPress});
 
   final RemoteAlbum album;
   final String? userId;
   final AlbumSelectorCallback onAlbumSelected;
+  final AlbumSelectorCallback? onLongPress;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -701,6 +761,7 @@ class _GridAlbumCard extends ConsumerWidget {
 
     return GestureDetector(
       onTap: () => onAlbumSelected(album),
+      onLongPress: onLongPress == null ? null : () => onLongPress!(album),
       child: Card(
         elevation: 0,
         color: context.colorScheme.surfaceBright,

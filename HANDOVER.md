@@ -146,3 +146,35 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
   gallery, at once on unmetered networks, else later (`HideFinisher.putBack`).
 - `hidden-pictures/<id>.jpg` keeps a picture of hidden photos on the phone, shown only while Drime can't be reached. It goes when the photo is
   no longer hidden.
+
+## Albums
+
+- Photos put into an album before their backup are kept in `album_wish_entity` and join it once Drime has them, whoever sends them
+  (`SyncLinkedAlbumService.fulfilWishes`). `linked_asset_entity` remembers what was in the album of a phone folder: a photo taken out by hand
+  stays out, and an album that was deleted is made again only when "Sync albums" is switched on anew.
+- The page of a phone folder also shows photos that were freed from it (`former_local_album_asset_entity`).
+- Photos added to a shared album at the same time go in one after the other (`SharedAlbums._inTurn`), so that no note is lost. Copying an
+  album runs once; opening the page again follows it.
+- Likes and comments are Drime's own comments on files (`album_talk.dart`, the same as `AlbumTalk*.swift`; docs/devices-format.md of the
+  iPhone app, 5). They are kept in `album-talk.json` for offline and can be read from Drime again.
+- "Save to library" in a shared album writes the file to DCIM/Fotos with the time from the album's notes. That folder is always backed up
+  unless somebody takes it off by hand (`BackupScope.savedFolder`).
+- An album can't be sorted by hand; the iPhone app can't do that either.
+- `packages/ok_http` is a copy of the published package with one change: the request objects are held until Java is done with them.
+- Smart albums and folders for albums are kept on the phone for each account (`StoreKey.smartAlbums`, `albumFolders`), as on the iPhone. The
+  server looks up what fits (`/api/drime/find`), each rule on its own, and only what fits all of them counts.
+- iCloud Shared Albums that the iPhone app copied to "Synced Albums" are listed with the shared albums, only for looking (`synced_album.dart`).
+  They belong to `SharedAlbums.icloudId` in the app, and their files never count as a backup.
+
+## Library, sharing and the viewer
+
+- The same photo in several folders, or in Drime and on the phone, shows once. Hide, delete and restore cover every copy.
+- A photo with another form of it (RAW, a Live Photo's video) shows once, and the backup sends every form.
+- "Location" off in the share options writes pictures anew without it (HEIC becomes JPEG) and cleans videos as they are (`ShareFiles.kt`).
+  What can't be cleaned is left out, and a message says so.
+- Details and captions of a photo that is not backed up yet are kept on the phone and go to Drime with it.
+- A photo on the phone is shown with up to 4,096 pixels on its longer side once it has been at rest for a moment (`SharpWhenAtRest`). Only two
+  such pictures are kept in memory.
+- Text in a picture is read by the app's own model (`POST /api/drime/text`), QR codes by ZXing (`PictureCodes.kt`), both on the phone only.
+  A link is never opened before its whole address was shown.
+- Videos start muted unless the sound was switched on. Slow motion videos play slowly, with slower sound of the same pitch.

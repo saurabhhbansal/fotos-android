@@ -140,6 +140,16 @@ class _SlideshowVideo extends ConsumerWidget {
         }
       }
     });
+    // A video that can't be played says why for a moment, then the show goes on.
+    ref.listen(videoPlayerProvider(asset.id).select((s) => s.trouble), (_, trouble) {
+      if (trouble != null && isCurrent) {
+        Future.delayed(const Duration(seconds: 3), () {
+          if (context.mounted && ref.read(videoPlayerProvider(asset.id)).trouble != null) {
+            onCompleted();
+          }
+        });
+      }
+    });
 
     return PhotoView.customChild(
       onTapUp: (_, _, _) => onTapUp(),

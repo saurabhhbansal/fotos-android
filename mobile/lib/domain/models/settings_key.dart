@@ -74,7 +74,10 @@ enum SettingsKey<T> {
   cleanupEditExplained<bool>(),
 
   // Share
-  shareFileType<ShareAssetType>(codec: EnumCodec(ShareAssetType.values)),
+  shareLocation<bool>(),
+  shareCaptions<bool>(),
+  shareCompatible<bool>(),
+  shareUnedited<bool>(),
 
   // Slideshow
   slideshowRepeat<bool>(),

@@ -17,6 +17,7 @@ import 'package:immich_mobile/data/db/main/table/asset/edit.dart';
 import 'package:immich_mobile/data/db/main/table/asset/ocr.dart';
 import 'package:immich_mobile/data/db/main/table/local/album.dart';
 import 'package:immich_mobile/data/db/main/table/local/album_asset.dart';
+import 'package:immich_mobile/data/db/main/table/local/album_wish.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/backed_up_asset.dart';
@@ -25,8 +26,10 @@ import 'package:immich_mobile/data/db/main/table/local/former_album_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/freed_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/hidden_here.dart';
 import 'package:immich_mobile/data/db/main/table/local/likely_same_asset.dart';
+import 'package:immich_mobile/data/db/main/table/local/linked_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/trashed_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/trashed_asset.drift.dart';
+import 'package:immich_mobile/data/db/main/table/local/waiting_caption.dart';
 import 'package:immich_mobile/data/db/main/table/memory/asset.dart';
 import 'package:immich_mobile/data/db/main/table/memory/memory.dart';
 import 'package:immich_mobile/data/db/main/table/people/asset_face.dart';
@@ -98,6 +101,9 @@ import 'package:sqlite_async/sqlite_async.dart';
     BackupIssueEntity,
     LikelySameAssetEntity,
     HiddenHereEntity,
+    AlbumWishEntity,
+    WaitingCaptionEntity,
+    LinkedAssetEntity,
   ],
   include: {
     'package:immich_mobile/data/db/main/query/merged_asset.drift',
@@ -456,6 +462,9 @@ class Drift extends $Drift {
               },
               from45To46: (m, v46) async {
                 await m.create(v46.hiddenHereEntity);
+                await m.create(v46.albumWishEntity);
+                await m.create(v46.waitingCaptionEntity);
+                await m.create(v46.linkedAssetEntity);
                 await m.addColumn(v46.freedAssetEntity, v46.freedAssetEntity.hidden);
                 for (final view in [v46.hiddenLocalAsset, v46.phoneOnlyAsset]) {
                   await m.drop(view);

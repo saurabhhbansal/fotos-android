@@ -6,15 +6,24 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/presentation/widgets/album/add_to_album.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
+import 'package:immich_mobile/providers/album_lists.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
+import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:immich_mobile/widgets/album/album_action_filled_button.dart';
 import 'package:immich_mobile/widgets/common/immich_toast.dart';
 
 @RoutePage()
 class CreateAlbumPage extends ConsumerStatefulWidget {
-  const CreateAlbumPage({super.key});
+  /// One that is shared through Drime, without an album in the library
+  final bool isShared;
+
+  /// Where it goes
+  final String? folderId;
+
+  const CreateAlbumPage({super.key, this.isShared = false, this.folderId});
 
   @override
   ConsumerState<CreateAlbumPage> createState() => _CreateAlbumPageState();
@@ -71,7 +80,13 @@ class _CreateAlbumPageState extends ConsumerState<CreateAlbumPage> {
             mainAxisAlignment: MainAxisAlignment.start,
             children: [
               buildTitleInputField(),
-              buildDescriptionInputField(),
+              if (widget.isShared)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                  child: Text(context.t.new_shared_album_about, style: context.textTheme.bodyMedium),
+                )
+              else
+                buildDescriptionInputField(),
               if (selectedAssets.isNotEmpty) buildControlButton(),
             ],
           ),
@@ -176,6 +191,9 @@ class _CreateAlbumPageState extends ConsumerState<CreateAlbumPage> {
     final title = _getEffectiveTitle().trim();
 
     try {
+      if (widget.isShared) {
+        return await _createShared(title);
+      }
       final album = await ref
           .read(remoteAlbumProvider.notifier)
           .createAlbumWithAssets(
@@ -188,18 +206,42 @@ class _CreateAlbumPageState extends ConsumerState<CreateAlbumPage> {
         return;
       }
 
+      if (widget.folderId case final folder?) {
+        ref.read(albumFoldersProvider.notifier).move(album.id, to: folder);
+      }
       unawaited(context.replaceRoute(RemoteAlbumRoute(album: album)));
-    } catch (_) {
+    } catch (error) {
       if (!mounted) {
         return;
       }
 
-      ImmichToast.show(context: context, toastType: ToastType.error, msg: context.t.errors.failed_to_create_album);
+      ImmichToast.show(
+        context: context,
+        toastType: ToastType.error,
+        msg: serverErrorMessage(error) ?? context.t.errors.failed_to_create_album,
+      );
     } finally {
       if (mounted) {
         setState(() => isCreatingAlbum = false);
       }
     }
+  }
+
+  /// The album, then its photos, then the page to invite people
+  Future<void> _createShared(String title) async {
+    final album = await ref.read(remoteAlbumProvider.notifier).createShared(title);
+    if (!mounted) {
+      return;
+    }
+    if (selectedAssets.isNotEmpty) {
+      await addToAlbum(context, ref, album, selectedAssets);
+    }
+    if (!mounted) {
+      return;
+    }
+    final router = context.router;
+    unawaited(router.replace(RemoteAlbumRoute(album: album)));
+    unawaited(router.push(AlbumOptionsRoute(album: album)));
   }
 
   Widget buildTitleInputField() {
@@ -255,7 +297,7 @@ class _CreateAlbumPageState extends ConsumerState<CreateAlbumPage> {
         centerTitle: false,
         backgroundColor: context.scaffoldBackgroundColor,
         leading: IconButton(onPressed: () => context.maybePop(), icon: const Icon(Icons.close_rounded)),
-        title: Text(context.t.create_album),
+        title: Text(widget.isShared ? context.t.new_shared_album : context.t.create_album),
         actions: [
           TextButton(
             onPressed: _canCreateAlbum ? createAlbum : null,

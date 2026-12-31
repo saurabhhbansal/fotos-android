@@ -12,6 +12,7 @@ import 'package:immich_mobile/drime/agents/agent_catalog.dart';
 import 'package:immich_mobile/drime/agents/agent_center.dart';
 import 'package:immich_mobile/drime/agents/agent_format.dart';
 import 'package:immich_mobile/drime/agents/agent_labels.dart';
+import 'package:immich_mobile/drime/album_talk.dart';
 import 'package:immich_mobile/drime/category_rules.dart';
 import 'package:immich_mobile/drime/device_list.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
@@ -33,6 +34,7 @@ import 'package:immich_mobile/drime/smart/face_groups.dart';
 import 'package:immich_mobile/drime/smart/people.dart';
 import 'package:immich_mobile/drime/smart/people_edits.dart';
 import 'package:immich_mobile/drime/smart/people_fit.dart';
+import 'package:immich_mobile/drime/smart/pixels.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_reader.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
@@ -46,6 +48,7 @@ part 'drime_server_featured.dart';
 part 'drime_server_library.dart';
 part 'drime_server_shared.dart';
 part 'drime_server_smart.dart';
+part 'drime_server_talk.dart';
 
 /// Answers the calls the app makes to an Immich server from Drime, on 127.0.0.1 inside the app. The iPhone app does the
 /// same in `LocalServer.swift`.
@@ -97,6 +100,7 @@ class DrimeServer {
 
   final Set<WebSocket> _sockets = {};
   final Set<String> _cancelled = {};
+  _CopyingAlbum? _copying;
   Timer? _telling;
 
   /// Memories the person has looked at
@@ -133,6 +137,9 @@ class DrimeServer {
        shared = SharedAlbums(api.personal, library, directory: directory),
        hearts = GalleryHearts(library, directory);
 
+  /// Likes and comments in shared albums
+  late final AlbumTalk talk = AlbumTalk(shared, directory: directory);
+
   int get port => _server!.port;
 
   SmartIndex? get index => _smart;
@@ -151,6 +158,7 @@ class DrimeServer {
     await _load();
     await library.load(_account?.id);
     await shared.load(_account);
+    await talk.load(_account);
     await details.load();
     await hearts.load();
     _server = server;
@@ -435,6 +443,8 @@ class DrimeServer {
         return _featured(request);
       case 'POST /api/drime/categories':
         return _categories(request);
+      case 'POST /api/drime/find':
+        return _findAll(request);
       case 'POST /api/drime/shared-hidden':
         return _sharedHidden(request);
       case 'POST /api/drime/share':
@@ -442,6 +452,14 @@ class DrimeServer {
       case 'POST /api/drime/agents' when _agents != null:
         final body = await _body(request);
         return _reply(request, await _agents!.act('${body['action']}', body));
+      case 'POST /api/drime/frames':
+        final entry = switch (_entryId('${(await _body(request))['id']}')) {
+          null => null,
+          final id => library.entry(id),
+        };
+        return _reply(request, {'fps': entry == null ? null : await details.frameRate(entry)});
+      case 'POST /api/drime/text':
+        return _readText(request);
       case 'POST /api/drime/edits':
         return _edits(request);
       case 'POST /api/drime/look':
@@ -833,6 +851,7 @@ class DrimeServer {
         _offered.clear();
         await library.adopt(account.id);
         await shared.clear(account);
+        await talk.clear(account);
         await _clearRead();
         await _forgetPerson();
     }
@@ -871,6 +890,7 @@ class DrimeServer {
     _wasTold = false;
     await _forgetPerson();
     await shared.clear(null);
+    await talk.clear(null);
     await _clearRead();
     await _save();
   }
@@ -883,6 +903,7 @@ class DrimeServer {
     final account = _account = await api.me();
     await library.devices.isOf(account.id);
     await shared.load(account);
+    await talk.load(account);
     await _save();
     _openSmart();
     return account;
@@ -1047,6 +1068,7 @@ class DrimeServer {
       line('UserV1', stranger, 'UserV1|');
     }
 
+    library.readPhoneDates();
     final now = <String, String>{};
     final changed = <(bool, Map<String, Object?>, Map<String, Object?>)>[];
     final stackOf = _stackOf();

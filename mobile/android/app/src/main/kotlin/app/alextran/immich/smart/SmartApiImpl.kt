@@ -25,6 +25,7 @@ import android.provider.Settings
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.exifinterface.media.ExifInterface
+import app.alextran.immich.sync.SmallCopies
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.DecodeFormat
 import com.bumptech.glide.load.engine.DiskCacheStrategy
@@ -134,6 +135,18 @@ class SmartApiImpl(context: Context) : SmartApi {
     }
   }
 
+  override fun codes(pixels: ByteArray, width: Long, height: Long, callback: (Result<List<PictureCode>>) -> Unit) {
+    executor.execute {
+      val found = try {
+        PictureCodes.find(pixels, width.toInt(), height.toInt())
+      } catch (e: Exception) {
+        Log.w("Smart", "No codes: ${e.javaClass.simpleName}")
+        emptyList()
+      }
+      handler.post { callback(Result.success(found)) }
+    }
+  }
+
   override fun edit(source: PictureSource, edit: PictureEdit, path: String, edge: Long?, callback: (Result<Boolean>) -> Unit) {
     editor.execute {
       val isDone = try {
@@ -173,6 +186,39 @@ class SmartApiImpl(context: Context) : SmartApi {
     FileOutputStream(path).use { picture.compress(Bitmap.CompressFormat.JPEG, if (edge == null) 95 else 82, it) }
     copyDetails(source, path)
     return true
+  }
+
+  override fun sharePicture(
+    path: String,
+    folder: String,
+    location: Boolean,
+    captions: Boolean,
+    compatible: Boolean,
+    callback: (Result<String?>) -> Unit,
+  ) {
+    editor.execute {
+      val shared = try {
+        ShareFiles.picture(path, folder, location, captions, compatible)
+      } catch (e: Exception) {
+        Log.w("Smart", "Not made for sharing: ${e.javaClass.simpleName}")
+        null
+      } catch (e: OutOfMemoryError) {
+        Log.w("Smart", "Not made for sharing: too large")
+        null
+      }
+      handler.post { callback(Result.success(shared)) }
+    }
+  }
+
+  override fun shareVideo(path: String, target: String, callback: (Result<Boolean>) -> Unit) {
+    handler.post {
+      try {
+        ShareFiles.video(ctx, path, target) { callback(Result.success(it)) }
+      } catch (e: Exception) {
+        Log.w("Smart", "Not made for sharing: ${e.javaClass.simpleName}")
+        callback(Result.success(false))
+      }
+    }
   }
 
   private fun copyDetails(source: PictureSource, path: String) {
@@ -326,6 +372,9 @@ class SmartApiImpl(context: Context) : SmartApi {
     }
   }
 
+  override fun showCopies(ids: List<String>, callback: (Result<Boolean>) -> Unit) =
+    change(callback, false) { SmallCopies.show(ctx, ids) }
+
   override fun restoreCopies(ids: List<String>, callback: (Result<List<String>>) -> Unit) =
     change(callback, emptyList()) {
       ids.filter { id ->
@@ -456,16 +505,16 @@ class SmartApiImpl(context: Context) : SmartApi {
       entry.method == java.util.zip.ZipEntry.STORED && entry.size == length && offset > 0
     }
 
-  private companion object {
-    /** In the name of every small copy (SmallCopies.marker in Dart) */
-    const val SMALL_COPY = " (Drime preview)"
-    val COUNTER = Regex(" \\(\\d+\\)$")
+  internal companion object {
+    private const val SMALL_COPY = SmallCopies.MARKER
+    private val COUNTER = Regex(" \\(\\d+\\)$")
 
-    val executor = Executors.newFixedThreadPool(2)!!
+    private val executor = Executors.newFixedThreadPool(2)!!
 
     /** One at a time, as a whole photo takes a lot of memory */
-    val editor = Executors.newSingleThreadExecutor()!!
+    private val editor = Executors.newSingleThreadExecutor()!!
 
+    /** What is taken over from a picture that is written anew */
     val DETAILS = listOf(
       ExifInterface.TAG_DATETIME, ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED,
       ExifInterface.TAG_OFFSET_TIME, ExifInterface.TAG_OFFSET_TIME_ORIGINAL, ExifInterface.TAG_OFFSET_TIME_DIGITIZED,

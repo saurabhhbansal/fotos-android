@@ -6,6 +6,7 @@ import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/local/album.dart';
+import 'package:immich_mobile/data/db/main/table/local/album.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/hidden_here.drift.dart';
@@ -24,6 +25,9 @@ class RemovalCandidatesResult {
 
 /// A photo on this phone, and the folder it is in
 typedef PhoneFile = ({LocalAsset asset, String? folder});
+
+/// One of several files with the same content
+typedef PhoneCopy = ({LocalAsset asset, List<String> folders, bool isBackedUp});
 
 @DriftAccessor()
 class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepositoryMixin {
@@ -487,8 +491,22 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     return query.map((row) => row.read(local.id)!).get();
   }
 
-  /// Files of this phone with the same content, by it, each with the folders it is in. What is hidden stays out.
-  Future<List<List<({LocalAsset asset, List<String> folders})>>> getCopies() async {
+  /// Which of [checksums] Drime has
+  Future<Set<String>> getInDrime(Iterable<String> checksums) async {
+    final found = <String>{};
+    final remote = _db.remoteAssetEntity;
+    for (final slice in checksums.slices(kDriftMaxChunk)) {
+      final query = remote.selectOnly()
+        ..addColumns([remote.checksum])
+        ..where(remote.checksum.isIn(slice) & remote.deletedAt.isNull());
+      found.addAll(await query.map((row) => row.read(remote.checksum)!).get());
+    }
+    return found;
+  }
+
+  /// Files of this phone with the same content, by it, each with the folders it is in and whether those are backed up. What
+  /// is hidden stays out.
+  Future<List<List<PhoneCopy>>> getCopies() async {
     final local = _db.localAssetEntity;
     final other = _db.alias(local, 'other');
     final query =
@@ -516,15 +534,29 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
                 ),
           )
           ..orderBy([OrderingTerm.desc(local.createdAt), OrderingTerm.asc(local.id)]);
-    final groups = <String, Map<String, ({LocalAsset asset, List<String> folders})>>{};
+    final groups = <String, Map<String, LocalAsset>>{};
+    final folders = <String, List<LocalAlbumEntityData>>{};
     for (final row in await query.get()) {
       final asset = row.readTable(local).toDto();
-      final item = (groups[asset.checksum!] ??= {})[asset.id] ??= (asset: asset, folders: <String>[]);
-      if (row.readTableOrNull(_db.localAlbumEntity)?.name case final folder?) {
-        item.folders.add(folder);
+      (groups[asset.checksum!] ??= {})[asset.id] = asset;
+      final folder = row.readTableOrNull(_db.localAlbumEntity);
+      if (folder != null) {
+        (folders[asset.id] ??= []).add(folder);
       }
     }
-    return [for (final group in groups.values) group.values.toList()];
+    bool has(String id, BackupSelection selection) =>
+        folders[id]?.any((folder) => folder.backupSelection == selection) ?? false;
+    return [
+      for (final group in groups.values)
+        [
+          for (final asset in group.values)
+            (
+              asset: asset,
+              folders: [for (final folder in folders[asset.id] ?? const <LocalAlbumEntityData>[]) folder.name],
+              isBackedUp: has(asset.id, BackupSelection.selected) && !has(asset.id, BackupSelection.excluded),
+            ),
+        ],
+    ];
   }
 
   Future<RemovalCandidatesResult> getRemovalCandidates(

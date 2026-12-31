@@ -23,12 +23,16 @@ final _log = Logger('SharedReport');
 /// photo it is about the person.
 typedef ReportSubject = ({int folder, String album, int? photo, SharedWho? person});
 
+/// A comment somebody reports
+typedef ReportedComment = ({int id, String text});
+
 extension ReportText on ReportSubject {
   /// What the developer has to know. The person sees it before they send it.
-  String mail(String reason) => [
+  String mail(String reason, {ReportedComment? comment}) => [
     'Reason: $reason',
     'Album: $album ($folder)',
     if (photo != null) 'Photo: $photo',
+    if (comment != null) 'Comment ${comment.id}: ${comment.text.characters.take(500)}',
     if (person case final person?)
       'Person: ${person.name ?? person.email}${person.id == null ? '' : ' (${person.id})'}',
     '',
@@ -37,8 +41,11 @@ extension ReportText on ReportSubject {
   ].join('\n');
 
   /// Somebody Drime did not name can't be blocked: then the album goes.
-  List<HiddenThing> hides({required bool isBlocked}) => [
-    if (photo case final photo?) (kind: HiddenKind.photo, id: photo, name: album),
+  List<HiddenThing> hides({required bool isBlocked, ReportedComment? comment}) => [
+    if (comment != null)
+      (kind: HiddenKind.comment, id: comment.id, name: '${comment.text.characters.take(80)}')
+    else if (photo case final photo?)
+      (kind: HiddenKind.photo, id: photo, name: album),
     if (person?.id case final id?)
       if (isBlocked) (kind: HiddenKind.person, id: id, name: person?.name ?? person?.email),
     if (photo == null && person?.id == null) (kind: HiddenKind.album, id: folder, name: album),
@@ -86,13 +93,14 @@ Future<bool> blockPerson(BuildContext context, int id, String name) async {
 /// themselves. Gives back true once it was reported.
 class SharedReportPage extends StatefulWidget {
   final ReportSubject subject;
+  final ReportedComment? comment;
 
-  const SharedReportPage({super.key, required this.subject});
+  const SharedReportPage({super.key, required this.subject, this.comment});
 
-  /// About a photo that is open; says so if it is the person's own
-  static Future<bool> ofPhoto(BuildContext context, String album, String asset) async {
+  /// About a photo that is open, or a comment on it; says so if it is the person's own
+  static Future<bool> ofPhoto(BuildContext context, String album, String asset, {ReportedComment? comment}) async {
     try {
-      final about = await DrimeService.instance.aboutShared(album, asset);
+      final about = await DrimeService.instance.aboutShared(album, asset, comment?.id);
       if (!context.mounted) {
         return false;
       }
@@ -100,7 +108,12 @@ class SharedReportPage extends StatefulWidget {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.t.shared_report_own)));
         return false;
       }
-      return await open(context, (folder: about.folder, album: about.album, photo: about.photo, person: about.person));
+      return await open(context, (
+        folder: about.folder,
+        album: about.album,
+        photo: about.photo,
+        person: about.person,
+      ), comment: comment);
     } on Exception catch (error, stack) {
       if (context.mounted) {
         _tell(context, error, stack);
@@ -109,11 +122,13 @@ class SharedReportPage extends StatefulWidget {
     }
   }
 
-  static Future<bool> open(BuildContext context, ReportSubject subject) async =>
-      await Navigator.of(
-        context,
-        rootNavigator: true,
-      ).push(MaterialPageRoute<bool>(fullscreenDialog: true, builder: (_) => SharedReportPage(subject: subject))) ??
+  static Future<bool> open(BuildContext context, ReportSubject subject, {ReportedComment? comment}) async =>
+      await Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute<bool>(
+          fullscreenDialog: true,
+          builder: (_) => SharedReportPage(subject: subject, comment: comment),
+        ),
+      ) ??
       false;
 
   @override
@@ -127,7 +142,11 @@ class _SharedReportPageState extends State<SharedReportPage> {
 
   Future<void> _send(String reason) async {
     setState(() => _isBusy = true);
-    final isDone = await hideShared(context, widget.subject.hides(isBlocked: _isBlocked), isHidden: true);
+    final isDone = await hideShared(
+      context,
+      widget.subject.hides(isBlocked: _isBlocked, comment: widget.comment),
+      isHidden: true,
+    );
     if (!mounted) {
       return;
     }
@@ -136,7 +155,7 @@ class _SharedReportPageState extends State<SharedReportPage> {
       return;
     }
     // (the mail is in English, for the developer)
-    final text = widget.subject.mail(reason);
+    final text = widget.subject.mail(reason, comment: widget.comment);
     final mail = Uri(
       scheme: 'mailto',
       path: fotosMail,
@@ -181,7 +200,15 @@ class _SharedReportPageState extends State<SharedReportPage> {
     final reason = _reason;
     final quiet = context.textTheme.bodySmall?.copyWith(color: context.colorScheme.onSurfaceVariant);
     return Scaffold(
-      appBar: AppBar(title: Text(widget.subject.photo == null ? t.shared_report_person : t.shared_report_photo)),
+      appBar: AppBar(
+        title: Text(
+          widget.comment != null
+              ? t.shared_report_comment
+              : widget.subject.photo == null
+              ? t.shared_report_person
+              : t.shared_report_photo,
+        ),
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.only(bottom: 24),

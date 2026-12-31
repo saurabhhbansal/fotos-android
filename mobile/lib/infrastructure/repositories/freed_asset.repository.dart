@@ -146,6 +146,45 @@ class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepos
     return (await query.map((row) => row.read(copyId)!).get()).toSet();
   }
 
+  /// The small copies of these items, as far as neither the phone nor Drime has a file with the content of the original.
+  /// Not of hidden ones.
+  Future<List<String>> getAlone(Iterable<String> remoteIds) async {
+    final (freed, local, remote, here) = (
+      _db.freedAssetEntity,
+      _db.localAssetEntity,
+      _db.remoteAssetEntity,
+      _db.hiddenHereEntity,
+    );
+    final found = <String>[];
+    for (final slice in remoteIds.slices(kDriftMaxChunk)) {
+      final query = freed.selectOnly(distinct: true)
+        ..addColumns([freed.copyId])
+        ..where(
+          _isMine(freed.accountId) &
+              freed.remoteId.isIn(slice) &
+              freed.copyId.isNotNull() &
+              freed.hidden.isNull() &
+              notExistsQuery(
+                local.selectOnly()
+                  ..addColumns([local.id])
+                  ..where(local.checksum.equalsExp(freed.checksum)),
+              ) &
+              notExistsQuery(
+                remote.selectOnly()
+                  ..addColumns([remote.id])
+                  ..where(remote.checksum.equalsExp(freed.checksum)),
+              ) &
+              notExistsQuery(
+                here.selectOnly()
+                  ..addColumns([here.checksum])
+                  ..where(here.checksum.equalsExp(freed.checksum)),
+              ),
+        );
+      found.addAll(await query.map((row) => row.read(freed.copyId)!).get());
+    }
+    return found;
+  }
+
   /// These small copies are gone, or no longer copies.
   Future<void> forgetCopies(Iterable<String> copyIds) async {
     for (final slice in copyIds.slices(kDriftMaxChunk)) {
@@ -211,11 +250,11 @@ class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepos
   }
 
   /// Every picture of this account in Drime, to find out which one a small copy belongs to
-  Future<List<({String id, String checksum, String name, DateTime taken})>> getPictures() {
+  Future<List<({String id, String checksum, String name, DateTime taken, bool isTrashed})>> getPictures() {
     final remote = _db.remoteAssetEntity;
     final query = remote.selectOnly()
-      ..addColumns([remote.id, remote.checksum, remote.name, remote.createdAt])
-      ..where(_isMine(remote.ownerId) & remote.deletedAt.isNull() & remote.type.equalsValue(AssetType.image));
+      ..addColumns([remote.id, remote.checksum, remote.name, remote.createdAt, remote.deletedAt])
+      ..where(_isMine(remote.ownerId) & remote.type.equalsValue(AssetType.image));
     return query
         .map(
           (row) => (
@@ -223,6 +262,7 @@ class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepos
             checksum: row.read(remote.checksum)!,
             name: row.read(remote.name)!,
             taken: row.read(remote.createdAt)!,
+            isTrashed: row.read(remote.deletedAt) != null,
           ),
         )
         .get();

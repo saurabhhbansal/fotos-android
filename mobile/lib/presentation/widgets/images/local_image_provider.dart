@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/infrastructure/loaders/image_request.dart';
-import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/presentation/widgets/images/animated_image_stream_completer.dart';
 import 'package:immich_mobile/presentation/widgets/images/image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/images/one_frame_multi_image_stream_completer.dart';
@@ -74,7 +73,12 @@ class LocalFullImageProvider extends ImageProvider<LocalFullImageProvider> {
   final int? width;
   final int? height;
   final String? checksum;
-  final bool previewOnly;
+
+  /// The picture for zooming in, up to [longSide] pixels. It starts with the ordinary one, so nothing jumps.
+  final bool isSharp;
+
+  /// As in the iPhone app: with 50 megapixels and more, the whole file would need 200 MB and more of memory.
+  static const longSide = 4096;
 
   const LocalFullImageProvider({
     required this.id,
@@ -84,7 +88,7 @@ class LocalFullImageProvider extends ImageProvider<LocalFullImageProvider> {
     this.width,
     this.height,
     this.checksum,
-    this.previewOnly = false,
+    this.isSharp = false,
   });
 
   Size _previewTarget(double dpr, bool previewIsFinal) =>
@@ -133,9 +137,11 @@ class LocalFullImageProvider extends ImageProvider<LocalFullImageProvider> {
 
     return OneFramePlaceholderImageStreamCompleter(
       _codec(loader, key, decode),
-      initialImage: key.previewOnly
-          ? null
-          : loader.getInitialImage(LocalThumbProvider(id: key.id, assetType: key.assetType, checksum: key.checksum)),
+      initialImage: loader.getInitialImage(
+        key.isSharp && PaintingBinding.instance.imageCache.statusForKey(key._ordinary).keepAlive
+            ? key._ordinary
+            : LocalThumbProvider(id: key.id, assetType: key.assetType, checksum: key.checksum),
+      ),
       informationCollector: () => <DiagnosticsNode>[
         DiagnosticsProperty<ImageProvider>('Image provider', this),
         DiagnosticsProperty<String>('Id', key.id),
@@ -153,50 +159,55 @@ class LocalFullImageProvider extends ImageProvider<LocalFullImageProvider> {
       return;
     }
 
-    final loadOriginal = SettingsRepository.instance.appConfig.image.loadOriginal;
-    final previewOnlyKey = LocalFullImageProvider(
-      id: key.id,
-      assetType: key.assetType,
-      size: key.size,
-      isAnimated: key.isAnimated,
-      width: key.width,
-      height: key.height,
-      checksum: key.checksum,
-      previewOnly: true,
-    );
-    final Stream<ImageInfo> previews;
-    if (!key.previewOnly && PaintingBinding.instance.imageCache.statusForKey(previewOnlyKey).tracked) {
-      previews = loader.loadProvider(previewOnlyKey);
-    } else {
-      final previewRequest = loader.request = _previewRequest(key, isFinal: !loadOriginal);
-      previews = loader.loadRequest(previewRequest, decode, isFinal: !loadOriginal || key.previewOnly);
-    }
-
-    var previewIsOriginal = false;
-    var previewSizeBytes = 0;
-    await for (final info in previews) {
-      previewIsOriginal = info.image.width == key.width && info.image.height == key.height;
-      previewSizeBytes = info.sizeBytes;
-      yield info;
-    }
-
-    if (!loadOriginal || key.previewOnly) {
+    if (!key.isSharp) {
+      final request = loader.request = _previewRequest(key, isFinal: true);
+      yield* loader.loadRequest(request, decode, isFinal: true);
       return;
     }
 
+    var shown = 0;
+    final ordinary = key._ordinary;
+    final Stream<ImageInfo> previews;
+    if (PaintingBinding.instance.imageCache.statusForKey(ordinary).tracked) {
+      previews = loader.loadProvider(ordinary);
+    } else {
+      final request = loader.request = _previewRequest(key, isFinal: true);
+      previews = loader.loadRequest(request, decode, isFinal: false);
+    }
+    var bytes = 0;
+    await for (final info in previews) {
+      shown = math.max(info.image.width, info.image.height);
+      bytes = info.sizeBytes;
+      yield info;
+    }
     if (loader.isCancelled) {
       return;
     }
 
-    if (previewIsOriginal) {
+    final whole = math.max(key.width ?? longSide, key.height ?? longSide);
+    if (shown >= math.min(whole, longSide) * 0.95) {
       loader.isFinished = true;
-      loader.isTooLarge = previewSizeBytes > kLargeDecodedImageBytes;
+      loader.isTooLarge = bytes > kLargeDecodedImageBytes;
       return;
     }
-
-    final originalRequest = loader.request = _originalRequest(key);
-    yield* loader.loadRequest(originalRequest, decode, isFinal: true);
+    final request = loader.request = LocalImageRequest(
+      localId: key.id,
+      // (no height: the longer side is meant)
+      size: Size(longSide.toDouble(), 0),
+      assetType: key.assetType,
+    );
+    yield* loader.loadRequest(request, decode, isFinal: true);
   }
+
+  LocalFullImageProvider get _ordinary => LocalFullImageProvider(
+    id: id,
+    assetType: assetType,
+    size: size,
+    isAnimated: isAnimated,
+    width: width,
+    height: height,
+    checksum: checksum,
+  );
 
   Stream<Object> _animatedCodec(ImageLoader loader, LocalFullImageProvider key, ImageDecoderCallback decode) async* {
     yield* loader.initialImageStream();
@@ -245,11 +256,11 @@ class LocalFullImageProvider extends ImageProvider<LocalFullImageProvider> {
           width == other.width &&
           height == other.height &&
           checksum == other.checksum &&
-          previewOnly == other.previewOnly;
+          isSharp == other.isSharp;
     }
     return false;
   }
 
   @override
-  int get hashCode => Object.hash(id, size, isAnimated, width, height, checksum, previewOnly);
+  int get hashCode => Object.hash(id, size, isAnimated, width, height, checksum, isSharp);
 }

@@ -17,11 +17,12 @@ String albumOwnerLabel(BuildContext context, RemoteAlbum album, {required bool i
 };
 
 class AlbumTile extends ConsumerWidget {
-  const AlbumTile({super.key, required this.album, required this.isOwner, this.onAlbumSelected});
+  const AlbumTile({super.key, required this.album, required this.isOwner, this.onAlbumSelected, this.onLongPress});
 
   final RemoteAlbum album;
   final bool isOwner;
   final Function(RemoteAlbum)? onAlbumSelected;
+  final void Function(RemoteAlbum)? onLongPress;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -40,6 +41,7 @@ class AlbumTile extends ConsumerWidget {
         style: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.onSurfaceSecondary),
       ),
       onTap: () => onAlbumSelected?.call(album),
+      onLongPress: onLongPress == null ? null : () => onLongPress!(album),
       leadingPadding: const EdgeInsets.only(right: 16),
       leading: Stack(
         children: [

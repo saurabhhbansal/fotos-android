@@ -6,6 +6,7 @@ class LargeLeadingTile extends StatelessWidget {
     super.key,
     required this.leading,
     required this.onTap,
+    this.onLongPress,
     required this.title,
     this.subtitle,
     this.leadingPadding = const EdgeInsets.symmetric(vertical: 8, horizontal: 16.0),
@@ -19,6 +20,7 @@ class LargeLeadingTile extends StatelessWidget {
 
   final Widget leading;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
   final Widget title;
   final Widget? subtitle;
   final EdgeInsetsGeometry leadingPadding;
@@ -34,6 +36,7 @@ class LargeLeadingTile extends StatelessWidget {
     return InkWell(
       borderRadius: BorderRadius.circular(borderRadius),
       onTap: disabled ? null : onTap,
+      onLongPress: disabled ? null : onLongPress,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: selected

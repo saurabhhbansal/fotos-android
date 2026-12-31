@@ -36,12 +36,23 @@ data class Request(
 // Impeller shrinks each side to the GPU texture limit on its own, which squishes long images.
 const val MAX_PIXEL_SIZE = 16384
 
-/** Set [exactSize] to decode at the smallest size that covers [target] without upscaling. */
+/**
+ * A [target] without a height means the longer side, and nothing larger than that is read.
+ * Set [exactSize] to decode at the smallest size that covers [target] without upscaling.
+ */
 @RequiresApi(Build.VERSION_CODES.Q)
 inline fun ImageDecoder.Source.decodeBitmap(target: Size = Size(0, 0), exactSize: Boolean = false): Bitmap {
   return ImageDecoder.decodeBitmap(this) { decoder, info, _ ->
     var scale = 1.0
-    if (target.width > 0 && target.height > 0) {
+    if (target.width > 0 && target.height == 0) {
+      scale = min(1.0, target.width.toDouble() / max(info.size.width, info.size.height))
+      if (scale < 1) {
+        decoder.setTargetSize(
+          max(1, (info.size.width * scale).roundToInt()),
+          max(1, (info.size.height * scale).roundToInt())
+        )
+      }
+    } else if (target.width > 0 && target.height > 0) {
       if (exactSize) {
         val fillScale = max(
           target.width.toDouble() / info.size.width,

@@ -18,10 +18,10 @@ extension _Photos on DrimeServer {
       ? _locked
       : _timeline;
 
-  /// When it was taken: as the person corrected it, else as Drime says
+  /// When it was taken: as the person corrected it, else as this phone or Drime says
   DateTime _taken(DrimeItem item) => switch (_notes.photo(item.entry, 'taken')) {
-    final String said => DateTime.tryParse(said)?.toUtc() ?? item.taken.toUtc(),
-    _ => item.taken.toUtc(),
+    final String said => DateTime.tryParse(said)?.toUtc() ?? library.takenOf(item).toUtc(),
+    _ => library.takenOf(item).toUtc(),
   };
 
   /// The time zone the person gave with the date
@@ -170,12 +170,12 @@ extension _Photos on DrimeServer {
 
   /// Photos of an album. Hidden ones are only in the locked folder.
   List<DrimeItem> _in(DrimeSet set) => [
-    for (final entry in set.photos)
+    for (final entry in library.membersOf(set))
       if (library.item(entry) case final item? when _isOpen(item)) item,
   ];
 
   DrimeItem? _cover(DrimeSet album, List<DrimeItem> photos) {
-    final chosen = album['cover'];
+    final chosen = library.coverOf(album);
     return photos.where((item) => item.entry.id == chosen).firstOrNull ??
         photos.fold<DrimeItem?>(null, (best, item) => best == null || _taken(item).isAfter(_taken(best)) ? item : best);
   }
@@ -226,7 +226,7 @@ extension _Photos on DrimeServer {
   /// Photos of an album the person left out of All Photos are not picked by the app either.
   Set<int> _leftOut() => {
     for (final album in _notes.sets(DrimeNotes.albums))
-      if (album['excluded'] == true) ...album.photos,
+      if (album['excluded'] == true) ...library.membersOf(album),
   };
 
   /// One for every earlier year that has photos of this day
@@ -284,8 +284,10 @@ extension _Photos on DrimeServer {
     if (item.motionId case final motion?) ?library.entry(motion),
   ];
 
+  /// With its edited pictures and the other files with the same content
   Iterable<DrimeEntry> _allFiles(DrimeItem item) => [
     ..._files(item),
+    for (final copy in item.copies) ..._files(copy),
     ?library.editedFile(item.entry.id),
     ...library.oldEditedFiles(item.entry.id),
   ];
@@ -387,7 +389,7 @@ extension _Photos on DrimeServer {
             _notes.setField(DrimeNotes.albums, id, 'description', description, now);
           }
           for (final item in _items(body['assetIds'])) {
-            _notes.setMember(DrimeNotes.albums, id, item.entry.id, true, now);
+            library.setMember(DrimeNotes.albums, id, item.entry.id, true, now);
           }
         });
         await DrimeServer._reply(request, await _fullAlbum(_albumWith(id)), status: HttpStatus.created);
@@ -441,15 +443,16 @@ extension _Photos on DrimeServer {
           // a photo is in one stack only: those it was in become part of the new one
           final entries = {for (final item in items) item.entry.id};
           for (final old in _notes.sets(DrimeNotes.stacks)) {
-            if (old.photos.any(entries.contains)) {
-              entries.addAll(old.photos);
+            final members = library.membersOf(old);
+            if (members.any(entries.contains)) {
+              entries.addAll(members);
               _notes.setField(DrimeNotes.stacks, old.id, 'deleted', true, now);
             }
           }
           id = _notes.create(DrimeNotes.stacks, now).id;
           _notes.setField(DrimeNotes.stacks, id, 'cover', items.first.entry.id, now);
           for (final entry in entries) {
-            _notes.setMember(DrimeNotes.stacks, id, entry, true, now);
+            library.setMember(DrimeNotes.stacks, id, entry, true, now);
           }
         });
         final stack = _notes.set(DrimeNotes.stacks, id)!;
@@ -486,14 +489,14 @@ extension _Photos on DrimeServer {
           request,
           {
             for (final item in library.items)
-              if (_isOpen(item)) ?item.folder,
+              if (_isOpen(item)) ...item.folders,
           }.where((folder) => folder.isNotEmpty).toList()..sort(),
         );
       case ('GET', ['view', 'folder']):
         final folder = (request.uri.queryParameters['path'] ?? '').replaceAll(RegExp(r'^/+|/+$'), '');
         await DrimeServer._reply(request, [
           for (final item in library.items)
-            if (_isOpen(item) && item.folder == folder) await _full(item),
+            if (_isOpen(item) && item.folders.contains(folder)) await _full(item),
         ]);
       case ('POST', ['search', 'metadata']):
         await _search(request);
@@ -520,7 +523,7 @@ extension _Photos on DrimeServer {
   }
 
   Future<List<Map<String, Object?>>> _members(String kind, DrimeSet set, Object? ids, bool isIn) async {
-    final before = set.photos;
+    final before = library.membersOf(set);
     final answers = <Map<String, Object?>>[];
     final changes = <int>[];
     for (final id in (ids as List? ?? const []).whereType<String>()) {
@@ -538,7 +541,7 @@ extension _Photos on DrimeServer {
     if (changes.isNotEmpty) {
       await library.edit((now) {
         for (final entry in changes) {
-          _notes.setMember(kind, set.id, entry, isIn, now);
+          library.setMember(kind, set.id, entry, isIn, now);
         }
       });
     }
@@ -572,10 +575,9 @@ extension _Photos on DrimeServer {
   }
 
   /// The newest first, or with [isSmart] what fits the sentence, or another photo, best
-  Future<void> _search(HttpRequest request, {bool isSmart = false}) async {
-    final body = await DrimeServer._body(request);
+  Future<List<DrimeItem>> _find(Map<String, dynamic> body, {bool isSmart = false}) async {
     _smart?.settle();
-    final inAlbum = {for (final album in _notes.sets(DrimeNotes.albums)) ...album.photos};
+    final inAlbum = {for (final album in _notes.sets(DrimeNotes.albums)) ...library.membersOf(album)};
     // a day as the person sees it here, to compare with the clock where the photo was taken
     DateTime? date(String key) => switch (DateTime.tryParse('${body[key] ?? ''}')?.toLocal()) {
       final day? => DateTime.utc(day.year, day.month, day.day, day.hour, day.minute, day.second, day.millisecond),
@@ -590,6 +592,17 @@ extension _Photos on DrimeServer {
 
     final people = (body['personIds'] as List? ?? const []).cast<String>();
     final withPeople = people.isEmpty ? null : _photosOf(people);
+    Future<Set<int>?> ofKind(String key) async {
+      final kinds = (body[key] as List? ?? const []).cast<String>();
+      if (kinds.isEmpty) {
+        return null;
+      }
+      final all = await _kinds();
+      return {for (final kind in kinds) ...?all[PhotoKind.values.asNameMap()[kind]]};
+    }
+
+    final ofKinds = await ofKind('kinds');
+    final notOfKinds = await ofKind('notKinds');
     final written = SmartStore.fold('${body['ocr'] ?? ''}').trim();
     final texts = written.isEmpty ? const <int, String>{} : _smart?.store.texts ?? const {};
     Map<int, double>? scores;
@@ -630,7 +643,9 @@ extension _Photos on DrimeServer {
               has(item.entry.name, 'originalFileName') &&
               has(_notes.photo(item.entry, 'description'), 'description') &&
               (body['type'] == null || body['type'] == (item.isVideo ? 'VIDEO' : 'IMAGE')) &&
-              (body['isFavorite'] != true || _isFavorite(item)) &&
+              (body['isFavorite'] == null || body['isFavorite'] == _isFavorite(item)) &&
+              (ofKinds == null || ofKinds.contains(item.entry.id)) &&
+              !(notOfKinds?.contains(item.entry.id) ?? false) &&
               (body['isNotInAlbum'] != true || !inAlbum.contains(item.entry.id)) &&
               (body['rating'] == null || body['rating'] == _notes.photo(item.entry, 'rating')) &&
               (after == null || !_clock(item).isBefore(after)) &&
@@ -646,6 +661,23 @@ extension _Photos on DrimeServer {
       };
       mergeSort(found, compare: (a, b) => score(b).compareTo(score(a)));
     }
+    return found;
+  }
+
+  /// The IDs of what fits every one of these searches, for smart albums. Without any it is nothing.
+  Future<void> _findAll(HttpRequest request) async {
+    final all = ((await DrimeServer._body(request))['all'] as List? ?? const []).cast<Map<String, dynamic>>();
+    List<String>? ids;
+    for (final filter in all) {
+      final found = {for (final item in await _find(filter)) _Smart._assetId(item)};
+      ids = ids == null ? found.toList() : ids.where(found.contains).toList();
+    }
+    await DrimeServer._reply(request, {'ids': ids ?? const <String>[]});
+  }
+
+  Future<void> _search(HttpRequest request, {bool isSmart = false}) async {
+    final body = await DrimeServer._body(request);
+    final found = await _find(body, isSmart: isSmart);
     final size = max(1, (body['size'] as num? ?? 250).toInt());
     final page = max(1, (body['page'] as num? ?? 1).toInt());
     final shown = found.skip((page - 1) * size).take(size);

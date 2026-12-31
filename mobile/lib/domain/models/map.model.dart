@@ -19,5 +19,8 @@ abstract class TimelineMapOptions with _$TimelineMapOptions {
     @Default(0) int relativeDays,
 
     @Default(TimeRange()) TimeRange timeRange,
+
+    /// Only the photos of this album, all of them
+    String? albumId,
   }) = _TimelineMapOptions;
 }

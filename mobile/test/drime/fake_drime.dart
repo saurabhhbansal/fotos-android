@@ -16,6 +16,9 @@ class FakeFile {
   final String? captured;
   bool hashed;
   bool trashed = false;
+
+  /// When it came to Drime
+  DateTime created = DateTime.utc(2026, 12, 30, 12);
   bool pictured;
   int pictureVersion = 1;
 
@@ -61,6 +64,7 @@ class FakeFile {
       'mime': mime,
       'client_last_modified': modified,
       'captured_at': captured,
+      'created_at': created.toIso8601String(),
       if (pictured) 'thumbnail_url': '/thumbs/$id/$pictureVersion',
     },
   };
@@ -218,6 +222,27 @@ class FakeDrime {
     }
   }
 
+  /// What people wrote on files; the activities stay when a comment is deleted, as in Drime
+  final comments = <int, List<Map<String, Object?>>>{};
+  final _commented = <({int id, int entry})>[];
+
+  Map<String, Object?> say(FakeFile file, String text, {required int user, String name = 'Anna'}) {
+    final id = _next++;
+    final comment = {
+      'id': id,
+      'file_id': '${file.id}',
+      'user_id': user,
+      'content': text,
+      'first_name': name,
+      'created_at': '2026-12-31T00:10:00.000000Z',
+      'archived': 0,
+      'replies': const <Object>[],
+    };
+    (comments[file.id] ??= []).add(comment);
+    _commented.insert(0, (id: id, entry: file.id));
+    return comment;
+  }
+
   (int, Object, Map<String, String>)? _status(String path) {
     final failing = failures[path];
     return failing == null || failing.isEmpty ? null : (failing.removeAt(0), {'message': 'test'}, const {});
@@ -230,6 +255,18 @@ class FakeDrime {
     final query = request.uri.queryParameters;
     final bearer = request.headers.value('authorization');
 
+    if (request.method == 'GET' && path.startsWith('comments/getAll/')) {
+      return _ok(comments[int.parse(path.split('/').last)] ?? const <Object>[]);
+    }
+    if (request.method == 'GET' && path.startsWith('file-activities/')) {
+      final folder = int.parse(path.split('/').last);
+      return _ok({
+        'activities': [
+          for (final act in _commented)
+            if (files[act.entry]?.parent == folder) {'id': act.id, 'entry_id': act.entry, 'type': 'commented'},
+        ],
+      });
+    }
     if (control case final answer? when path.startsWith('/test/')) {
       return _ok(answer(path.substring(6), query));
     }
@@ -320,6 +357,18 @@ class FakeDrime {
       case 'POST file-entries/restore':
         for (final id in (json['entryIds'] as List).cast<int>()) {
           files[id]!.trashed = false;
+        }
+        return _ok({'status': 'success'});
+      case 'POST comments/add':
+        final file = files[json['id']];
+        if (file == null) {
+          return _missing;
+        }
+        final comment = say(file, json['text'] as String, user: 7);
+        return _ok({'status': 'success', 'comment': comment});
+      case 'POST comments/delete':
+        for (final list in comments.values) {
+          list.removeWhere((comment) => comment['id'] == json['id']);
         }
         return _ok({'status': 'success'});
       case 'POST file-entries/duplicate':

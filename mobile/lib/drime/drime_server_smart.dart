@@ -141,6 +141,34 @@ extension _Smart on DrimeServer {
     };
   }
 
+  /// The text on a picture that the app shows: its pixels come as they are, and nothing of it is kept.
+  Future<void> _readText(HttpRequest request) async {
+    final size = request.uri.queryParameters;
+    final (width, height) = (int.tryParse(size['width'] ?? '') ?? 0, int.tryParse(size['height'] ?? '') ?? 0);
+    final smart = _smart;
+    if (width < 1 || height < 1 || width > 4096 || height > 4096 || request.contentLength != 4 * width * height) {
+      return DrimeServer._fail(request, HttpStatus.badRequest, 'Not a picture.');
+    }
+    if (smart == null) {
+      return DrimeServer._fail(request, HttpStatus.conflict, 'This phone does not read text.');
+    }
+    final bytes = Uint8List(request.contentLength);
+    var at = 0;
+    await for (final part in request) {
+      bytes.setAll(at, part);
+      at += part.length;
+    }
+    final lines = await smart.looker.read(Pixels(width, height, bytes));
+    if (lines == null) {
+      return DrimeServer._fail(request, HttpStatus.internalServerError, 'The picture could not be read.');
+    }
+    return DrimeServer._reply(request, {
+      'lines': [
+        for (final line in lines) {'text': line.text, 'corners': line.corners},
+      ],
+    });
+  }
+
   // Calls
 
   /// People: whether they may be looked for, whether they are kept in Drime, and what is there
@@ -295,7 +323,7 @@ extension _Smart on DrimeServer {
     }
     final names = <int, List<String>>{};
     for (final album in _notes.sets(DrimeNotes.albums)) {
-      for (final entry in album.photos) {
+      for (final entry in library.membersOf(album)) {
         (names[entry] ??= []).add('${album['name'] ?? ''}');
       }
     }

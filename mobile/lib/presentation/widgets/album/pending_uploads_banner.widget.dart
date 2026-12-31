@@ -8,6 +8,8 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
 import 'package:immich_mobile/providers/album/pending_album_uploads.provider.dart';
 import 'package:immich_mobile/providers/backup/asset_upload_progress.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/remote_album.provider.dart';
 
 /// Pinned banner sliver that surfaces in-flight album uploads directly under
 /// the album app bar. Renders nothing while the queue is empty. Tapping the
@@ -21,7 +23,7 @@ class PendingUploadsBanner extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final pending = ref.watch(pendingAlbumUploadsProvider(albumId));
+    final pending = ref.watch(waitingForAlbumProvider(albumId));
     if (pending.isEmpty) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
@@ -30,6 +32,7 @@ class PendingUploadsBanner extends ConsumerWidget {
     final clamped = pending.map((p) => p.progress.clamp(0.0, 1.0)).toList(growable: false);
     final overallProgress = clamped.isEmpty ? 0.0 : clamped.reduce((a, b) => a + b) / clamped.length;
     final isIndeterminate = overallProgress <= 0.0;
+    final isWaiting = pending.every((entry) => entry.waits);
 
     return SliverPersistentHeader(
       pinned: true,
@@ -42,6 +45,7 @@ class PendingUploadsBanner extends ConsumerWidget {
           overallProgress: overallProgress,
           isIndeterminate: isIndeterminate,
           hasFailures: hasFailures,
+          isWaiting: isWaiting,
         ),
       ),
     );
@@ -83,6 +87,7 @@ class _PendingUploadsBannerContent extends StatelessWidget {
   final double overallProgress;
   final bool isIndeterminate;
   final bool hasFailures;
+  final bool isWaiting;
 
   const _PendingUploadsBannerContent({
     required this.albumId,
@@ -91,6 +96,7 @@ class _PendingUploadsBannerContent extends StatelessWidget {
     required this.overallProgress,
     required this.isIndeterminate,
     required this.hasFailures,
+    required this.isWaiting,
   });
 
   @override
@@ -115,7 +121,9 @@ class _PendingUploadsBannerContent extends StatelessWidget {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        '${context.t.uploading} $count$percentLabel',
+                        isWaiting
+                            ? context.t.album_waiting(count: count)
+                            : '${context.t.uploading} $count$percentLabel',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: context.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
@@ -134,7 +142,11 @@ class _PendingUploadsBannerContent extends StatelessWidget {
             SizedBox(
               height: 3,
               child: LinearProgressIndicator(
-                value: isIndeterminate ? null : overallProgress,
+                value: isWaiting
+                    ? 0
+                    : isIndeterminate
+                    ? null
+                    : overallProgress,
                 backgroundColor: context.colorScheme.surfaceContainerHighest,
                 valueColor: AlwaysStoppedAnimation<Color>(
                   hasFailures ? context.colorScheme.error : context.colorScheme.primary,
@@ -155,7 +167,7 @@ class _PendingUploadsSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final pending = ref.watch(pendingAlbumUploadsProvider(albumId));
+    final pending = ref.watch(waitingForAlbumProvider(albumId));
 
     // Auto-dismiss when the queue empties.
     if (pending.isEmpty) {
@@ -167,8 +179,9 @@ class _PendingUploadsSheet extends ConsumerWidget {
       return const SizedBox.shrink();
     }
 
-    final failedCount = pending.where((p) => p.failed).length;
-    final inFlightCount = pending.length - failedCount;
+    final waiting = pending.where((entry) => entry.waits || entry.failed).toList();
+    final inFlightCount = pending.where((entry) => !entry.waits && !entry.failed).length;
+    final isWaiting = inFlightCount == 0;
     final canAbort = inFlightCount > 0 && ref.watch(manualUploadCancelTokenProvider) != null;
 
     return SafeArea(
@@ -183,7 +196,12 @@ class _PendingUploadsSheet extends ConsumerWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text('${context.t.uploading} (${pending.length})', style: context.textTheme.titleMedium),
+                    child: Text(
+                      isWaiting
+                          ? context.t.album_waiting(count: pending.length)
+                          : '${context.t.uploading} (${pending.length})',
+                      style: context.textTheme.titleMedium,
+                    ),
                   ),
                   if (canAbort)
                     TextButton.icon(
@@ -194,16 +212,28 @@ class _PendingUploadsSheet extends ConsumerWidget {
                         }
                         ref.read(manualUploadCancelTokenProvider.notifier).state = null;
                         ref.read(pendingAlbumUploadsProvider(albumId).notifier).clear();
+                        unawaited(
+                          ref
+                              .read(remoteAlbumProvider.notifier)
+                              .stopWaiting(albumId, pending.map((entry) => entry.asset.id)),
+                        );
                       },
                       icon: const Icon(Icons.stop_circle_outlined, size: 18),
                       label: Text(context.t.cancel),
                       style: TextButton.styleFrom(foregroundColor: context.colorScheme.error),
                     )
-                  else if (failedCount > 0)
+                  else if (waiting.isNotEmpty)
                     TextButton.icon(
-                      onPressed: () => ref.read(pendingAlbumUploadsProvider(albumId).notifier).clearFailed(),
+                      onPressed: () {
+                        ref.read(pendingAlbumUploadsProvider(albumId).notifier).clearFailed();
+                        unawaited(
+                          ref
+                              .read(remoteAlbumProvider.notifier)
+                              .stopWaiting(albumId, waiting.map((entry) => entry.asset.id)),
+                        );
+                      },
                       icon: const Icon(Icons.clear_rounded, size: 18),
-                      label: Text(context.t.clear_failed_count(count: failedCount)),
+                      label: Text(context.t.album_stop_waiting),
                       style: TextButton.styleFrom(foregroundColor: context.colorScheme.error),
                     ),
                 ],
@@ -247,6 +277,8 @@ class _PendingUploadTile extends StatelessWidget {
                 child: Center(
                   child: entry.failed
                       ? const Icon(Icons.error_outline, color: Colors.white, size: 28)
+                      : entry.waits
+                      ? const Icon(Icons.schedule_rounded, color: Colors.white, size: 28)
                       : SizedBox(
                           width: 32,
                           height: 32,

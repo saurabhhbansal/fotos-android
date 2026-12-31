@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
+import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -38,6 +39,16 @@ class TechnicalDetails extends ConsumerWidget {
           titleStyle: context.textTheme.labelLarge?.copyWith(color: context.colorScheme.onSurfaceSecondary),
         ),
         _buildFileInfoTile(context, ref, asset, exifInfo),
+        if (asset is LocalAsset && SmallCopies.isAlone(asset.name)) ...[
+          const SizedBox(height: 16),
+          SheetTile(
+            title: context.t.small_copy_alone,
+            titleStyle: context.textTheme.labelLarge,
+            leading: Icon(Icons.photo_size_select_small, size: 24, color: context.textTheme.labelLarge?.color),
+            subtitle: context.t.small_copy_alone_description,
+            subtitleStyle: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.onSurfaceSecondary),
+          ),
+        ],
         if (cameraTitle != null) ...[
           const SizedBox(height: 16),
           SheetTile(

@@ -89,6 +89,16 @@ void main() {
     expect(tester.takeException(), null);
   });
 
+  test('a comment is reported by itself, with whoever wrote it', () {
+    const subject = (folder: 5, album: 'Party', photo: 77, person: (id: 9, name: 'Other', email: null));
+    const comment = (id: 3, text: 'Not nice');
+    expect(
+      [for (final thing in subject.hides(isBlocked: true, comment: comment)) (thing.kind, thing.id, thing.name)],
+      [(HiddenKind.comment, 3, 'Not nice'), (HiddenKind.person, 9, 'Other')],
+    );
+    expect(subject.mail('Spam', comment: comment), contains('Photo: 77\nComment 3: Not nice\nPerson: Other (9)'));
+  });
+
   testWidgets('what is hidden can be shown again', (tester) async {
     drime.hidden = [(kind: HiddenKind.person, id: 9, name: 'Other'), (kind: HiddenKind.photo, id: 77, name: 'Party')];
     await tester.pumpTestWidget(context, const SharedHiddenPage());

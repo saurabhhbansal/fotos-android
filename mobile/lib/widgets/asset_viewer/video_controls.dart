@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/colors.dart';
 import 'package:immich_mobile/extensions/duration_extensions.dart';
+import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/video_player_provider.dart';
+import 'package:immich_mobile/providers/asset_viewer/viewer_sound.provider.dart';
 import 'package:immich_mobile/widgets/asset_viewer/animated_play_pause.dart';
 
 class VideoControls extends ConsumerStatefulWidget {
@@ -75,6 +77,7 @@ class _VideoControlsState extends ConsumerState<VideoControls> {
     ref.listen(_provider.select((v) => v.status), (_, _) => _hideTimer.reset());
 
     final notifier = ref.watch(_provider.notifier);
+    final isMuted = ref.watch(viewerMutedProvider);
     final isLoaded = duration != Duration.zero;
 
     return Padding(
@@ -109,7 +112,18 @@ class _VideoControlsState extends ConsumerState<VideoControls> {
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              IconButton(
+                tooltip: isMuted ? context.t.video_sound_on : context.t.video_sound_off,
+                icon: Icon(
+                  isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                  color: Colors.white,
+                  shadows: VideoControls._controlShadows,
+                ),
+                onPressed: () {
+                  _hideTimer.reset();
+                  ref.read(viewerMutedProvider.notifier).toggle();
+                },
+              ),
             ],
           ),
           Slider(

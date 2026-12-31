@@ -27,7 +27,6 @@ import 'package:immich_mobile/presentation/actions/slideshow.action.dart';
 import 'package:immich_mobile/presentation/actions/stack.action.dart';
 import 'package:immich_mobile/presentation/actions/upload.action.dart';
 import 'package:immich_mobile/presentation/widgets/action_buttons/base_action_button.widget.dart';
-import 'package:immich_mobile/presentation/widgets/action_buttons/like_activity_action_button.widget.dart';
 import 'package:immich_mobile/routing/router.dart';
 
 class ActionButtonContext {
@@ -60,8 +59,8 @@ class ActionButtonContext {
 
 enum ActionButtonType {
   openInfo,
-  likeActivity,
   share,
+  shareOptions,
   shareLink,
   setAlbumCover,
   similarPhotos,
@@ -85,7 +84,7 @@ enum ActionButtonType {
   bool shouldShow(ActionButtonContext context) {
     return switch (this) {
       ActionButtonType.advancedInfo => context.advancedTroubleshooting,
-      ActionButtonType.share => true,
+      ActionButtonType.share || ActionButtonType.shareOptions => true,
       // Drime makes links to an album, see AlbumOptionsPage
       ActionButtonType.shareLink => false,
       ActionButtonType.download =>
@@ -125,11 +124,6 @@ enum ActionButtonType {
             context.isStacked,
       // there is no web page of this library, and nothing but this phone can reach its server
       ActionButtonType.openInBrowser || ActionButtonType.setProfilePicture => false,
-      ActionButtonType.likeActivity =>
-        !context.isInLockedView &&
-            context.currentAlbum != null &&
-            context.currentAlbum!.isActivityEnabled &&
-            context.currentAlbum!.isShared,
       ActionButtonType.similarPhotos =>
         !context.isInLockedView && //
             context.asset is RemoteAsset,
@@ -157,6 +151,7 @@ enum ActionButtonType {
     return switch (this) {
       ActionButtonType.advancedInfo => ActionMenuItem(action: AssetDebugAction(source: context.source)),
       ActionButtonType.share => ActionMenuItem(action: ShareAction(source: context.source)),
+      ActionButtonType.shareOptions => ActionMenuItem(action: ShareOptionsAction(source: context.source)),
       ActionButtonType.shareLink => ActionMenuItem(action: ShareLinkAction(source: context.source)),
       ActionButtonType.slideshow => const ActionMenuItem(action: SlideshowAction()),
       ActionButtonType.removeFromFeatured => ActionMenuItem(action: RemoveFromFeaturedAction(source: context.source)),
@@ -175,7 +170,6 @@ enum ActionButtonType {
       ActionButtonType.setAlbumCover => ActionMenuItem(
         action: SetAlbumCoverAction(source: context.source, albumId: context.currentAlbum!.id),
       ),
-      ActionButtonType.likeActivity => LikeActivityActionButton(iconOnly: iconOnly, menuItem: menuItem),
       ActionButtonType.unstack => ActionMenuItem(action: StackAction(source: context.source)),
       ActionButtonType.openInBrowser => ActionMenuItem(
         action: OpenInBrowserAction(remoteId: context.asset.remoteId!, origin: context.timelineOrigin),

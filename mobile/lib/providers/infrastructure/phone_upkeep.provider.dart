@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
+import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
@@ -22,11 +23,22 @@ class PhoneUpkeep {
   const PhoneUpkeep(this._ref);
 
   Future<void> run() async {
+    ({Set<String> gone, bool knowsAll})? gone;
     if (DrimeService.isRunning) {
       final freed = _ref.read(driftProvider).freedAssetRepository;
-      await _try('photos that left the phone', () async => DrimeService.instance.freed(await freed.getRemoteIds()));
+      await _try('photos that left the phone', () async {
+        gone = await DrimeService.instance.goneFromDrime(await freed.getRemoteIds());
+      });
     }
-    await _try('small copies', () => _ref.read(smallCopiesProvider).tidy());
+    await _try('small copies', () async {
+      final copies = _ref.read(smallCopiesProvider);
+      await copies.tidy();
+      if (gone case (:final gone, :final knowsAll)?) {
+        if (await copies.showAlone(gone: gone, knowsAll: knowsAll)) {
+          await _ref.read(backgroundSyncProvider).syncLocal(full: true);
+        }
+      }
+    });
     // (may wait for an answer to Android's question)
     unawaited(_try('hidden photos', _finishHiding));
   }

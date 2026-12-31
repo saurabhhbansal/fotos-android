@@ -374,6 +374,26 @@ class DrimeApi {
     int retries = 4,
     Duration timeout = const Duration(seconds: 60),
     String? token,
+  }) async =>
+      _object(await _answer(method, path, query: query, body: body, retries: retries, timeout: timeout, token: token));
+
+  /// Where Drime answers a list or an object
+  Future<Object?> value(String method, String path, {int retries = 4}) async {
+    try {
+      return jsonDecode(await _answer(method, path, retries: retries));
+    } on FormatException {
+      throw const DrimeException.unexpected();
+    }
+  }
+
+  Future<String> _answer(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Map<String, Object?>? body,
+    int retries = 4,
+    Duration timeout = const Duration(seconds: 60),
+    String? token,
   }) async {
     final response = await open(
       method,
@@ -387,7 +407,7 @@ class DrimeApi {
       },
       body: body == null ? null : (request) async => request.add(utf8.encode(jsonEncode(body))),
     );
-    return _object(await _text(response, timeout));
+    return _text(response, timeout);
   }
 
   static Future<String> _text(HttpClientResponse response, Duration timeout) async {

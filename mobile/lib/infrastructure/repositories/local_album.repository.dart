@@ -16,7 +16,9 @@ import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.drift.dart';
+import 'package:immich_mobile/infrastructure/repositories/timeline.repository.dart';
 import 'package:immich_mobile/utils/datetime_helpers.dart';
+import 'package:stream_transform/stream_transform.dart';
 
 enum SortLocalAlbumsBy { id, backupSelection, isIosSharedAlbum, name, assetCount, newestAsset }
 
@@ -67,6 +69,20 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
 
     return query.map((row) => row.readTable(_db.localAlbumEntity).toDto(assetCount: row.read(assetCount) ?? 0));
   }
+
+  /// The folders of this phone with everything that was in them, also what is only in Drime now.
+  Stream<List<LocalAlbum>> watchFolders({Set<SortLocalAlbumsBy> sortBy = const {}}) =>
+      watchAll(sortBy: sortBy).combineLatest(_db.mergedAssetDrift.formerFolder().watch(), (albums, former) {
+        final gone = {for (final folder in former) folder.albumId: folder};
+        return [
+          for (final album in albums)
+            album.copyWith(assetCount: album.assetCount + (gone.remove(album.id)?.assetCount ?? 0)),
+          // Android drops a folder together with its last file
+          for (final folder in gone.values)
+            if (folder.name case final name?)
+              LocalAlbum(id: folder.albumId, name: name, updatedAt: folder.newest!, assetCount: folder.assetCount),
+        ];
+      });
 
   Future<List<LocalAlbum>> getBackupAlbums() async {
     final query = _db.localAlbumEntity.select()
@@ -544,7 +560,7 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     });
   }
 
-  Future<LocalAsset?> getThumbnail(String albumId) async {
+  Future<BaseAsset?> getThumbnail(String albumId) async {
     final query =
         _db.localAlbumAssetEntity.select().join([
             innerJoin(_db.localAssetEntity, _db.localAlbumAssetEntity.assetId.equalsExp(_db.localAssetEntity.id)),
@@ -555,7 +571,13 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
 
     final results = await query.map((row) => row.readTable(_db.localAssetEntity).toDto()).get();
 
-    return results.isNotEmpty ? results.first : null;
+    if (results.isNotEmpty) {
+      return results.first;
+    }
+    return _db.mergedAssetDrift
+        .localAlbumAsset(albumId: albumId, limit: (_, _) => Limit(1, 0))
+        .map((row) => row.toDto())
+        .getSingleOrNull();
   }
 
   Future<int> getCount() {

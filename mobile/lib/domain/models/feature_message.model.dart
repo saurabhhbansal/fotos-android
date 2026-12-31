@@ -3,7 +3,6 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/utils/semver.dart';
 
 enum FeatureHighlight {
-  shareQuality,
   slideshow,
   recentlyAdded,
   ocr,
@@ -17,7 +16,6 @@ enum FeatureHighlight {
   bool get isVisibleOnCurrentPlatform => platform.contains(defaultTargetPlatform);
 
   String title(Translations t) => switch (this) {
-    FeatureHighlight.shareQuality => t.share_quality_title,
     FeatureHighlight.slideshow => t.slideshow_title,
     FeatureHighlight.recentlyAdded => t.recently_added_title,
     FeatureHighlight.ocr => t.ocr_title,
@@ -26,7 +24,6 @@ enum FeatureHighlight {
   };
 
   String body(Translations t) => switch (this) {
-    FeatureHighlight.shareQuality => t.share_quality_body,
     FeatureHighlight.slideshow => t.slideshow_body,
     FeatureHighlight.recentlyAdded => t.recently_added_body,
     FeatureHighlight.ocr => t.ocr_body,

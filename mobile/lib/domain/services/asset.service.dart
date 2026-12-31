@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/asset_edit.model.dart';
@@ -5,6 +7,7 @@ import 'package:immich_mobile/domain/models/exif.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/models/tag.model.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/phone_details.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
@@ -14,6 +17,7 @@ import 'package:immich_mobile/infrastructure/repositories/trashed_local_asset.re
 import 'package:immich_mobile/repositories/asset_api.repository.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
 import 'package:immich_mobile/utils/option.dart';
+import 'package:logging/logging.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 class AssetService {
@@ -23,6 +27,7 @@ class AssetService {
   final AssetApiRepository _apiRepository;
   final AssetMediaRepository _mediaRepository;
   final TrashedLocalAssetRepository _trashedLocalRepository;
+  final PhoneDetails _phoneDetails;
 
   const AssetService({
     required this._remoteRepository,
@@ -31,6 +36,7 @@ class AssetService {
     required this._apiRepository,
     required this._mediaRepository,
     required this._trashedLocalRepository,
+    required this._phoneDetails,
   });
 
   Future<BaseAsset?> getAsset(BaseAsset asset) {
@@ -73,13 +79,103 @@ class AssetService {
     return [asset, ...stack];
   }
 
+  /// What Drime knows about the photo. What it does not know yet, because the photo is not backed up or was not looked into,
+  /// comes from the file on this phone, and a caption that waits to be saved counts already.
   Stream<ExifInfo?> watchExif(BaseAsset asset) {
-    if (!asset.hasRemote) {
-      return Stream.value(null);
+    final (remoteId, localId) = (asset.remoteId, asset.localId);
+    late final fromFile = localId == null ? Future.value(null) : _phoneDetails.read(localId);
+    return _latestOf(
+      remoteId == null ? Stream.value(null) : _remoteRepository.watchExif(remoteId),
+      _remoteRepository.watchWaitingCaption([?remoteId, ?localId]),
+    ).asyncMap((both) async {
+      final (known, caption) = both;
+      final file = known?.width == null ? await fromFile : null;
+      if (file == null) {
+        return caption == null ? known : (known ?? const ExifInfo()).copyWith(description: caption);
+      }
+      final hasPlace = known?.hasCoordinates ?? false;
+      return (known ?? const ExifInfo()).copyWith(
+        description: caption ?? known?.description,
+        fileSize: known?.fileSize ?? file.fileSize,
+        latitude: hasPlace ? known!.latitude : file.latitude,
+        longitude: hasPlace ? known!.longitude : file.longitude,
+        city: hasPlace ? known!.city : file.city,
+        country: hasPlace ? known!.country : file.country,
+        make: known?.make ?? file.make,
+        model: known?.model ?? file.model,
+        lens: known?.lens ?? file.lens,
+        f: known?.f ?? file.f,
+        mm: known?.mm ?? file.mm,
+        iso: known?.iso ?? file.iso,
+        exposureSeconds: known?.exposureSeconds ?? file.exposureSeconds,
+      );
+    });
+  }
+
+  static Stream<(A, B)> _latestOf<A, B>(Stream<A> first, Stream<B> second) {
+    (A,)? a;
+    (B,)? b;
+    final subscriptions = <StreamSubscription>[];
+    late final StreamController<(A, B)> controller;
+    void tell() {
+      if ((a, b) case ((final a,), (final b,))) {
+        controller.add((a, b));
+      }
     }
 
-    final id = asset is LocalAsset ? asset.remoteId! : (asset as RemoteAsset).id;
-    return _remoteRepository.watchExif(id);
+    controller = StreamController(
+      onListen: () {
+        subscriptions
+          ..add(
+            first.listen((value) {
+              a = (value,);
+              tell();
+            }, onError: controller.addError),
+          )
+          ..add(
+            second.listen((value) {
+              b = (value,);
+              tell();
+            }, onError: controller.addError),
+          );
+      },
+      onCancel: () async {
+        await Future.wait([for (final subscription in subscriptions) subscription.cancel()]);
+        unawaited(controller.close());
+      },
+    );
+    return controller.stream;
+  }
+
+  /// For a photo that is not in Drime the caption waits for the backup. One that can't be saved now is kept too, and tried
+  /// again later: what somebody typed is never lost.
+  Future<void> saveCaption(BaseAsset asset, String caption) async {
+    final (remoteId, localId) = (asset.remoteId, asset.localId);
+    if (remoteId == null) {
+      return caption.isEmpty
+          ? _remoteRepository.forgetCaption([localId!])
+          : _remoteRepository.keepCaption(localId!, caption, checksum: asset.checksum);
+    }
+    await _remoteRepository.keepCaption(remoteId, caption);
+    await _remoteRepository.forgetCaption([?localId]);
+    await _sendCaption(assetId: remoteId, remoteId: remoteId, caption: caption);
+  }
+
+  Future<void> _sendCaption({required String assetId, required String remoteId, required String caption}) async {
+    try {
+      await _apiRepository.updateDescription(remoteId, caption);
+      await _remoteRepository.updateDescription(remoteId, caption);
+      await _remoteRepository.forgetCaption([assetId], caption: caption);
+    } catch (error, stack) {
+      Logger('AssetService').warning('A caption waits', error, stack);
+    }
+  }
+
+  /// Captions that waited for the backup or for the connection
+  Future<void> sendWaitingCaptions(String userId) async {
+    for (final (:assetId, :remoteId, :caption) in await _remoteRepository.getDueCaptions(userId)) {
+      await _sendCaption(assetId: assetId, remoteId: remoteId, caption: caption);
+    }
   }
 
   Future<List<(String, String)>> getPlaces(String userId) {

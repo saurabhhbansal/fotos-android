@@ -74,6 +74,9 @@ class SmartReader {
     return (vector: vectorOf(small), faces: withFaces ? facesIn(picture) : const [], lines: textIn(small));
   }
 
+  /// Only the text, finer than for the search
+  List<SeenLine> read(Pixels picture) => textIn(picture.within(1920));
+
   static Float32List _unit(List<double> vector) {
     final length = sqrt(vector.fold(0.0, (sum, value) => sum + value * value));
     return Float32List.fromList(length > 0 ? [for (final value in vector) value / length] : vector);

@@ -20,6 +20,9 @@ enum StoreKey<T> {
   deleteWithoutAsking<bool>._(2001),
   // somebody did not want to be asked about the photos yet
   photosNotNow<bool>._(2002),
+  // `AlbumFolder` and `SmartAlbum` of each account
+  albumFolders<String>._(2004),
+  smartAlbums<String>._(2003),
   // Read-only Mode settings
   readonlyModeEnabled<bool>._(138),
 

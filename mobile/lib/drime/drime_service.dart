@@ -4,10 +4,12 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui';
 
+import 'package:collection/collection.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:immich_mobile/domain/models/picture_text.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/drime/agents/agent_center.dart';
 import 'package:immich_mobile/drime/agents/cloudflare.dart';
@@ -262,6 +264,12 @@ class AlbumSharing {
   /// false: Drime took an invitation but does not list the person
   final bool isListed;
 
+  /// Whether the people in it may add photos: the first choice for the next invitation
+  final bool letsAdd;
+
+  /// The copying of this album that is going on
+  final String? copying;
+
   const AlbumSharing({
     this.album,
     this.isMine = true,
@@ -272,6 +280,8 @@ class AlbumSharing {
     this.missing = 0,
     this.bytes = 0,
     this.isListed = true,
+    this.letsAdd = false,
+    this.copying,
   });
 
   factory AlbumSharing.fromJson(Map<String, dynamic> json) => AlbumSharing(
@@ -301,6 +311,8 @@ class AlbumSharing {
     missing: json['missing'] as int,
     bytes: json['bytes'] as int,
     isListed: json['isListed'] as bool? ?? true,
+    letsAdd: json['letsAdd'] == true,
+    copying: json['copying'] as String?,
   );
 }
 
@@ -390,6 +402,7 @@ class DrimeService {
           model: start.model,
           deviceId: phone.deviceId,
           hashes: () => phone.localIds().keys,
+          phoneDates: phone.dates,
           isBackupOn: phone.isBackupOn,
           directory: directory,
         ),
@@ -465,6 +478,41 @@ class DrimeService {
     }
   }
 
+  /// Pictures a second of a video in Drime. null: not known
+  Future<double?> frameRate(String asset) async => ((await call('frames', {'id': asset}))['fps'] as num?)?.toDouble();
+
+  /// The lines of text on a picture, from its red, green, blue and alpha
+  Future<List<PictureMark>> readText(({int width, int height, Uint8List bytes}) picture) async {
+    final client = HttpClient();
+    try {
+      final request = await client.postUrl(
+        site.resolve('/api/drime/text?width=${picture.width}&height=${picture.height}'),
+      );
+      request.headers
+        ..set(HttpHeaders.authorizationHeader, 'Bearer $secret')
+        ..contentType = ContentType.binary;
+      request
+        ..contentLength = picture.bytes.length
+        ..add(picture.bytes);
+      final response = await request.close();
+      final json = jsonDecode(await utf8.decodeStream(response)) as Map<String, dynamic>;
+      if (response.statusCode != HttpStatus.ok) {
+        throw DrimeException(response.statusCode, '${json['message']}');
+      }
+      return [
+        for (final line in json['lines'] as List)
+          (
+            text: line['text'] as String,
+            corners: [
+              for (final [x, y] in (line['corners'] as List).cast<num>().slices(2)) Offset(x.toDouble(), y.toDouble()),
+            ],
+          ),
+      ];
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   /// What the editor did to a photo; no recipe: nothing. `isUnknown`: a later version of the app edited it, and this one
   /// can't tell how.
   Future<({EditRecipe? recipe, bool isUnknown})> recipe(String asset) async {
@@ -489,14 +537,41 @@ class DrimeService {
     required String job,
     void Function(int done, int total)? progress,
   }) async {
+    await for (final line in _follow('share', {'album': album, 'action': 'copy', 'isPlain': isPlain, 'job': job})) {
+      switch (line) {
+        case {'state': final Map<String, dynamic> state, 'error': final Object? error}:
+          return (sharing: AlbumSharing.fromJson(state), problem: '$error');
+        case {'state': final Map<String, dynamic> state}:
+          return (sharing: AlbumSharing.fromJson(state), problem: null);
+        case {'done': final int done, 'total': final int total}:
+          progress?.call(done, total);
+      }
+    }
+    throw const DrimeException(0, 'Drime could not be reached.');
+  }
+
+  /// Puts copies of photos that are in Drime into a shared album. `reason`: why some are not in it
+  Future<({int added, int failed, String? reason})> addShared(
+    String album,
+    List<String> ids, {
+    void Function(int done, int total)? progress,
+  }) async {
+    await for (final line in _follow('share', {'album': album, 'action': 'add', 'ids': ids})) {
+      switch (line) {
+        case {'added': final int added, 'failed': final int failed}:
+          return (added: added, failed: failed, reason: line['reason'] as String?);
+        case {'done': final int done, 'total': final int total}:
+          progress?.call(done, total);
+      }
+    }
+    throw const DrimeException(0, 'Drime could not be reached.');
+  }
+
+  /// The lines of an answer that tells how far it is. One that says what went wrong is thrown.
+  Stream<Map<String, dynamic>> _follow(String path, Map<String, Object?> body) async* {
     final client = HttpClient();
     try {
-      final response = await (await _post(client, 'share', {
-        'album': album,
-        'action': 'copy',
-        'isPlain': isPlain,
-        'job': job,
-      })).close();
+      final response = await (await _post(client, path, body)).close();
       if (response.statusCode != HttpStatus.ok) {
         final json = jsonDecode(await utf8.decodeStream(response)) as Map<String, dynamic>;
         throw DrimeException(response.statusCode, '${json['message']}');
@@ -505,19 +580,13 @@ class DrimeService {
           .transform(utf8.decoder)
           .transform(const LineSplitter())
           .timeout(const Duration(minutes: 2));
-      await for (final line in lines) {
-        switch (jsonDecode(line)) {
-          case {'state': final Map<String, dynamic> state, 'error': final Object? error}:
-            return (sharing: AlbumSharing.fromJson(state), problem: '$error');
-          case {'state': final Map<String, dynamic> state}:
-            return (sharing: AlbumSharing.fromJson(state), problem: null);
-          case {'error': final String error, 'status': final int status}:
-            throw DrimeException(status, error);
-          case {'done': final int done, 'total': final int total}:
-            progress?.call(done, total);
+      await for (final text in lines) {
+        final line = jsonDecode(text) as Map<String, dynamic>;
+        if (line case {'error': final String error, 'status': final int status}) {
+          throw DrimeException(status, error);
         }
+        yield line;
       }
-      throw const DrimeException(0, 'Drime could not be reached.');
     } finally {
       client.close(force: true);
     }
@@ -530,6 +599,10 @@ class DrimeService {
   /// Files in Drime with the same content; the one to keep comes first.
   /// Photos worth another look, other ones each day
   Future<List<String>> featured() async => ((await call('featured'))['ids'] as List).cast<String>();
+
+  /// What fits every one of these searches (`SmartAlbum.filters`)
+  Future<List<String>> fitting(List<Map<String, Object?>> filters) async =>
+      filters.isEmpty ? const [] : ((await call('find', {'all': filters}))['ids'] as List).cast<String>();
 
   /// These don't come up there any more.
   Future<void> removeFromFeatured(List<String> ids) => call('featured', {'remove': ids});
@@ -571,8 +644,23 @@ class DrimeService {
   /// Tells Drime's library which photos left this phone (null: the same as last time), so that they stay in it wherever
   /// their file is moved. Returns those that Drime no longer has.
   /// [isSeen]: the person took note of them.
-  Future<Set<String>> freed(Set<String>? ids, {bool isSeen = false}) async =>
-      ((await call('freed', {'ids': ?ids?.toList(), 'isSeen': isSeen}))['lost'] as List).cast<String>().toSet();
+  Future<Set<String>> freed(Set<String>? ids, {bool isSeen = false}) async => (await _freed(ids, isSeen: isSeen)).lost;
+
+  /// Those [ids] that Drime has nothing of any more. [knowsAll]: every hidden photo is known, so that a picture nobody
+  /// knows is none.
+  Future<({Set<String> gone, bool knowsAll})> goneFromDrime(Set<String> ids) async {
+    final (lost: _, :gone, :knowsAll) = await _freed(ids);
+    return (gone: gone, knowsAll: knowsAll);
+  }
+
+  Future<({Set<String> lost, Set<String> gone, bool knowsAll})> _freed(Set<String>? ids, {bool isSeen = false}) async {
+    final answer = await call('freed', {'ids': ?ids?.toList(), 'isSeen': isSeen});
+    return (
+      lost: (answer['lost'] as List).cast<String>().toSet(),
+      gone: (answer['gone'] as List).cast<String>().toSet(),
+      knowsAll: answer['knowsAll'] as bool,
+    );
+  }
 
   /// See [RestorePlace.inDrime].
   Future<({String own, Map<String, String> names, int hidden, List<RestoreItem> items})> originals() async {
@@ -639,12 +727,13 @@ class DrimeService {
     ],
   );
 
-  /// Whose a shared album is, or a photo in it. `isOwn`: this account's
+  /// Whose a shared album is, or a photo or [comment] in it. `isOwn`: this account's
   Future<({int folder, String album, int? photo, bool isOwn, SharedWho? person})> aboutShared(
     String album, [
     String? asset,
+    int? comment,
   ]) async {
-    final reply = await call('shared-hidden', {'action': 'about', 'album': album, 'asset': asset});
+    final reply = await call('shared-hidden', {'action': 'about', 'album': album, 'asset': asset, 'comment': ?comment});
     return (
       folder: reply['folder'] as int,
       album: reply['album'] as String,

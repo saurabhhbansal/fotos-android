@@ -182,7 +182,7 @@ ImageProvider getFullImageProvider(
   bool edited = true,
   String? localFilePath,
   Size? remoteThumbnailSize,
-  bool previewOnly = false,
+  bool isSharp = false,
 }) {
   // Create new provider and cache it
   final ImageProvider provider;
@@ -198,7 +198,7 @@ ImageProvider getFullImageProvider(
       width: asset.width,
       height: asset.height,
       checksum: asset.checksum,
-      previewOnly: previewOnly,
+      isSharp: isSharp && asset.isImage && !asset.isAnimatedImage,
     );
   } else {
     final String assetId;
@@ -219,7 +219,6 @@ ImageProvider getFullImageProvider(
       isAnimated: asset.isAnimatedImage,
       edited: edited,
       thumbnailSize: remoteThumbnailSize,
-      previewOnly: previewOnly,
     );
   }
 

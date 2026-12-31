@@ -173,7 +173,7 @@ class SmartIndex {
     }
 
     looked.forEach((entry, checksum) {
-      if (entry > 0 && checksum != null && library.item(entry) == null && !looked.containsKey(inDrime[checksum]?.id)) {
+      if (entry > 0 && checksum != null && library.item(entry)?.entry.id != entry && !looked.containsKey(inDrime[checksum]?.id)) {
         move(entry, checksum);
       }
     });

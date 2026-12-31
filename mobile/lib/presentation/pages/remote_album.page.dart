@@ -9,8 +9,12 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/presentation/widgets/album/add_to_album.dart';
+import 'package:immich_mobile/presentation/widgets/album/album_folders.widget.dart';
 import 'package:immich_mobile/presentation/widgets/album/pending_uploads_banner.widget.dart';
+import 'package:immich_mobile/presentation/widgets/album/save_shared.dart';
 import 'package:immich_mobile/presentation/widgets/bottom_sheet/remote_album_bottom_sheet.widget.dart';
+import 'package:immich_mobile/presentation/widgets/map/album_map.dart';
 import 'package:immich_mobile/presentation/widgets/remote_album/album_option.widget.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
@@ -18,9 +22,11 @@ import 'package:immich_mobile/providers/infrastructure/current_album.provider.da
 import 'package:immich_mobile/providers/infrastructure/remote_album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
+import 'package:immich_mobile/providers/shared_albums.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
+import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_mobile/widgets/common/immich_toast.dart';
 import 'package:immich_mobile/widgets/common/remote_album_sliver_app_bar.dart';
 
@@ -40,6 +46,34 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
   void initState() {
     super.initState();
     _album = widget.album;
+    if (SharedAlbums.isId(_album.id)) {
+      unawaited(refreshSharedAlbums(ref));
+    }
+  }
+
+  Future<void> _saveAll() async {
+    final photos = await ref.read(remoteAlbumServiceProvider).getAssets(_album.id);
+    if (!mounted || photos.isEmpty) {
+      return;
+    }
+    final isSure = await showDialog<bool>(
+      context: context,
+      builder: (context) => ConfirmDialog(
+        title: context.t.save_all_to_library,
+        content: context.t.save_to_library_all_confirm(count: photos.length),
+        ok: context.t.save,
+      ),
+    );
+    if (isSure == true && mounted) {
+      await saveSharedPhotos(context, ref, photos);
+    }
+  }
+
+  Future<void> _refresh() async {
+    final problem = await refreshSharedAlbums(ref, force: true);
+    if (problem != null && mounted) {
+      ImmichToast.show(context: context, msg: problem, toastType: ToastType.error);
+    }
   }
 
   Future<void> addAssets(BuildContext context) async {
@@ -53,22 +87,11 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
       AssetSelectionTimelineRoute(lockedSelectionAssets: albumAssets.toSet()),
     );
 
-    if (newAssets == null || newAssets.isEmpty) {
+    if (newAssets == null || newAssets.isEmpty || !context.mounted) {
       return;
     }
 
-    final added = await notifier.addAssetsToAlbum(_album.id, newAssets);
-    if (!context.mounted) {
-      return;
-    }
-
-    if (added > 0) {
-      ImmichToast.show(
-        context: context,
-        msg: context.t.assets_added_to_album_count(count: added),
-        toastType: ToastType.success,
-      );
-    }
+    await addToAlbum(context, ref, _album, newAssets);
   }
 
   Future<void> toggleAlbumOrder() async {
@@ -169,7 +192,7 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
 
         ImmichToast.show(
           context: context,
-          msg: context.t.album_viewer_appbar_share_err_delete,
+          msg: serverErrorMessage(e) ?? context.t.album_viewer_appbar_share_err_delete,
           toastType: ToastType.error,
         );
       }
@@ -215,24 +238,32 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
         }),
         currentRemoteAlbumScopedProvider.overrideWithValue(_album),
       ],
-      child: Timeline(
-        topSliverWidget: PendingUploadsBanner(albumId: _album.id),
-        appBar: RemoteAlbumSliverAppBar(
-          kebabMenu: _AlbumKebabMenu(
-            album: _album,
-            onDeleteAlbum: () => deleteAlbum(context),
-            onAddPhotos: canEdit ? () => addAssets(context) : null,
-            onToggleAlbumOrder: () => toggleAlbumOrder(),
-            onEditAlbum: isOwner ? () => showEditTitleAndDescription(context) : null,
-            onTogglePinned: isOwner ? () => togglePinned() : null,
-            // what is shared is never in All Photos
-            onToggleExcludedFromTimeline: isShared ? null : () => toggleExcludedFromTimeline(),
-            onShowOptions: () => context.pushRoute(AlbumOptionsRoute(album: _album)),
+      child: _RefreshShared(
+        onRefresh: isShared ? _refresh : null,
+        child: Timeline(
+          topSliverWidget: PendingUploadsBanner(albumId: _album.id),
+          appBar: RemoteAlbumSliverAppBar(
+            kebabMenu: _AlbumKebabMenu(
+              album: _album,
+              onDeleteAlbum: () => deleteAlbum(context),
+              onAddPhotos: canEdit ? () => addAssets(context) : null,
+              onSaveAll: isShared ? () => unawaited(_saveAll()) : null,
+              onToggleAlbumOrder: () => toggleAlbumOrder(),
+              onEditAlbum: isOwner ? () => showEditTitleAndDescription(context) : null,
+              onTogglePinned: isOwner ? () => togglePinned() : null,
+              // what is shared is never in All Photos
+              onToggleExcludedFromTimeline: isShared ? null : () => toggleExcludedFromTimeline(),
+              onShowOptions: _album.ownerId == SharedAlbums.icloudId
+                  ? null
+                  : () => context.pushRoute(AlbumOptionsRoute(album: _album)),
+              onMoveToFolder: () => unawaited(moveAlbumToFolder(context, ref, _album)),
+              onShowMap: () => unawaited(showAlbumOnMap(context, ref, _album)),
+            ),
+            onEditTitle: isOwner ? () => showEditTitleAndDescription(context) : null,
+            onActivity: () => showActivity(context),
           ),
-          onEditTitle: isOwner ? () => showEditTitleAndDescription(context) : null,
-          onActivity: () => showActivity(context),
+          bottomSheet: RemoteAlbumBottomSheet(album: _album),
         ),
-        bottomSheet: RemoteAlbumBottomSheet(album: _album),
       ),
     );
   }
@@ -299,7 +330,11 @@ class _EditAlbumDialogState extends ConsumerState<_EditAlbumDialog> {
         return;
       }
 
-      ImmichToast.show(context: context, msg: context.t.errors.unable_to_update_album_info, toastType: ToastType.error);
+      ImmichToast.show(
+        context: context,
+        msg: serverErrorMessage(e) ?? context.t.errors.unable_to_update_album_info,
+        toastType: ToastType.error,
+      );
     }
   }
 
@@ -394,21 +429,27 @@ class _AlbumKebabMenu extends ConsumerWidget {
   final RemoteAlbum album;
   final VoidCallback? onDeleteAlbum;
   final VoidCallback? onAddPhotos;
+  final VoidCallback? onSaveAll;
   final VoidCallback? onToggleAlbumOrder;
   final VoidCallback? onEditAlbum;
   final VoidCallback? onTogglePinned;
   final VoidCallback? onToggleExcludedFromTimeline;
   final VoidCallback? onShowOptions;
+  final VoidCallback? onMoveToFolder;
+  final VoidCallback? onShowMap;
 
   const _AlbumKebabMenu({
     required this.album,
     this.onDeleteAlbum,
     this.onAddPhotos,
+    this.onSaveAll,
     this.onToggleAlbumOrder,
     this.onEditAlbum,
     this.onTogglePinned,
     this.onToggleExcludedFromTimeline,
     this.onShowOptions,
+    this.onMoveToFolder,
+    this.onShowMap,
   });
 
   double _calculateScrollProgress(FlexibleSpaceBarSettings? settings) {
@@ -447,13 +488,29 @@ class _AlbumKebabMenu extends ConsumerWidget {
       iconShadows: iconShadows,
       onDeleteAlbum: isOwner ? onDeleteAlbum : null,
       onAddPhotos: onAddPhotos,
-      onToggleAlbumOrder: isOwner ? onToggleAlbumOrder : null,
+      onSaveAll: onSaveAll,
+      // (the order of a shared album is only for this phone)
+      onToggleAlbumOrder: isOwner || SharedAlbums.isId(album.id) ? onToggleAlbumOrder : null,
       onEditAlbum: onEditAlbum,
       onTogglePinned: isOwner && canPin ? onTogglePinned : null,
       isPinned: album.isPinned,
       onToggleExcludedFromTimeline: onToggleExcludedFromTimeline,
       isExcludedFromTimeline: album.isExcludedFromTimeline,
       onShowOptions: onShowOptions,
+      onMoveToFolder: onMoveToFolder,
+      onShowMap: onShowMap,
     );
   }
+}
+
+/// Pulling down looks for what others added to a shared album.
+class _RefreshShared extends StatelessWidget {
+  final Future<void> Function()? onRefresh;
+  final Widget child;
+
+  const _RefreshShared({required this.onRefresh, required this.child});
+
+  @override
+  Widget build(BuildContext context) =>
+      onRefresh == null ? child : RefreshIndicator(onRefresh: onRefresh!, edgeOffset: 95, child: child);
 }

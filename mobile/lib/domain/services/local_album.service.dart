@@ -15,7 +15,11 @@ class LocalAlbumService {
     return _repository.watchAll(sortBy: sortBy);
   }
 
-  Future<LocalAsset?> getThumbnail(String albumId) {
+  Stream<List<LocalAlbum>> watchFolders({Set<SortLocalAlbumsBy> sortBy = const {}}) {
+    return _repository.watchFolders(sortBy: sortBy);
+  }
+
+  Future<BaseAsset?> getThumbnail(String albumId) {
     return _repository.getThumbnail(albumId);
   }
 

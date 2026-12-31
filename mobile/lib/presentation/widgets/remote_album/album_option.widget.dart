@@ -7,6 +7,7 @@ class RemoteAlbumOption extends StatelessWidget {
   const RemoteAlbumOption({
     super.key,
     this.onAddPhotos,
+    this.onSaveAll,
     this.onAddUsers,
     this.onDeleteAlbum,
     this.onLeaveAlbum,
@@ -16,6 +17,8 @@ class RemoteAlbumOption extends StatelessWidget {
     this.onTogglePinned,
     this.onToggleExcludedFromTimeline,
     this.onShowOptions,
+    this.onMoveToFolder,
+    this.onShowMap,
     this.isPinned = false,
     this.isExcludedFromTimeline = false,
     this.iconColor,
@@ -23,6 +26,7 @@ class RemoteAlbumOption extends StatelessWidget {
   });
 
   final VoidCallback? onAddPhotos;
+  final VoidCallback? onSaveAll;
   final VoidCallback? onAddUsers;
   final VoidCallback? onDeleteAlbum;
   final VoidCallback? onLeaveAlbum;
@@ -32,6 +36,8 @@ class RemoteAlbumOption extends StatelessWidget {
   final VoidCallback? onTogglePinned;
   final VoidCallback? onToggleExcludedFromTimeline;
   final VoidCallback? onShowOptions;
+  final VoidCallback? onMoveToFolder;
+  final VoidCallback? onShowMap;
   final bool isPinned;
   final bool isExcludedFromTimeline;
   final Color? iconColor;
@@ -54,6 +60,17 @@ class RemoteAlbumOption extends StatelessWidget {
           label: context.t.add_photos,
           iconData: Icons.add_a_photo,
           onPressed: onAddPhotos,
+          menuItem: true,
+        ),
+      );
+    }
+
+    if (onSaveAll != null) {
+      menuChildren.add(
+        BaseActionButton(
+          label: context.t.save_all_to_library,
+          iconData: Icons.download,
+          onPressed: onSaveAll,
           menuItem: true,
         ),
       );
@@ -98,6 +115,28 @@ class RemoteAlbumOption extends StatelessWidget {
           label: context.t.create_shared_link,
           iconData: Icons.link,
           onPressed: onCreateSharedLink,
+          menuItem: true,
+        ),
+      );
+    }
+
+    if (onShowMap != null) {
+      menuChildren.add(
+        BaseActionButton(
+          label: context.t.show_album_on_map,
+          iconData: Icons.map_outlined,
+          onPressed: onShowMap,
+          menuItem: true,
+        ),
+      );
+    }
+
+    if (onMoveToFolder != null) {
+      menuChildren.add(
+        BaseActionButton(
+          label: context.t.move_to_folder,
+          iconData: Icons.drive_file_move_outline,
+          onPressed: onMoveToFolder,
           menuItem: true,
         ),
       );

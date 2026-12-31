@@ -6,6 +6,7 @@ import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/asset_edit.model.dart';
+import 'package:immich_mobile/domain/models/config/share_config.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
 import 'package:immich_mobile/domain/models/tag.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
@@ -105,7 +106,7 @@ class RepositoryMocks {
 
   void _stubAssetMediaRepository() {
     when(assetMedia.deleteAll).thenAnswer((inv) async => inv.positionalArguments.first as List<String>);
-    when(assetMedia.shareAssets).thenAnswer((_) async => 1);
+    when(assetMedia.shareAssets).thenAnswer((_) async => (shared: 1, missing: 0));
     when(assetMedia.getOriginalFilename).thenAnswer((_) async => null);
   }
 
@@ -263,7 +264,7 @@ void _registerFallbacks() {
   registerFallbackValue(<BaseAsset>[]);
   registerFallbackValue(<RemoteAsset>[]);
   registerFallbackValue(<LocalAsset>[]);
-  registerFallbackValue(ShareAssetType.original);
+  registerFallbackValue(const ShareConfig());
   registerFallbackValue(const UploadCallbacks());
   registerFallbackValue(_FakeBuildContext());
   registerFallbackValue(DevicePermissionStatus.granted);
@@ -472,11 +473,11 @@ extension type const AssetMediaRepositoryStub(MockAssetMediaRepository api) impl
   Future<List<String>> Function() get deleteAll =>
       () => api.deleteAll(any(), trash: any(named: 'trash'));
 
-  Future<int> Function() get shareAssets =>
+  Future<({int shared, int missing})> Function() get shareAssets =>
       () => api.shareAssets(
         any(),
         any(),
-        fileType: any(named: 'fileType'),
+        options: any(named: 'options'),
         cancelCompleter: any(named: 'cancelCompleter'),
         onAssetDownloadProgress: any(named: 'onAssetDownloadProgress'),
       );

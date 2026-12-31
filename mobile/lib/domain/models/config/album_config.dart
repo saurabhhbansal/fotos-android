@@ -7,8 +7,8 @@ part 'album_config.freezed.dart';
 @freezed
 abstract class AlbumConfig with _$AlbumConfig {
   const factory AlbumConfig({
-    @Default(AlbumSortMode.mostRecent) AlbumSortMode sortMode,
-    @Default(true) bool isReverse,
+    @Default(AlbumSortMode.lastModified) AlbumSortMode sortMode,
+    @Default(false) bool isReverse,
     @Default(false) bool isGrid,
   }) = _AlbumConfig;
 }

@@ -63,11 +63,6 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
     private const val SPECIAL_FORMAT_MOTION_PHOTO = 2
     private const val SPECIAL_FORMAT_ANIMATED_WEBP = 3
 
-    /** Small copies this app leaves for photos that are only in Drime (`SmallCopies`) are not photos of their own. */
-    const val NO_SMALL_COPIES =
-      "(${MediaStore.MediaColumns.DISPLAY_NAME} IS NULL OR ${MediaStore.MediaColumns.DISPLAY_NAME} NOT LIKE '% (Drime preview)%')"
-    const val MEDIA_SELECTION =
-      "(${MediaStore.Files.FileColumns.MEDIA_TYPE} = ? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE} = ?) AND $NO_SMALL_COPIES"
     val MEDIA_SELECTION_ARGS = arrayOf(
       MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
       MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
@@ -112,6 +107,12 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
         (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
           SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 21)
   }
+
+  /** With [MEDIA_SELECTION_ARGS] */
+  protected val mediaSelection
+    get() =
+      "(${MediaStore.Files.FileColumns.MEDIA_TYPE} = ? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE} = ?) AND " +
+        SmallCopies.selection(ctx)
 
   protected fun getCursor(
     volume: String,
@@ -321,7 +322,7 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
       MediaStore.Files.FileColumns.DATE_MODIFIED,
     )
     val selection =
-      "(${MediaStore.Files.FileColumns.BUCKET_ID} IS NOT NULL) AND $MEDIA_SELECTION"
+      "(${MediaStore.Files.FileColumns.BUCKET_ID} IS NOT NULL) AND $mediaSelection"
 
     val cursor = getCursor(
       MediaStore.VOLUME_EXTERNAL,
@@ -369,7 +370,7 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
 
     return getCursor(
       MediaStore.VOLUME_EXTERNAL,
-      "$BUCKET_SELECTION AND $MEDIA_SELECTION",
+      "$BUCKET_SELECTION AND $mediaSelection",
       arrayOf(albumId, *MEDIA_SELECTION_ARGS),
       projection
     )?.use { cursor ->
@@ -383,7 +384,7 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
   fun getAssetsCountSince(albumId: String, timestamp: Long): Long =
     getCursor(
       MediaStore.VOLUME_EXTERNAL,
-      "$BUCKET_SELECTION AND ${MediaStore.Files.FileColumns.DATE_ADDED} > ? AND $MEDIA_SELECTION",
+      "$BUCKET_SELECTION AND ${MediaStore.Files.FileColumns.DATE_ADDED} > ? AND $mediaSelection",
       arrayOf(albumId, timestamp.toString(), *MEDIA_SELECTION_ARGS),
     )?.use { cursor -> cursor.count.toLong() } ?: 0L
 
@@ -397,7 +398,7 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
   }
 
   private fun getAssetsForAlbum(albumId: String, updatedTimeCond: Long?): List<PlatformAsset> {
-    var selection = "$BUCKET_SELECTION AND $MEDIA_SELECTION"
+    var selection = "$BUCKET_SELECTION AND $mediaSelection"
     val selectionArgs = mutableListOf(albumId, *MEDIA_SELECTION_ARGS)
 
     if (updatedTimeCond != null) {
