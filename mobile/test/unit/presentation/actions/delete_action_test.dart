@@ -7,9 +7,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
 import 'package:immich_mobile/presentation/actions/delete.action.dart';
+import 'package:immich_mobile/providers/routes.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_ui/immich_ui.dart';
@@ -311,6 +313,23 @@ void main() {
         verify(() => assetService.trash([asset.id])).called(1);
       });
 
+      testWidgets('says it when the phone is done and Drime is not, and a second try finishes it', (tester) async {
+        final asset = owned(localId: 'local');
+        when(() => cleanupService.deleteLocalAssets(['local'])).thenAnswer((_) async => 1);
+        when(() => assetService.trash([asset.id])).thenThrow(const DrimeException(0, 'Drime can’t be reached.'));
+
+        await pumpDelete(tester, {asset});
+        await tester.pumpAndSettle();
+        expect(find.textContaining(StaticTranslations.instance.delete_half(count: 1)), findsOneWidget);
+
+        when(() => assetService.getFiles(['local'])).thenAnswer((_) async => const []);
+        when(() => assetService.trash([asset.id])).thenAnswer((_) async {});
+        await tester.tap(find.byType(ImmichIconButton));
+        await tester.pumpAndSettle();
+        verify(() => cleanupService.deleteLocalAssets(['local'])).called(1);
+        verify(() => assetService.trash([asset.id])).called(2);
+      });
+
       testWidgets('offers an undo that restores the trashed assets', (tester) async {
         final asset = owned();
 
@@ -321,6 +340,24 @@ void main() {
 
         verify(() => assetService.restoreTrash([asset.id])).called(1);
       });
+    });
+
+    testWidgets('a hidden photo that Drime does not have yet goes for good, after a warning', (tester) async {
+      final asset = LocalAssetFactory.create();
+      when(() => assetService.getPhoneFiles([asset])).thenAnswer((_) async => [asset.id, 'twin']);
+      when(() => cleanupService.deleteLocalAssets(any(), trash: false)).thenAnswer((_) async => 2);
+      await tester.pumpTestAction(
+        context,
+        const DeleteAction(source: .timeline),
+        overrides: [...context.selected({asset}), inLockedViewProvider.overrideWithValue(true)],
+      );
+      await tester.pumpUntilFound(find.text(StaticTranslations.instance.delete_hidden_here(count: 1)));
+      await tester.tap(find.text(StaticTranslations.instance.delete_permanently));
+      await tester.pumpAndSettle();
+
+      verify(() => cleanupService.deleteLocalAssets([asset.id, 'twin'], trash: false)).called(1);
+      verify(() => assetService.markHidden([asset], isHidden: false)).called(1);
+      verifyNever(() => assetService.trash(any()));
     });
 
     group('permanent', () {

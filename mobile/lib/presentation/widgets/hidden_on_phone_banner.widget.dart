@@ -21,6 +21,7 @@ class HiddenOnPhoneBanner extends ConsumerWidget {
     .upload => context.t.hidden_trouble_upload,
     .unconfirmed => context.t.hidden_trouble_unconfirmed,
     .copy => context.t.hidden_trouble_copy,
+    .picture => context.t.hidden_trouble_picture,
   };
 
   Future<void> _tryAgain(HideFinisher finisher) async {

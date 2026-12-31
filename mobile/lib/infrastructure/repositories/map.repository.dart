@@ -19,10 +19,7 @@ class MapRepository extends DatabaseAccessor<Drift> with $MapRepositoryMixin {
       Expression<bool> condition =
           row.deletedAt.isNull() &
           row.ownerId.isIn(ownerIds) &
-          _db.remoteAssetEntity.visibility.isIn([
-            AssetVisibility.timeline.index,
-            if (options.includeArchived) AssetVisibility.archive.index,
-          ]);
+          _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline);
 
       if (options.onlyFavorites) {
         condition = condition & _db.remoteAssetEntity.isFavorite.equals(true);

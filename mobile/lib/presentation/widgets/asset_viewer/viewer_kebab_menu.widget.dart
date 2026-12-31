@@ -34,7 +34,6 @@ class ViewerKebabMenu extends ConsumerWidget {
     final currentAlbum = ref.watch(currentRemoteAlbumProvider);
     final canEditAlbum =
         currentAlbum != null && (ref.watch(canEditAlbumProvider(currentAlbum.id)).valueOrNull ?? false);
-    final isArchived = asset is RemoteAsset && asset.visibility == AssetVisibility.archive;
     final advancedTroubleshooting = ref.watch(settingsProvider.notifier).get(.advancedTroubleshooting);
 
     final isExcludedFromTimeline = ref.watch(isExcludedFromTimelineProvider(asset)).valueOrNull ?? false;
@@ -42,7 +41,6 @@ class ViewerKebabMenu extends ConsumerWidget {
     final actionContext = ActionButtonContext(
       asset: asset,
       isOwner: isOwner,
-      isArchived: isArchived,
       isStacked: asset is RemoteAsset && asset.stackId != null,
       isInLockedView: isInLockedView,
       currentAlbum: currentAlbum,

@@ -28,8 +28,8 @@ class PhoneFiles {
     }.toList(),
   );
 
-  /// Files on this phone whose photo is in the locked folder → its item in Drime, also those that another device hid
-  Future<Map<String, String>> hidden() async {
+  /// Files on this phone whose photo is in the locked folder → its item in Drime (null while it has none), also those that another device hid
+  Future<Map<String, String?>> hidden() async {
     await read(await _localAssets.getUnreadLike(null));
     return _localAssets.getHiddenFiles();
   }

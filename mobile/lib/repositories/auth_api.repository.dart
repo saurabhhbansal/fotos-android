@@ -43,10 +43,6 @@ class AuthApiRepository extends ApiRepository {
     }
   }
 
-  Future<void> setupPinCode(String pinCode) {
-    return _apiService.authenticationApi.setupPinCode(PinCodeSetupDto(pinCode: pinCode));
-  }
-
   Future<void> lockPinCode() {
     return _apiService.authenticationApi.lockAuthSession();
   }

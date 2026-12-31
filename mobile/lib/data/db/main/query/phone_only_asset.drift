@@ -1,8 +1,9 @@
 import '../table/local/asset.dart';
+import '../table/local/hidden_here.dart';
 import '../table/remote/asset.dart';
 import 'likely_same_asset.drift';
 
--- Photos that are only on this phone, once each: their content was read, and Drime does not have it. face_asset_id is
+-- Photos that are only on this phone, once each: their content was read, and Drime does not have it. Not the hidden ones. face_asset_id is
 -- how a face says that it is on one of them (SmartIndex.phoneId).
 CREATE VIEW phone_only_asset AS
 SELECT MIN(lae.id) AS asset_id, 'phone:' || lae.checksum AS face_asset_id
@@ -13,4 +14,5 @@ WHERE lae.checksum IS NOT NULL
 		SELECT assumed.checksum FROM local_asset_entity assumed
 		WHERE assumed.checksum IS NOT NULL AND assumed.id IN (SELECT asset_id FROM assumed_local_asset)
 	)
+	AND lae.checksum NOT IN (SELECT checksum FROM hidden_here_entity)
 GROUP BY lae.checksum;

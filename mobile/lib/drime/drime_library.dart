@@ -157,6 +157,9 @@ class DrimeItem {
     return _own(entry);
   }
 
+  static String toHex(String base64) =>
+      base64Decode(base64).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+
   static String toBase64(String hex) =>
       base64Encode([for (var i = 0; i < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16)]);
 }
@@ -222,6 +225,9 @@ class DrimeLibrary {
   Map<int, DrimeItem>? _byId;
   Map<int, ({DrimeEntry? now, List<DrimeEntry> old})>? _edited;
   DrimeHidden hidden = DrimeHidden();
+
+  /// The newest copy of the list of hidden photos in Drime can't be read.
+  bool hiddenBroken = false;
   DrimeNotes notes = DrimeNotes();
   DateTime? _listed;
 
@@ -496,6 +502,7 @@ class DrimeLibrary {
     _listing = null;
     _readable = null;
     hidden = DrimeHidden();
+    hiddenBroken = false;
     notes = DrimeNotes();
     _sent = _edits;
     for (final file in [_cache, _behind, _kept]) {
@@ -604,12 +611,11 @@ class DrimeLibrary {
   /// true: another phone had news
   Future<bool> _exchange(DrimeEntry top, List<DrimeEntry> children, int generation) async {
     final lists = await _hiddenFile.read(children);
-    if (lists.broken) {
-      // so that no hidden photo is shown by mistake
-      throw const DrimeException(0, 'The list of hidden photos in Drime could not be read.');
-    }
     final notesRead = await _notesFile.read(children);
     _check(generation);
+    // The older copies and what this phone knows count then: the backup must not stop for good because of one small file.
+    // It is left where it is, and the locked folder says so.
+    hiddenBroken = lists.broken;
     final edits = _edits;
     final theirs = DrimeHidden.read(lists.copies);
     var news = hidden.merge(theirs);
@@ -623,9 +629,12 @@ class DrimeLibrary {
     if (!hidden.isEmpty && (lists.copies.length != 1 || theirs.merge(hidden))) {
       await _hiddenFile.write(hidden.toJson(), top, lists.copies);
       _check(generation);
+      hiddenBroken = false;
     }
     final copies = notesRead.copies;
-    if (!notes.isEmpty && (copies.length != 1 || DrimeNotes(copies.single.json).merge(notes.toJson()))) {
+    if (notes.isReadOnly) {
+      // written by a later version of the app
+    } else if (!notes.isEmpty && (copies.length != 1 || DrimeNotes(copies.single.json).merge(notes.toJson()))) {
       await _notesFile.write(notes.toJson(), top, copies);
     } else if (devices.mine?.hasFolder ?? false) {
       await _mark(top, children);
@@ -641,7 +650,7 @@ class DrimeLibrary {
   /// An iPhone that is set up new takes over the only folder it finds in "Camera uploads", unless this file says that
   /// there is an Android phone. So it is there before the folder of this phone, even with nothing in it.
   Future<void> _mark(DrimeEntry top, List<DrimeEntry> children) async {
-    if (!children.any((entry) => !entry.isFolder && DrimeNotes.isFile(entry.name))) {
+    if (!notes.isReadOnly && !children.any((entry) => !entry.isFolder && DrimeNotes.isFile(entry.name))) {
       await _notesFile.write(notes.toJson(), top, const []);
     }
   }

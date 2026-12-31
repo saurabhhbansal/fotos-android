@@ -571,45 +571,28 @@ def allow():
         press(node)
 
 
-def to_locked_folder():
-    """The page of the library may grow above the row just when it is tapped: then another page opened"""
+def enter():
+    """
+    This phone has no lock of its own, so nothing is asked. The page of the library may grow above the row just when it is
+    tapped: then another page opened.
+    """
     for _ in range(4):
         tap('^Library')
         node = seek('^Locked folder$')
         shot('library-locked-folder')
         print('Locked folder is at', node[1])
         press(node)
-        if wait('PIN code', 10):
+        if wait('Dec 1\\d', 20):
             return
         shot('another-page')
         fresh()
-    raise RuntimeError('the locked folder does not ask for its code')
-
-
-def open_locked_folder():
-    to_locked_folder()
-    time.sleep(2)
-    shot('locked-folder-code')
-    # the cursor waits in the first row
-    shell('input text 246802')
-    time.sleep(1)
-    fields = [node for node in nodes() if node[2].get('class') == 'android.widget.EditText']
-    press(fields[-1])
-    shell('input text 246802')
-    time.sleep(1)
-    shot('locked-folder-code-twice')
-    tap('^Create$', 10)
-    # creating the code opens the unlock screen, which auto-submits once all 6 digits are entered
-    if wait('Enter your PIN code', 15):
-        time.sleep(1)
-        shot('locked-folder-unlock')
-        shell('input text 246802')
-    check('the hidden photo is in the locked folder', wait('Dec 1\\d', 30) is not None)
-    shot('locked-folder')
+    raise RuntimeError('the locked folder does not open')
 
 
 def locked_folder():
-    open_locked_folder()
+    enter()
+    check('the hidden photo is in the locked folder', wait('Dec 1\\d', 30) is not None)
+    shot('locked-folder')
     fresh()
 
 
@@ -743,7 +726,8 @@ def is_unseen(what):
 
 
 def locked_in_recents():
-    open_locked_folder()
+    enter()
+    shot('locked-folder')
     is_unseen('locked-folder')
     check('the folder is locked again', find('Dec 15') is None or find('^Photos') is not None)
     enter()
@@ -762,15 +746,6 @@ def locked_in_recents():
     (OUT / 'slideshow.png').write_bytes(data)
     is_unseen('slideshow')
     fresh()
-
-
-def enter():
-    to_locked_folder()
-    if wait('Enter your PIN code', 15):
-        time.sleep(1)
-        shell('input text 246802')
-    if wait('Dec 15', 30) is None:
-        raise RuntimeError('the locked folder does not open')
 
 
 def freed_is_in_trash():

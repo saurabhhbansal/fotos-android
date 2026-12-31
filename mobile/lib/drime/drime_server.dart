@@ -110,7 +110,7 @@ class DrimeServer {
   final Map<int, (String, Set<PhotoKind>)> _said = {};
   ({DateTime at, List<DrimeItem> items, Map<PhotoKind, List<int>> found})? _sorted;
 
-  /// The PIN of the locked folder, salted and hashed, on this phone only
+  /// The PIN that earlier versions had for the locked folder, salted and hashed. Now the phone's own lock opens it.
   String? _pin;
   bool _isUnlocked = false;
   int _wrongPins = 0;
@@ -197,6 +197,8 @@ class DrimeServer {
       _synced = (json['synced'] as Map?)?.cast<String, String>();
       _wasTold = json['told'] == true;
       _pin = json['pin'] as String?;
+      _wrongPins = json['wrongPins'] as int? ?? 0;
+      _pinAgain = DateTime.tryParse('${json['pinAgain']}');
       _seen.addAll((json['seen'] as Map? ?? const {}).cast<String, String>());
       _notFeatured.addAll((json['notFeatured'] as List? ?? const []).cast<int>());
       if (json['account'] case final Map account) {
@@ -215,6 +217,8 @@ class DrimeServer {
         'synced': _synced,
         'told': _wasTold,
         'pin': _pin,
+        'wrongPins': _wrongPins,
+        'pinAgain': _pinAgain?.toIso8601String(),
         'seen': _seen,
         'notFeatured': _notFeatured.toList(),
         'account': account == null ? null : {'id': account.id, 'email': account.email, 'name': account.name},
@@ -342,6 +346,38 @@ class DrimeServer {
       case 'POST /api/drime/reach':
         await api.me();
         return _reply(request, const <String, Object?>{});
+      case 'POST /api/drime/known':
+        final ids = (await _body(request))['ids'] as List? ?? const [];
+        return _items(ids).length == ids.length
+            ? _reply(request, const <String, Object?>{})
+            : _fail(
+                request,
+                HttpStatus.notFound,
+                'Some of these are not in your library any more. Nothing was deleted.',
+              );
+      case 'POST /api/drime/hide':
+        final body = await _body(request);
+        final isHidden = body['hidden'] == true;
+        if (!isHidden && !_isUnlocked) {
+          return _fail(request, HttpStatus.unauthorized, 'The locked folder is locked.');
+        }
+        final hashes = {
+          for (final checksum in (body['checksums'] as List? ?? const []).cast<String>())
+            // (an item whose content Drime does not know has one of its own)
+            if (!checksum.startsWith('drime:')) DrimeItem.toHex(checksum),
+        }.where((hash) => library.hidden.hidesHash(hash) != isHidden).toList();
+        if (hashes.isNotEmpty) {
+          await library.edit((now) {
+            for (final hash in hashes) {
+              library.hidden.setHash(hash, isHidden, now);
+            }
+          });
+        }
+        return _reply(request, const <String, Object?>{});
+      case 'POST /api/drime/hidden-picture':
+        final body = await _body(request);
+        await _keepHiddenPicture(_entryId('${body['id']}')!, File(body['path'] as String));
+        return _reply(request, const <String, Object?>{});
       case 'POST /api/drime/unsent':
         // before somebody signs out: is there anything Drime doesn't have, also after one more try?
         if (library.hasUnsent) {
@@ -364,7 +400,7 @@ class DrimeServer {
         final (:ids, :checksums) = hearts.wanted;
         return _reply(request, {'ids': ids, 'checksums': checksums});
       case 'POST /api/drime/state':
-        return _reply(request, {'needsReconnect': await _needsReconnect()});
+        return _reply(request, {'needsReconnect': await _needsReconnect(), 'hiddenBroken': library.hiddenBroken});
       case 'POST /api/drime/state/tell':
         // true once for each ended sign-in: whoever asks tells the person
         final isNews = !_wasTold && await _needsReconnect();
@@ -438,11 +474,14 @@ class DrimeServer {
         return _reply(request, const <Object>[]);
       case 'GET /api/auth/status':
         return _reply(request, {'isElevated': _isUnlocked, 'password': false, 'pinCode': _pin != null});
-      case 'POST /api/auth/pin-code':
-      case 'PUT /api/auth/pin-code':
-        return _setPin(request);
       case 'POST /api/auth/session/unlock' when await _needsReconnect():
         return _fail(request, HttpStatus.forbidden, 'Sign in to Drime again to open the locked folder.');
+      case 'POST /api/drime/unlock' when await _needsReconnect():
+        return _fail(request, HttpStatus.forbidden, 'Sign in to Drime again to open the locked folder.');
+      case 'POST /api/drime/unlock':
+        // the phone's own lock was opened, or it has none
+        _isUnlocked = true;
+        return _reply(request, const <String, Object?>{});
       case 'POST /api/auth/session/unlock':
         await _checkPin('${(await _body(request))['pinCode'] ?? ''}');
         return _noContent(request);
@@ -494,21 +533,8 @@ class DrimeServer {
     return '$salt:${base64Encode(hash)}';
   }
 
-  Future<void> _setPin(HttpRequest request) async {
-    final body = await _body(request);
-    if (_pin != null) {
-      await _checkPin('${body['pinCode'] ?? ''}');
-    }
-    final pin = '${body[_pin == null ? 'pinCode' : 'newPinCode'] ?? ''}';
-    if (!RegExp(r'^\d{6}$').hasMatch(pin)) {
-      return _fail(request, HttpStatus.badRequest, 'The PIN has six digits.');
-    }
-    _pin = _hashPin(pin, DrimeOAuth.random(12));
-    await _save();
-    return _noContent(request);
-  }
-
-  /// Opens the locked folder. After five wrong PINs each further try has to wait.
+  /// Opens the locked folder with the PIN of an earlier version, on a phone that has no lock of its own. After five wrong
+  /// ones each further try has to wait twice as long, also when the app was started again meanwhile.
   Future<void> _checkPin(String pin) async {
     final again = _pinAgain;
     if (again != null && DateTime.now().isBefore(again)) {
@@ -517,11 +543,15 @@ class DrimeServer {
     final right = _pin;
     if (right == null || !DrimeOAuth.same(_hashPin(pin, right.split(':').first), right)) {
       _wrongPins++;
-      _pinAgain = _wrongPins < 5 ? null : DateTime.now().add(const Duration(seconds: 30));
+      _pinAgain = _wrongPins < 5 ? null : DateTime.now().add(Duration(seconds: 30 << min(_wrongPins - 5, 11)));
+      await _save();
       throw const DrimeException(400, 'Wrong PIN.');
     }
-    _wrongPins = 0;
-    _pinAgain = null;
+    if (_wrongPins > 0) {
+      _wrongPins = 0;
+      _pinAgain = null;
+      await _save();
+    }
     _isUnlocked = true;
   }
 
@@ -718,6 +748,9 @@ class DrimeServer {
     _pinAgain = null;
     _seen.clear();
     _notFeatured.clear();
+    if (_hiddenPictures.existsSync()) {
+      await _hiddenPictures.delete(recursive: true);
+    }
     await _forgetRecent();
   }
 
@@ -1003,6 +1036,7 @@ class DrimeServer {
     line('UserV1', person, 'UserV1|');
     // reads them now and then; what is new comes with the next sync
     unawaited(shared.refresh().catchError((_) {}));
+    unawaited(_tidyHiddenPictures().catchError((_) {}));
     final strangers = {for (final stranger in _strangers()) stranger['id']! as String: stranger}..remove(owner);
     // before the photos and albums that belong to them
     for (final stranger in strangers.values) {
@@ -1014,10 +1048,6 @@ class DrimeServer {
     final stackOf = _stackOf();
     final present = <String>{};
     for (final item in library.items) {
-      // a hidden photo in the trash is not shown anywhere: the trash is open to everybody who holds the phone
-      if (item.isTrashed && item.isHidden) {
-        continue;
-      }
       final asset = _asset(item, owner, stackOf);
       final exif = _exif(item);
       final id = asset['id']! as String;
@@ -1057,7 +1087,7 @@ class DrimeServer {
 
     for (final stack in _notes.sets(DrimeNotes.stacks)) {
       final photos = _in(stack);
-      if (photos.isNotEmpty) {
+      if (photos.length > 1) {
         add('stack ${stack.id}', 'StackV1', {
           'id': stack.id,
           'ownerId': owner,
@@ -1211,6 +1241,51 @@ class DrimeServer {
   /// Drime's own small picture; for a large view, or where Drime made none, the original (pictures only).
   Future<void> _thumbnail(HttpRequest request, int id) async {
     final entry = _visible(id);
+    try {
+      return await _picture(request, id, entry);
+    } on DrimeException catch (error) {
+      final kept = _hiddenPicture(id);
+      if (error.status != 0 || !(library.item(id)?.isHidden ?? false) || !kept.existsSync()) {
+        rethrow;
+      }
+      request.response.headers
+        ..set(HttpHeaders.contentTypeHeader, 'image/jpeg')
+        ..set(HttpHeaders.cacheControlHeader, 'no-store')
+        ..contentLength = await kept.length();
+      await request.response.addStream(kept.openRead());
+      await request.response.close();
+    }
+  }
+
+  // Pictures of hidden photos, for when Drime can't be reached
+
+  Directory get _hiddenPictures => Directory('${directory.path}/hidden-pictures');
+  File _hiddenPicture(int id) => File('${_hiddenPictures.path}/$id.jpg');
+
+  Future<void> _keepHiddenPicture(int id, File picture) async {
+    await _hiddenPictures.create(recursive: true);
+    await picture.copy('${_hiddenPicture(id).path}.new');
+    await File('${_hiddenPicture(id).path}.new').rename(_hiddenPicture(id).path);
+    await picture.delete();
+  }
+
+  /// Those of photos that are shown again, or gone for good
+  Future<void> _tidyHiddenPictures() async {
+    if (!_hiddenPictures.existsSync() || !library.isKnown) {
+      return;
+    }
+    for (final file in _hiddenPictures.listSync().whereType<File>()) {
+      final id = int.tryParse(file.uri.pathSegments.last.split('.').first);
+      final item = id == null ? null : library.item(id);
+      // (one that was just sent may not be listed yet)
+      final isNew = DateTime.now().difference(file.lastModifiedSync()) < const Duration(minutes: 10);
+      if (item == null && !isNew || item != null && !item.isHidden) {
+        await file.delete();
+      }
+    }
+  }
+
+  Future<void> _picture(HttpRequest request, int id, DrimeEntry entry) async {
     final large = request.uri.queryParameters['size'] != 'thumbnail';
     if (request.uri.queryParameters['edited'] != 'false') {
       if (_editOf(entry) case final edit? when await _editedPicture(request, entry, edit, isSmall: !large)) {

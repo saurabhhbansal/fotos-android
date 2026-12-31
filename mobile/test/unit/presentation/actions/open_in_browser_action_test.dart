@@ -18,11 +18,7 @@ void main() {
   });
 
   group('webPathFor', () {
-    const dedicatedPages = {
-      TimelineOrigin.favorite: '/favorites',
-      TimelineOrigin.trash: '/trash',
-      TimelineOrigin.archive: '/archive',
-    };
+    const dedicatedPages = {TimelineOrigin.favorite: '/favorites', TimelineOrigin.trash: '/trash'};
 
     for (final origin in TimelineOrigin.values) {
       final expected = dedicatedPages[origin] ?? '';

@@ -15,14 +15,10 @@ class WidgetPictureRepository {
   Expression<bool> get _isShowable =>
       _db.remoteAssetEntity.deletedAt.isNull() &
       _db.remoteAssetEntity.type.equalsValue(AssetType.image) &
-      (_db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline) |
-          _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.archive));
+      _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline);
 
-  /// What the app picks by itself leaves out the archive and the albums that are excluded from All Photos.
-  Expression<bool> get _isPickable =>
-      _isShowable &
-      _db.remoteAssetEntity.visibility.equalsValue(AssetVisibility.timeline) &
-      _db.isRemoteAssetInTimeline(_db.remoteAssetEntity);
+  /// What the app picks by itself leaves out the albums that are excluded from All Photos.
+  Expression<bool> get _isPickable => _isShowable & _db.isRemoteAssetInTimeline(_db.remoteAssetEntity);
 
   Future<List<WidgetPicture>> _pick(Expression<bool> which, int count, {String? album}) async {
     final asset = _db.remoteAssetEntity;
