@@ -58,6 +58,6 @@ extension _Featured on DrimeServer {
                 // what nobody has looked at yet could be anything, unless the person likes it
                 (_isFavorite(item) || smart?.store.vector(entry) != null))
           (id: entry, date: _taken(item), isFavorite: _isFavorite(item)),
-    ], seed: '${now.year}-${now.month}-${now.day}');
+    ], seed: now.toIso8601String().substring(0, 10));
   }
 }
