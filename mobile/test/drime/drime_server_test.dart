@@ -25,6 +25,7 @@ import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
+import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/store.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/sync_api.repository.dart';
@@ -138,7 +139,7 @@ void main() {
     sync = SyncStreamService(
       syncApiRepository: SyncApiRepository(api),
       syncStreamRepository: SyncStreamRepository(ctx.db),
-      localAssetRepository: MockLocalAssetRepository(),
+      localAssetRepository: LocalAssetRepository(ctx.db),
       trashedLocalAssetRepository: MockTrashedLocalAssetRepository(),
       assetMediaRepository: MockAssetMediaRepository(),
       permissionRepository: MockPermissionRepository(),
@@ -982,6 +983,97 @@ void main() {
       final exif = await ctx.db.select(ctx.db.remoteExifEntity).getSingle();
       expect(exif.description, 'At the lake');
       expect((exif.latitude, exif.longitude), (1.5, 2.5));
+    });
+
+    test('a photo that left the phone stays when its file is moved in Drime', () async {
+      final elsewhere = drime.folder('My own order');
+      final photo = drime.file('a.jpg', iPhone, [1], taken: DateTime.utc(2024, 5, 5));
+      final second = drime.file('b.jpg', iPhone, [2], taken: DateTime.utc(2024, 5, 6));
+      final hidden = drime.file('c.jpg', iPhone, [3], taken: DateTime.utc(2024, 5, 7));
+      final deleted = drime.file('d.jpg', iPhone, [4], taken: DateTime.utc(2024, 5, 8));
+      final other = drime.file('e.jpg', iPhone, [5], taken: DateTime.utc(2024, 5, 9));
+      final gone = drime.file('f.jpg', iPhone, [6], taken: DateTime.utc(2024, 5, 9));
+      final all = [photo, second, hidden, deleted, other, gone];
+      Future<List<dynamic>> freed([Map<String, Object?> body = const {}]) async =>
+          (jsonDecode((await client.post(uri('/api/drime/freed'), body: jsonEncode(body))).body) as Map)['lost']
+              as List;
+      await syncNow();
+      expect(
+        await freed({
+          'ids': [
+            for (final file in all)
+              if (file != other) id(file),
+          ],
+        }),
+        isEmpty,
+      );
+      await call('PATCH', '/assets', {
+        'ids': [id(hidden)],
+        'visibility': 'locked',
+      });
+
+      for (final file in all) {
+        file.parent = elsewhere.id;
+      }
+      deleted.trashed = true;
+      drime.files.remove(gone.id);
+      now = now.add(const Duration(hours: 1));
+      await syncNow();
+      final rows = await appAssets();
+      Set<String> shown(Map<String, dynamic> rows) => {
+        for (final MapEntry(:key, :value) in rows.entries)
+          if (value.deletedAt == null && value.visibility == AssetVisibility.timeline) key,
+      };
+      expect(shown(rows), {'a.jpg', 'b.jpg'});
+      expect(rows['c.jpg'].visibility, AssetVisibility.locked);
+      expect(rows['d.jpg'].deletedAt, isNotNull);
+      expect(await freed(), [id(gone)]);
+      final original = await call('GET', '/assets/${id(photo)}/original');
+      expect(original, 200);
+
+      // what was in the trash and is erased there, nobody misses
+      drime.files.remove(deleted.id);
+      now = now.add(const Duration(hours: 1));
+      await syncNow();
+      expect(await freed(), [id(gone)]);
+      expect(await freed({'isSeen': true}), isEmpty);
+
+      // the next start knows it without being told, and signing out forgets it
+      await server.library.close();
+      await server.stop();
+      await startServer();
+      now = now.add(const Duration(hours: 1));
+      await syncNow();
+      expect(shown(await appAssets()), {'a.jpg', 'b.jpg'});
+      await server.library.clear();
+      await syncNow();
+      expect(shown(await appAssets()), isEmpty);
+      expect(await freed(), isEmpty);
+
+      // told anew, it looks at once
+      expect(
+        await freed({
+          'ids': [id(photo), id(gone)],
+        }),
+        isEmpty,
+      );
+      await syncNow();
+      expect(shown(await appAssets()), {'a.jpg'});
+    });
+
+    test('Drime can’t be asked for a moved file: nothing leaves the library', () async {
+      final photo = drime.file('a.jpg', iPhone, [1], taken: DateTime.utc(2024, 5, 5));
+      await syncNow();
+      await server.library.setFreed({photo.id});
+      photo.parent = drime.folder('Elsewhere').id;
+      drime.failures['file-entries/${photo.id}/model'] = List.filled(9, 400, growable: true);
+      now = now.add(const Duration(hours: 1));
+      await expectLater(syncNow(), throwsA(anything));
+      expect((await appAssets())['a.jpg'].deletedAt, isNull);
+      expect(server.library.lost, isEmpty);
+      drime.failures.clear();
+      await syncNow();
+      expect((await appAssets())['a.jpg'].deletedAt, isNull);
     });
 
     test('several photos keep their distance and their time zone when their dates move', () async {

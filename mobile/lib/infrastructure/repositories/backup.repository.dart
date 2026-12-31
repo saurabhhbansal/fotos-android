@@ -37,7 +37,7 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
   /// - total:     number of distinct assets in selected albums, excluding those that are also in excluded albums
   /// - backup:    number of those assets that already exist on the server for [userId]
   /// - remainder: number of those assets that do not yet exist on the server for [userId]
-  ///              (includes processing)
+  ///              (includes processing), nor probably do by their name
   /// - processing: number of those assets that are still preparing/have a null checksum
   ///
   /// Unsupported assets that are not on the server are left out, and what was deleted there ([watchDeletedInDrime]).
@@ -46,7 +46,9 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
         SELECT
         COUNT(*) AS total_count,
         COUNT(*) FILTER (WHERE lae.checksum IS NULL) AS processing_count,
-        COUNT(*) FILTER (WHERE rae.id IS NULL) AS remainder_count
+        COUNT(*) FILTER (
+            WHERE rae.id IS NULL AND lae.id NOT IN (SELECT asset_id FROM assumed_local_asset)
+        ) AS remainder_count
         FROM local_asset_entity lae
         LEFT JOIN main.remote_asset_entity rae
             ON lae.checksum = rae.checksum AND rae.owner_id = ?1
@@ -84,6 +86,7 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
             _db.localAssetEntity,
             _db.remoteAssetEntity,
             _db.backedUpAssetEntity,
+            _db.likelySameAssetEntity,
           },
         )
         .getSingle();

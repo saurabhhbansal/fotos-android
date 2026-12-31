@@ -502,6 +502,12 @@ class DrimeService {
   /// [remove] go to Drime's trash, after Drime confirmed the copy that stays.
   Future<void> merge(String keep, List<String> remove) => call('duplicates', {'keep': keep, 'remove': remove});
 
+  /// Tells Drime's library which photos left this phone (null: the same as last time), so that they stay in it wherever
+  /// their file is moved. Returns those that Drime no longer has.
+  /// [isSeen]: the person took note of them.
+  Future<Set<String>> freed(Set<String>? ids, {bool isSeen = false}) async =>
+      ((await call('freed', {'ids': ?ids?.toList(), 'isSeen': isSeen}))['lost'] as List).cast<String>().toSet();
+
   /// See [RestorePlace.inDrime].
   Future<({String own, int hidden, List<RestoreItem> items})> originals() async {
     final reply = await call('originals');

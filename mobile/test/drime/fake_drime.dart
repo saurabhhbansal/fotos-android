@@ -8,7 +8,7 @@ import 'package:crypto/crypto.dart';
 class FakeFile {
   final int id;
   final String name;
-  final int? parent;
+  int? parent;
   final bool folder;
   Uint8List data;
   final String mime;

@@ -25,6 +25,7 @@ import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/services/keep_awake.dart';
 import 'package:immich_mobile/widgets/backup/backup_info_card.dart';
+import 'package:immich_mobile/widgets/backup/lost_in_drime_sheet.dart';
 import 'package:immich_mobile/widgets/backup/photo_access_card.dart';
 import 'package:immich_ui/immich_ui.dart';
 import 'package:logging/logging.dart';
@@ -144,6 +145,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                   // without access all of them would say 0, as if everything was done
                   if (hasAccess) ...[const _TotalCard(), const _BackupCard(), const _RemainderCard()],
                   const _DeletedInDrimeCard(),
+                  const _LostInDrimeCard(),
                   const Divider(),
                   BackupToggleButton(
                     onStart: () async => await startBackup(),
@@ -535,6 +537,29 @@ class _DeletedInDrimeCard extends ConsumerWidget {
       info: '${deleted.length}',
       onTap: () => context.pushRoute(const DeletedInDrimeRoute()),
     );
+  }
+}
+
+/// Photos that left this phone and are gone from Drime too. Takes no space while there are none.
+class _LostInDrimeCard extends ConsumerWidget {
+  const _LostInDrimeCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lost = ref.watch(lostInDrimeProvider).value ?? const [];
+    return lost.isEmpty
+        ? const SizedBox.shrink()
+        : BackupInfoCard(
+            title: context.t.lost_in_drime,
+            subtitle: context.t.lost_in_drime_description,
+            info: '${lost.length}',
+            onTap: () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              useSafeArea: true,
+              builder: (_) => LostInDrimeSheet(lost: lost),
+            ),
+          );
   }
 }
 

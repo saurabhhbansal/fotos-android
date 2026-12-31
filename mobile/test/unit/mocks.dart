@@ -83,12 +83,14 @@ class RepositoryMocks {
 
   void _stubLocalAlbumRepository() {
     when(localAlbum.getBackupAlbums).thenAnswer((_) async => []);
+    when(localAlbum.repo.getAlbumsToHash).thenAnswer((_) async => []);
     when(localAlbum.getAssetsToHash).thenAnswer((_) async => []);
   }
 
   void _stubLocalAssetRepository() {
     when(localAsset.reconcileHashesFromCloudId).thenAnswer((_) async => {});
     when(localAsset.updateHashes).thenAnswer((_) async => {});
+    when(localAsset.repo.findLikelySame).thenAnswer((_) async {});
     when(localAsset.deleteAssets).thenAnswer((_) async => {});
     when(() => localAsset.repo.forgetBackups(any())).thenAnswer((_) async {});
   }

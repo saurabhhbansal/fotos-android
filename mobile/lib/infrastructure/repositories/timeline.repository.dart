@@ -6,11 +6,9 @@ import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/query/merged_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/query/timeline_exclusion_filter.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.dart';
-import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
-import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/map.model.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
@@ -42,11 +40,11 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
     userIds,
     groupBy,
     remoteFilter: (rae, _) => _db.isRemoteAssetInTimeline(rae),
-    localFilter: (lae) => _isInBackupSelection(lae) & _db.isLocalAssetInTimeline(lae),
+    localFilter: _db.isLocalAssetInTimeline,
   );
 
-  /// Photos of the backed up folders that Drime does not have yet, each with its folder. Only those whose content was read:
-  /// the others may be in Drime already, or hidden there.
+  /// Photos that Drime does not have yet, each with its folder. Only those whose content was read: the others may be in Drime
+  /// already, or hidden there.
   Future<List<({LocalAsset asset, String folder})>> getOnlyOnPhone(String userId) async {
     final local = _db.localAssetEntity;
     final remote = _db.remoteAssetEntity;
@@ -56,7 +54,7 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
           innerJoin(_db.localAlbumEntity, _db.localAlbumEntity.id.equalsExp(_db.localAlbumAssetEntity.albumId)),
         ])..where(
           local.checksum.isNotNull() &
-              _isInBackupSelection(local) &
+              local.id.isNotInQuery(_db.assumedLocalAsset.selectOnly()..addColumns([_db.assumedLocalAsset.assetId])) &
               notExistsQuery(
                 remote.selectOnly()
                   ..addColumns([remote.id])
@@ -103,24 +101,6 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
     final isExcluded = existsQuery(remote) | existsQuery(local);
     return _db.selectExpressions([isExcluded]).map((row) => row.read(isExcluded)!).watchSingle().distinct();
   }
-
-  Expression<bool> _isInBackupSelection($LocalAssetEntityTable lae) =>
-      existsQuery(_albumMembership(lae, BackupSelection.selected)) &
-      notExistsQuery(_albumMembership(lae, BackupSelection.excluded));
-
-  JoinedSelectStatement _albumMembership($LocalAssetEntityTable lae, BackupSelection selection) =>
-      _db.localAlbumAssetEntity.selectOnly().join([
-          innerJoin(
-            _db.localAlbumEntity,
-            _db.localAlbumEntity.id.equalsExp(_db.localAlbumAssetEntity.albumId),
-            useColumns: false,
-          ),
-        ])
-        ..addColumns([_db.localAlbumAssetEntity.assetId])
-        ..where(
-          _db.localAlbumAssetEntity.assetId.equalsExp(lae.id) &
-              _db.localAlbumEntity.backupSelection.equalsValue(selection),
-        );
 
   Stream<List<Bucket>> _watchMainBucket(
     List<String> userIds, {
