@@ -8,6 +8,11 @@ step() { echo "== $1"; }
 
 if [ "${1:-}" != quick ]; then
   step "API client"
+  # the generator loads its own file first, and that download sometimes fails
+  for wait in 10 30 60 0; do
+    (cd open-api && openapi-generator-cli version >/dev/null 2>&1) && break
+    sleep "$wait"
+  done
   (cd open-api && bash bin/generate-dart-sdk.sh >/dev/null)
 fi
 cd mobile

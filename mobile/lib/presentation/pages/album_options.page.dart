@@ -9,6 +9,7 @@ import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
+import 'package:immich_mobile/drime/shared_hidden.dart';
 import 'package:immich_mobile/drime/shared_notes.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
@@ -19,6 +20,7 @@ import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/services/keep_awake.dart';
 import 'package:immich_mobile/utils/bytes_units.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
+import 'package:immich_mobile/widgets/sharing/shared_report.dart';
 import 'package:intl/intl.dart';
 import 'package:logging/logging.dart';
 import 'package:share_plus/share_plus.dart';
@@ -249,6 +251,58 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
     }
   }
 
+  // About the others in it
+
+  /// What was in the album may be gone now
+  void _toAlbums({required bool isDone}) {
+    if (isDone && mounted) {
+      unawaited(context.navigateTo(const AlbumsRoute()));
+    }
+  }
+
+  Future<void> _ownerOf(Future<void> Function(ReportSubject subject) action) async {
+    ReportSubject? subject;
+    try {
+      final about = await _drime.aboutShared(widget.album.id);
+      subject = (folder: about.folder, album: about.album, photo: null, person: about.person);
+    } on DrimeException catch (error) {
+      if (mounted) {
+        setState(() => _problem = error.message);
+      }
+    }
+    if (subject != null && mounted) {
+      await action(subject);
+    }
+  }
+
+  Future<void> _hideAlbum() => _ownerOf((subject) async {
+    final isDone = await hideShared(context, [
+      (kind: HiddenKind.album, id: subject.folder, name: subject.album),
+    ], isHidden: true);
+    _toAlbums(isDone: isDone);
+  });
+
+  /// Somebody Drime did not name can only be reported, which hides the album.
+  Future<void> _block(ReportSubject subject) async {
+    final id = subject.person?.id;
+    if (id == null) {
+      return _report(subject);
+    }
+    final name = subject.person?.name ?? context.t.shared_somebody;
+    _toAlbums(isDone: await blockPerson(context, id, name));
+  }
+
+  Future<void> _report(ReportSubject subject) async => _toAlbums(isDone: await SharedReportPage.open(context, subject));
+
+  Future<void> _reportMember(AlbumMember person) => _ownerOf(
+    (subject) => _report((
+      folder: subject.folder,
+      album: subject.album,
+      photo: null,
+      person: (id: person.number, name: person.name, email: person.email),
+    )),
+  );
+
   @override
   Widget build(BuildContext context) {
     final sharing = _sharing;
@@ -272,6 +326,15 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
               ListTile(
                 leading: const Icon(Icons.person_outline_rounded),
                 title: Text(context.t.shared_by_user(user: widget.album.ownerName)),
+                trailing: PopupMenuButton<Future<void> Function()>(
+                  enabled: !_isBusy,
+                  onSelected: (action) => unawaited(action()),
+                  itemBuilder: (_) => [
+                    PopupMenuItem(value: _hideAlbum, child: Text(context.t.shared_hide_album)),
+                    PopupMenuItem(value: () => _ownerOf(_block), child: Text(context.t.shared_block_ask)),
+                    PopupMenuItem(value: () => _ownerOf(_report), child: Text(context.t.shared_report_ask)),
+                  ],
+                ),
               ),
             ..._buildPeople(context, sharing),
           ],
@@ -420,7 +483,7 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
               canEdit ? context.t.share_album_can_add : context.t.share_album_link_view_only,
           ].join('\n'),
         ),
-        trailing: sharing.isMine ? _buildPersonMenu(context, person) : null,
+        trailing: _buildPersonMenu(context, person, isMine: sharing.isMine),
       ),
     // (without a list of the people the answer says how it can be stopped)
     if (sharing.isMine && sharing.album != null && (sharing.people.isNotEmpty || !sharing.arePeopleKnown))
@@ -439,20 +502,34 @@ class _AlbumOptionsPageState extends ConsumerState<AlbumOptionsPage> {
       ),
   ];
 
-  Widget _buildPersonMenu(BuildContext context, AlbumMember person) => PopupMenuButton<VoidCallback>(
-    enabled: !_isBusy,
-    onSelected: (action) => action(),
-    itemBuilder: (_) => [
-      CheckedPopupMenuItem(
-        checked: person.canEdit ?? false,
-        value: () => unawaited(
-          _do(() async => _with(await _act('permit', {'person': person.id, 'canEdit': !(person.canEdit ?? false)}))),
-        ),
-        child: Text(context.t.share_album_can_add),
-      ),
-      PopupMenuItem(value: () => unawaited(_remove(person)), child: Text(context.t.remove_user)),
-    ],
-  );
+  Widget _buildPersonMenu(BuildContext context, AlbumMember person, {required bool isMine}) =>
+      PopupMenuButton<VoidCallback>(
+        enabled: !_isBusy,
+        onSelected: (action) => action(),
+        itemBuilder: (_) => [
+          if (isMine)
+            CheckedPopupMenuItem(
+              checked: person.canEdit ?? false,
+              value: () => unawaited(
+                _do(
+                  () async => _with(await _act('permit', {'person': person.id, 'canEdit': !(person.canEdit ?? false)})),
+                ),
+              ),
+              child: Text(context.t.share_album_can_add),
+            ),
+          if (isMine)
+            PopupMenuItem(
+              value: () => unawaited(_remove(person)),
+              child: Text(context.t.remove_user),
+            ),
+          if (person.number case final number?)
+            PopupMenuItem(
+              value: () => unawaited(blockPerson(context, number, person.name)),
+              child: Text(context.t.shared_block_ask),
+            ),
+          PopupMenuItem(value: () => unawaited(_reportMember(person)), child: Text(context.t.shared_report_ask)),
+        ],
+      );
 }
 
 class _InviteDialog extends StatefulWidget {

@@ -16,8 +16,10 @@ import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/constants/locales.dart';
 import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/services/background_worker.service.dart';
+import 'package:immich_mobile/drime/app_update.dart';
 import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/tips.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/codegen_loader.g.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -121,8 +123,7 @@ Future<void> initApp() async {
   await FileDownloader().configure(
     // maxConcurrent: 6, maxConcurrentByHost(server):6, maxConcurrentByGroup: 3
 
-    // On Android, if files are larger than 256MB, run in foreground service
-    globalConfig: [(Config.holdingQueue, (6, 6, 3)), (Config.runInForegroundIfFileLargerThan, 256)],
+    globalConfig: [(Config.holdingQueue, (6, 6, 3))],
   );
 
   await FileDownloader().trackTasksInGroup(kDownloadGroupLivePhoto, markDownloadedComplete: false);
@@ -251,6 +252,9 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
       // needs to be delayed so that EasyLocalization is working
       // this also plans the work in the background, unless Drime wants a new sign-in first
       unawaited(ref.read(reconnectProvider.notifier).refresh());
+      if (isFromPlay) {
+        unawaited(ref.read(tipsProvider.notifier).load());
+      }
       if (Platform.isAndroid) {
         unawaited(
           ref

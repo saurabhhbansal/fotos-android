@@ -23,7 +23,7 @@ class _Drime extends DrimeService {
     return sharing = switch (action) {
       'invite' => AlbumSharing(
         album: sharing.album,
-        people: [(id: 'p', email: how['email']! as String, name: 'Anna', canEdit: how['canEdit'] as bool?)],
+        people: [(id: 'p', number: 20, email: how['email']! as String, name: 'Anna', canEdit: how['canEdit'] as bool?)],
       ),
       'link' => AlbumSharing(
         album: sharing.album,

@@ -15,7 +15,6 @@ import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart'
 import 'package:immich_mobile/providers/asset_viewer/is_motion_video_playing.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/video_player_provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/viewer_sound.provider.dart';
-import 'package:immich_mobile/providers/cast.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
@@ -562,7 +561,6 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
 
   @override
   Widget build(BuildContext context) {
-    final isCasting = ref.watch(castProvider.select((c) => c.isCasting));
     if (widget.sound == VideoSound.viewer) {
       ref.listen(viewerMutedProvider, (_, isMuted) {
         if (widget.isCurrent) {
@@ -575,8 +573,7 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
     // https://github.com/flutter/flutter/issues/97499: iOS platform views are only disposed in frames containing platform views, or on
     // the first frame after a platform view disappears. Animating this view away uses those disappearing frames. Instead, forcibly remove
     // the view from the tree when we start a route transition, which has the side effect of properly ordering the `dispose`
-    final isRouteActive = ModalRoute.of(context)?.isActive ?? true;
-    final showPlayer = !isCasting && isRouteActive;
+    final showPlayer = ModalRoute.of(context)?.isActive ?? true;
 
     final player = IgnorePointer(
       child: Stack(

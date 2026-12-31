@@ -10,13 +10,13 @@ import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
 import 'package:immich_mobile/presentation/actions/asset_debug.action.dart';
-import 'package:immich_mobile/presentation/actions/cast.action.dart';
 import 'package:immich_mobile/presentation/actions/delete.action.dart';
 import 'package:immich_mobile/presentation/actions/download.action.dart';
 import 'package:immich_mobile/presentation/actions/lock.action.dart';
 import 'package:immich_mobile/presentation/actions/open_in_browser.action.dart';
 import 'package:immich_mobile/presentation/actions/remove_from_album.action.dart';
 import 'package:immich_mobile/presentation/actions/remove_from_featured.action.dart';
+import 'package:immich_mobile/presentation/actions/report.action.dart';
 import 'package:immich_mobile/presentation/actions/restore.action.dart';
 import 'package:immich_mobile/presentation/actions/set_album_cover.action.dart';
 import 'package:immich_mobile/presentation/actions/set_profile_picture.action.dart';
@@ -38,7 +38,6 @@ class ActionButtonContext {
   final bool canEditAlbum;
   final bool advancedTroubleshooting;
   final ActionSource source;
-  final bool isCasting;
   final TimelineOrigin timelineOrigin;
   final int selectedCount;
   final bool isExcludedFromTimeline;
@@ -52,7 +51,6 @@ class ActionButtonContext {
     required this.advancedTroubleshooting,
     required this.source,
     this.canEditAlbum = false,
-    this.isCasting = false,
     this.timelineOrigin = TimelineOrigin.main,
     this.selectedCount = 1,
     this.isExcludedFromTimeline = false,
@@ -64,7 +62,6 @@ enum ActionButtonType {
   share,
   shareOptions,
   shareLink,
-  cast,
   setAlbumCover,
   similarPhotos,
   setProfilePicture,
@@ -81,6 +78,7 @@ enum ActionButtonType {
   restoreTrash,
   deleteLocal,
   delete,
+  report,
   advancedInfo;
 
   bool shouldShow(ActionButtonContext context) {
@@ -125,7 +123,7 @@ enum ActionButtonType {
             !context.isInLockedView && //
             context.isStacked,
       // there is no web page of this library, and nothing but this phone can reach its server
-      ActionButtonType.openInBrowser || ActionButtonType.cast || ActionButtonType.setProfilePicture => false,
+      ActionButtonType.openInBrowser || ActionButtonType.setProfilePicture => false,
       ActionButtonType.similarPhotos =>
         !context.isInLockedView && //
             context.asset is RemoteAsset,
@@ -138,6 +136,8 @@ enum ActionButtonType {
             !context.isExcludedFromTimeline &&
             context.isOwner,
       ActionButtonType.slideshow => true,
+      ActionButtonType.report =>
+        context.asset is RemoteAsset && context.currentAlbum != null && SharedAlbums.isId(context.currentAlbum!.id),
       ActionButtonType.removeFromFeatured => context.timelineOrigin == TimelineOrigin.featured,
     };
   }
@@ -178,6 +178,9 @@ enum ActionButtonType {
         action: SimilarPhotosAction(assetId: (context.asset as RemoteAsset).id),
       ),
       ActionButtonType.setProfilePicture => ActionMenuItem(action: SetProfilePictureAction(asset: context.asset)),
+      ActionButtonType.report => ActionMenuItem(
+        action: ReportAction(album: context.currentAlbum!.id, asset: (context.asset as RemoteAsset).id),
+      ),
       ActionButtonType.openInfo => BaseActionButton(
         label: StaticTranslations.instance.info,
         iconData: Icons.info_outline,
@@ -196,7 +199,6 @@ enum ActionButtonType {
                 EventStream.shared.emit(ScrollToDateEvent(context.asset.createdAt));
               },
       ),
-      ActionButtonType.cast => const ActionMenuItem(action: CastAction()),
     };
   }
 
@@ -214,6 +216,7 @@ enum ActionButtonType {
     ActionButtonType.deleteLocal => 10,
     ActionButtonType.delete => 10,
     ActionButtonType.restoreTrash => 10,
+    ActionButtonType.report => 10,
     // 90: advancedInfo
     ActionButtonType.advancedInfo => 90,
     // 1: others
