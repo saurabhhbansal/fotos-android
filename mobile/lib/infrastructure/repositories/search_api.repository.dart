@@ -41,7 +41,7 @@ class SearchApiRepository extends ApiRepository {
           takenBefore: filter.date.takenBefore == null
               ? const Optional.absent()
               : Optional.present(filter.date.takenBefore),
-          visibility: Optional.present(filter.display.isArchive ? AssetVisibility.archive : AssetVisibility.timeline),
+          visibility: const Optional.present(AssetVisibility.timeline),
           rating: filter.rating.rating.toOptional(),
           isFavorite: filter.display.isFavorite ? const Optional.present(true) : const Optional.absent(),
           isNotInAlbum: filter.display.isNotInAlbum ? const Optional.present(true) : const Optional.absent(),
@@ -72,7 +72,7 @@ class SearchApiRepository extends ApiRepository {
         takenBefore: filter.date.takenBefore == null
             ? const Optional.absent()
             : Optional.present(filter.date.takenBefore),
-        visibility: Optional.present(filter.display.isArchive ? AssetVisibility.archive : AssetVisibility.timeline),
+        visibility: const Optional.present(AssetVisibility.timeline),
         rating: filter.rating.rating.toOptional(),
         isFavorite: filter.display.isFavorite ? const Optional.present(true) : const Optional.absent(),
         isNotInAlbum: filter.display.isNotInAlbum ? const Optional.present(true) : const Optional.absent(),

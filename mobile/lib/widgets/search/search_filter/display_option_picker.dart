@@ -3,7 +3,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/models/search/search_filter.model.dart';
 
-enum DisplayOption { notInAlbum, favorite, archive }
+enum DisplayOption { notInAlbum, favorite }
 
 class DisplayOptionPicker extends HookWidget {
   const DisplayOptionPicker({super.key, required this.onSelect, this.filter});
@@ -16,7 +16,6 @@ class DisplayOptionPicker extends HookWidget {
     final options = useState<Map<DisplayOption, bool>>({
       DisplayOption.notInAlbum: filter?.isNotInAlbum ?? false,
       DisplayOption.favorite: filter?.isFavorite ?? false,
-      DisplayOption.archive: filter?.isArchive ?? false,
     });
 
     return ListView(
@@ -35,14 +34,6 @@ class DisplayOptionPicker extends HookWidget {
           value: options.value[DisplayOption.favorite],
           onChanged: (value) {
             options.value = {...options.value, DisplayOption.favorite: value!};
-            onSelect(options.value);
-          },
-        ),
-        CheckboxListTile(
-          title: Text(context.t.archive),
-          value: options.value[DisplayOption.archive],
-          onChanged: (value) {
-            options.value = {...options.value, DisplayOption.archive: value!};
             onSelect(options.value);
           },
         ),

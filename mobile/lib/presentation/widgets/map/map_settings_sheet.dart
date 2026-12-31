@@ -59,12 +59,6 @@ class _MapSettingsSheetState extends ConsumerState<MapSettingsSheet> {
                 selected: mapState.onlyFavorites,
                 onChanged: (favoriteOnly) => ref.read(mapStateProvider.notifier).switchFavoriteOnly(favoriteOnly),
               ),
-              MapSettingsListTile(
-                title: context.t.map_settings_include_show_archived,
-                selected: mapState.includeArchived,
-                onChanged: (includeArchive) =>
-                    ref.read(mapStateProvider.notifier).switchIncludeArchived(includeArchive),
-              ),
               if (useCustomRange) ...[
                 MapTimeRange(
                   timeRange: mapState.timeRange,

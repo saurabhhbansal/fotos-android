@@ -67,9 +67,9 @@ class _ActionButtonGrid extends ConsumerWidget {
                 ),
                 const SizedBox(width: 8),
                 _ActionButton(
-                  icon: Icons.archive_outlined,
-                  onTap: () => context.pushRoute(const ArchiveRoute()),
-                  label: context.t.archived,
+                  icon: Icons.lock_outline_rounded,
+                  onTap: () => context.pushRoute(const LockedFolderRoute()),
+                  label: context.t.locked_folder,
                 ),
               ],
             ),
@@ -613,11 +613,6 @@ class _QuickAccessButtonList extends StatelessWidget {
         leading: const Icon(Icons.folder_outlined, size: 26),
         title: context.t.folders,
         onTap: () => context.pushRoute(FolderRoute()),
-      ),
-      _QuickAccessItem(
-        leading: const Icon(Icons.lock_outline_rounded, size: 26),
-        title: context.t.locked_folder,
-        onTap: () => context.pushRoute(const LockedFolderRoute()),
       ),
     ];
     return _QuickAccessList(items: items, bottom: 32);
