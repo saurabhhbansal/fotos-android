@@ -16,6 +16,7 @@ import 'package:immich_mobile/infrastructure/repositories/storage.repository.dar
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/platform/native_sync_api.g.dart';
 import 'package:immich_mobile/platform/smart_api.g.dart';
+import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/storage.provider.dart';
 import 'package:immich_mobile/services/api.service.dart';
@@ -36,8 +37,16 @@ final assetMediaRepositoryProvider = Provider(
     ref.watch(storageRepositoryProvider),
     ref.watch(connectivityApiProvider),
     SmartApi(),
+    bytesInDrime: (ids) => ref.read(driftProvider).remoteAssetRepository.getTotalSize(ids),
   ),
 );
+
+class NotEnoughSpace implements Exception {
+  final int need;
+  final int free;
+
+  const NotEnoughSpace({required this.need, required this.free});
+}
 
 class AssetMediaRepository {
   final NativeSyncApi _nativeSyncApi;
@@ -47,7 +56,16 @@ class AssetMediaRepository {
   static final Logger _log = Logger("AssetMediaRepository");
   static final int _deletePartSize = CurrentPlatform.isAndroid ? 500 : 10000;
 
-  const AssetMediaRepository(this._nativeSyncApi, this._storageRepository, this._connectivity, this._phone);
+  /// How large the originals of these photos in Drime are
+  final Future<int> Function(List<String> remoteIds)? bytesInDrime;
+
+  const AssetMediaRepository(
+    this._nativeSyncApi,
+    this._storageRepository,
+    this._connectivity,
+    this._phone, {
+    this.bytesInDrime,
+  });
 
   Future<bool> _androidSupportsTrash() async {
     if (Platform.isAndroid) {
@@ -147,6 +165,7 @@ class AssetMediaRepository {
     await FileDownloader().cancelTasksWithIds(records.map((record) => record.taskId));
     final directories = await Future.wait(records.map((record) async => File(await record.task.filePath()).parent));
     await cleanupTempFiles([...directories, await _shareCopies()]);
+    await _removeSharedCopies();
   }
 
   static final RegExp _pathSeparators = RegExp(r'[\\/]');
@@ -326,6 +345,23 @@ class AssetMediaRepository {
 
   Future<void> discard(File file) => cleanupTempFiles([file.parent]);
 
+  static const _copiesStay = Duration(minutes: 10);
+
+  /// share_plus leaves its copies until something else is shared. Hidden photos can be among them.
+  static Future<void> _removeSharedCopies() async {
+    final folder = Directory(p.join((await getTemporaryDirectory()).path, 'share_plus'));
+    try {
+      final oldest = DateTime.now().subtract(_copiesStay);
+      await for (final file in folder.list()) {
+        if (!file.statSync().changed.isAfter(oldest)) {
+          await file.delete(recursive: true);
+        }
+      }
+    } on FileSystemException {
+      // there is none
+    }
+  }
+
   static Future<Directory> _shareCopies() async =>
       Directory(p.join((await getTemporaryDirectory()).path, 'share-copies'));
 
@@ -412,7 +448,47 @@ class AssetMediaRepository {
     }
   }
 
-  /// Returns how many go out and how many could not be prepared.
+  /// Every file lies on the phone until it is handed over, and Android's share sheet gets a copy of its own.
+  Future<int> _bytesFor(List<BaseAsset> assets, ShareConfig options) async {
+    var bytes = 0;
+    final inDrime = <String>[];
+    for (final asset in assets) {
+      final localId = asset.localId;
+      final file = localId == null || asset.isEdited ? null : await _storageRepository.getFileForAsset(localId);
+      if (file != null) {
+        bytes += (options.needsProcessing ? 2 : 1) * await file.length();
+      } else if (asset.remoteId case final id?) {
+        inDrime.add(id);
+      }
+    }
+    return bytes + 2 * (await bytesInDrime?.call(inDrime) ?? 0);
+  }
+
+  Future<void> _checkSpace(List<BaseAsset> assets, ShareConfig options) async {
+    if (!CurrentPlatform.isAndroid) {
+      return;
+    }
+    final int need;
+    final int free;
+    try {
+      need = await _bytesFor(assets, options);
+      free = await _phone.freeSpace();
+    } catch (error, stack) {
+      _log.warning("The free space is not known", error, stack);
+      return;
+    }
+    if (need + _spare >= free) {
+      throw NotEnoughSpace(need: need, free: free);
+    }
+  }
+
+  /// Stays free for the phone and for other apps
+  static const _spare = 500 * 1000 * 1000;
+
+  /// Prepared at the same time
+  static const _parallel = 2;
+
+  /// Returns how many go out and how many could not be prepared. Throws [NotEnoughSpace] before anything is fetched.
   Future<({int shared, int missing})> shareAssets(
     List<BaseAsset> assets,
     BuildContext context, {
@@ -420,52 +496,66 @@ class AssetMediaRepository {
     Completer<void>? cancelCompleter,
     void Function(double progress)? onAssetDownloadProgress,
   }) async {
-    final shareFiles = <_ShareFile>[];
     final tempFiles = <FileSystemEntity>[];
     final totalAssets = assets.length;
     const nothing = (shared: 0, missing: 0);
-    var processedAssets = 0;
+    final progress = List.filled(totalAssets, 0.0);
 
-    void updateProgress([double currentAssetProgress = 0.0]) {
-      if (totalAssets <= 0) {
-        onAssetDownloadProgress?.call(1.0);
-        return;
-      }
-
-      final normalizedAssetProgress = currentAssetProgress.clamp(0.0, 1.0);
-      final overallProgress = ((processedAssets + normalizedAssetProgress) / totalAssets).clamp(0.0, 1.0);
-      onAssetDownloadProgress?.call(overallProgress);
+    void updateProgress(int index, double value) {
+      progress[index] = value.clamp(0.0, 1.0);
+      onAssetDownloadProgress?.call(progress.fold(0.0, (sum, one) => sum + one) / totalAssets);
     }
 
-    updateProgress();
+    onAssetDownloadProgress?.call(totalAssets == 0 ? 1.0 : 0.0);
+    await _checkSpace(assets, options);
 
-    for (final asset in assets) {
-      if (_isCancelled(cancelCompleter)) {
-        await cleanupTempFiles(tempFiles);
-        return nothing;
-      }
-
-      final source = await _getShareFile(asset, options, cancelCompleter: cancelCompleter, onProgress: updateProgress);
+    final prepared = List<_ShareFile?>.filled(totalAssets, null);
+    // Rewriting reads the whole picture: one at a time.
+    var rewriting = Future<void>.value();
+    Future<void> prepare(int index) async {
+      final asset = assets[index];
+      final source = await _getShareFile(
+        asset,
+        options,
+        cancelCompleter: cancelCompleter,
+        onProgress: (value) => updateProgress(index, value),
+      );
       if (source?.tempEntity case final temporary?) {
         tempFiles.add(temporary);
       }
-      final shareFile = source != null && options.needsProcessing && !_isCancelled(cancelCompleter)
-          ? await _rewrite(source, options, isVideo: asset.isVideo)
-          : source;
-      if (shareFile?.tempEntity case final temporary? when !tempFiles.contains(temporary)) {
+      var file = source;
+      if (source != null && options.needsProcessing) {
+        final before = rewriting;
+        final done = Completer<void>();
+        rewriting = done.future;
+        await before;
+        try {
+          file = _isCancelled(cancelCompleter) ? null : await _rewrite(source, options, isVideo: asset.isVideo);
+        } finally {
+          done.complete();
+        }
+      }
+      if (file?.tempEntity case final temporary? when !tempFiles.contains(temporary)) {
         tempFiles.add(temporary);
       }
-      if (_isCancelled(cancelCompleter)) {
-        await cleanupTempFiles(tempFiles);
-        return nothing;
-      }
-
-      if (shareFile != null) {
-        shareFiles.add(shareFile);
-      }
-      processedAssets++;
-      updateProgress();
+      prepared[index] = file;
+      updateProgress(index, 1);
     }
+
+    var next = 0;
+    await Future.wait([
+      for (var worker = 0; worker < _parallel; worker++)
+        () async {
+          while (next < totalAssets && !_isCancelled(cancelCompleter)) {
+            await prepare(next++);
+          }
+        }(),
+    ]);
+    if (_isCancelled(cancelCompleter)) {
+      await cleanupTempFiles(tempFiles);
+      return nothing;
+    }
+    final shareFiles = prepared.nonNulls.toList();
 
     if (shareFiles.isEmpty) {
       _log.warning("No asset can be retrieved for share");
@@ -500,6 +590,8 @@ class AssetMediaRepository {
         sharePositionOrigin: Rect.fromPoints(Offset.zero, Offset(size.width / 3, size.height)),
       ).whenComplete(() async {
         await cleanupTempFiles(tempFiles);
+        // The other app may still be reading the share sheet's copies.
+        Timer(_copiesStay, () => unawaited(_removeSharedCopies()));
       }),
     );
 

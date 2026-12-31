@@ -43,8 +43,9 @@ class _TestAssetMediaRepository extends AssetMediaRepository {
     super.storageRepository,
     super.connectivity,
     super.phone,
-    this.shareCall,
-  );
+    this.shareCall, {
+    super.bytesInDrime,
+  });
 
   final Completer<List<String>> shareCall;
   final cleanups = <List<FileSystemEntity>>[];
@@ -109,7 +110,15 @@ void main() {
     connectivity = _MockConnectivityApi();
     phone = _MockSmartApi();
     shareCall = Completer<List<String>>();
-    repository = _TestAssetMediaRepository(_MockNativeSyncApi(), storage, connectivity, phone, shareCall);
+    repository = _TestAssetMediaRepository(
+      _MockNativeSyncApi(),
+      storage,
+      connectivity,
+      phone,
+      shareCall,
+      bytesInDrime: (ids) async => ids.length * 100000000,
+    );
+    when(phone.freeSpace).thenAnswer((_) async => 5000000000);
     when(() => connectivity.getCapabilities()).thenAnswer((_) async => const [NetworkCapability.wifi]);
     taskDirs = [];
     failedRemoteIds = {};
@@ -214,6 +223,21 @@ void main() {
 
     expect(result.count, 3);
     expect(result.names, ['holiday_Photo 1 名字.jpg', 'remote-2', 'remote-3']);
+  });
+
+  testWidgets('fetches nothing when the copies do not fit on the phone', (tester) async {
+    final assets = [for (var i = 0; i < 3; i++) TestUtils.createRemoteAsset(id: 'remote-$i')];
+    // twice 300 MB, and 500 MB stay free
+    when(phone.freeSpace).thenAnswer((_) async => 1100000000);
+    Object? thrown;
+    try {
+      await share(tester, assets);
+    } catch (error) {
+      thrown = error;
+    }
+    final error = (tester.takeException() ?? thrown) as NotEnoughSpace;
+    expect((error.need, error.free), (600000000, 1100000000));
+    expect(taskDirs, isEmpty);
   });
 
   testWidgets('keeps the first copy and uses the first free ordinal for the next', (tester) async {

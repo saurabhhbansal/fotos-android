@@ -2475,6 +2475,7 @@
   "share_link": "Share Link",
   "share_logs": "Share Logs",
   "share_missing": "{count, plural, one {# item} other {# items}} could not be prepared.",
+  "share_no_space": "The copies need {need}, and only {free} are free on this phone. Share a link instead, or fewer photos.",
   "share_options": "Share options",
   "share_options_captions": "Include captions",
   "share_options_compatible": "Most compatible format",

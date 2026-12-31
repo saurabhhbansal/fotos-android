@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -13,6 +14,8 @@ import 'package:immich_mobile/presentation/actions/action.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
+import 'package:immich_mobile/utils/bytes_units.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 final _stateProvider = Provider.family.autoDispose<List<BaseAsset>?, ActionSource>((ref, source) {
   final assets = ref.watch(assetsActionProvider(source));
@@ -75,6 +78,8 @@ Future<void> _share(BuildContext context, WidgetRef ref, List<BaseAsset> assets)
   final options = ref.read(appConfigProvider).share;
   final t = context.t;
 
+  // The phone must not fall asleep over many photos.
+  unawaited(WakelockPlus.enable());
   await showDialog(
     context: context,
     barrierDismissible: false,
@@ -101,12 +106,29 @@ Future<void> _share(BuildContext context, WidgetRef ref, List<BaseAsset> assets)
               cancelCompleter: cancelCompleter,
               onAssetDownloadProgress: (value) => progress.value = value,
             )
-            .then<void>((result) {
-              if (result.shared > 0 && DrimeService.isRunning) {
-                unawaited(DrimeService.instance.noteShared([for (final asset in assets) ?asset.remoteId]));
-              }
-              finish(shared: result.shared, missing: result.missing);
-            }, onError: (_) => finish(shared: 0, missing: assets.length)),
+            .then<void>(
+              (result) {
+                if (result.shared > 0 && DrimeService.isRunning) {
+                  unawaited(DrimeService.instance.noteShared([for (final asset in assets) ?asset.remoteId]));
+                }
+                finish(shared: result.shared, missing: result.missing);
+              },
+              onError: (Object error) {
+                if (error is! NotEnoughSpace) {
+                  return finish(shared: 0, missing: assets.length);
+                }
+                if (dialogContext.mounted) {
+                  unawaited(
+                    .value(
+                      toastService.error(
+                        t.share_no_space(need: formatBytes(error.need), free: formatBytes(max(0, error.free))),
+                      ),
+                    ),
+                  );
+                  dialogContext.pop();
+                }
+              },
+            ),
       );
 
       return _SharePreparingDialog(progress: progress);
@@ -116,6 +138,7 @@ Future<void> _share(BuildContext context, WidgetRef ref, List<BaseAsset> assets)
       cancelCompleter.complete();
     }
     progress.dispose();
+    unawaited(WakelockPlus.disable());
   });
 }
 

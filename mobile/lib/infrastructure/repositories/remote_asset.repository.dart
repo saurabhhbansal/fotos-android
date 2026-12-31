@@ -295,6 +295,19 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
     );
   }
 
+  /// Of all originals together, in bytes
+  Future<int> getTotalSize(Iterable<String> ids) async {
+    final size = _db.remoteExifEntity.fileSize.sum();
+    var total = 0;
+    for (final part in ids.slices(kDriftMaxChunk)) {
+      final query = _db.remoteExifEntity.selectOnly()
+        ..addColumns([size])
+        ..where(_db.remoteExifEntity.assetId.isIn(part));
+      total += (await query.getSingle()).read(size) ?? 0;
+    }
+    return total;
+  }
+
   /// The caption that waits for one of these [ids], of a photo in Drime or on this phone. null: there is none.
   Stream<String?> watchWaitingCaption(Iterable<String> ids) =>
       (_db.waitingCaptionEntity.select()
