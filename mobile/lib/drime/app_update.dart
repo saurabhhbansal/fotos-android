@@ -4,8 +4,18 @@ import 'dart:io';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+/// The build for Google Play (`scripts/play-build.sh`): the store updates it, and its links lead only to plain pages, where
+/// nothing is offered or paid for. It is a constant, so that the other build's addresses are not even in the file.
+const isFromPlay = String.fromEnvironment('FOTOS_STORE') == 'play';
+
 const fotosSource = 'https://github.com/saurabhhbansal/fotos-android';
 const fotosWebsite = 'https://fotos.saurabhbansal.dev/';
+const fotosPrivacy = '${fotosWebsite}app/privacy/';
+const fotosTerms = '${fotosWebsite}app/terms/';
+const fotosSupport = '${fotosWebsite}app/support/';
+
+const fotosSourcePage = isFromPlay ? '$fotosSource/tree/main/mobile' : fotosSource;
+const fotosReportPage = isFromPlay ? fotosSupport : '$fotosSource/issues';
 
 typedef AppUpdate = ({String version, Uri page});
 
@@ -50,7 +60,9 @@ AppUpdate? newest(List<Object?> releases, String current) {
 }
 
 /// Asks GitHub, where Fotos is published. Nothing about the person or the phone goes along.
-final appUpdateProvider = FutureProvider<AppUpdate?>((ref) async {
+final appUpdateProvider = FutureProvider<AppUpdate?>((ref) async => isFromPlay ? null : await _ask());
+
+Future<AppUpdate?> _ask() async {
   final client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 10)
     ..userAgent = 'Fotos';
@@ -66,4 +78,4 @@ final appUpdateProvider = FutureProvider<AppUpdate?>((ref) async {
   } finally {
     client.close(force: true);
   }
-});
+}

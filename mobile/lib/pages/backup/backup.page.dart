@@ -4,6 +4,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
+import 'package:immich_mobile/drime/app_update.dart';
 import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
@@ -278,13 +279,15 @@ class _BackupFooterState extends ConsumerState<_BackupFooter> with WidgetsBindin
           title: Text(context.t.backup_controller_page_background_battery_info_title),
           content: SingleChildScrollView(child: Text(context.t.backup_controller_page_background_battery_info_message)),
           actions: [
-            ImmichTextButton(
-              labelText: context.t.backup_controller_page_background_battery_info_link,
-              variant: .ghost,
-              expanded: false,
-              onPressed: () =>
-                  unawaited(launchUrl(Uri.parse('https://dontkillmyapp.com'), mode: LaunchMode.externalApplication)),
-            ),
+            // (somebody else's page, which asks for support)
+            if (!isFromPlay)
+              ImmichTextButton(
+                labelText: context.t.backup_controller_page_background_battery_info_link,
+                variant: .ghost,
+                expanded: false,
+                onPressed: () =>
+                    unawaited(launchUrl(Uri.parse('https://dontkillmyapp.com'), mode: LaunchMode.externalApplication)),
+              ),
             ImmichTextButton(
               labelText: context.t.backup_controller_page_background_battery_info_ok,
               variant: .ghost,
