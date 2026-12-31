@@ -27,15 +27,26 @@ extension _Photos on DrimeServer {
     _ => item.taken.toUtc(),
   };
 
+  /// The time zone the person gave with the date
+  Duration? _zone(DrimeItem item) {
+    final said = _notes.photo(item.entry, 'taken');
+    final zone = said is String ? RegExp(r'([+-])(\d\d):(\d\d)$').firstMatch(said) : null;
+    return zone == null
+        ? null
+        : Duration(hours: int.parse(zone[2]!), minutes: int.parse(zone[3]!)) * (zone[1] == '-' ? -1 : 1);
+  }
+
+  static String _zoneText(Duration zone) {
+    String two(int number) => '${number.abs()}'.padLeft(2, '0');
+    return '${zone.isNegative ? '-' : '+'}${two(zone.inHours)}:${two(zone.inMinutes.remainder(60))}';
+  }
+
   /// The time on the clock where it was taken (as far as the person said) or else where the phone is, written as if it
   /// were UTC
   DateTime _clock(DrimeItem item) {
     final taken = _taken(item);
-    final said = _notes.photo(item.entry, 'taken');
-    final zone = said is String ? RegExp(r'([+-])(\d\d):(\d\d)$').firstMatch(said) : null;
-    final there = zone == null
-        ? taken.toLocal()
-        : taken.add(Duration(hours: int.parse(zone[2]!), minutes: int.parse(zone[3]!)) * (zone[1] == '-' ? -1 : 1));
+    final zone = _zone(item);
+    final there = zone == null ? taken.toLocal() : taken.add(zone);
     return DateTime.utc(there.year, there.month, there.day, there.hour, there.minute, there.second, there.millisecond);
   }
 
@@ -119,6 +130,8 @@ extension _Photos on DrimeServer {
       for (final key in _exifFields) key: null,
       'assetId': DrimeServer.assetId(item.entry.id),
       'dateTimeOriginal': _taken(item).toIso8601String(),
+      // that of the clock above, so that the app shows the same time everywhere
+      'timeZone': 'UTC${_zoneText(_zone(item) ?? _taken(item).toLocal().timeZoneOffset)}',
       'modifyDate': item.entry.lastModified?.toIso8601String(),
       'fileSizeInByte': item.entry.size,
       'description': _notes.photo(item.entry, 'description'),
@@ -308,7 +321,14 @@ extension _Photos on DrimeServer {
           note('taken', taken);
         }
         if (body['dateTimeRelative'] case final num minutes) {
-          note('taken', _taken(item).add(Duration(minutes: minutes.toInt())).toIso8601String());
+          final taken = _taken(item).add(Duration(minutes: minutes.toInt()));
+          final zone = _zone(item);
+          note(
+            'taken',
+            zone == null
+                ? taken.toIso8601String()
+                : '${taken.add(zone).toIso8601String().replaceFirst('Z', '')}${_zoneText(zone)}',
+          );
         }
         if ((body['latitude'], body['longitude']) case (final num latitude, final num longitude)) {
           note('place', [latitude, longitude]);

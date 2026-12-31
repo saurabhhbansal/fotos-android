@@ -129,5 +129,22 @@ void main() {
 
       verify(() => assetService.update([mine.id], dateTime: const Some(picked))).called(1);
     });
+
+    testWidgets('moves several photos by the distance between what was shown and what was picked', (tester) async {
+      final photos = [owned(), owned(), owned()];
+      final ids = [for (final photo in photos) photo.id];
+      when(() => assetService.moveDates(any(), any())).thenAnswer((_) async {});
+
+      await pumpAction(tester, const EditDateTimeAction(source: .timeline), {...photos});
+      final minutes = minutesBetween(DateTime(2026, 6, 10, 19, 15, 42), '2026-06-11T18:14:00-04:00');
+      expect(minutes, 23 * 60 - 1);
+      await saveDateShift(actionContext, actionRef, ids, minutes);
+      await tester.pumpAndSettle();
+      verify(() => assetService.moveDates(ids, minutes)).called(1);
+
+      expect(minutesBetween(DateTime(2026, 6, 10, 19, 15, 42), '2026-06-10T19:15:00+02:00'), 0);
+      await saveDateShift(actionContext, actionRef, ids, 0);
+      verifyNever(() => assetService.moveDates(any(), any()));
+    });
   });
 }

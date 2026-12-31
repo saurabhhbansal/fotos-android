@@ -159,6 +159,18 @@ class AssetService {
     );
   }
 
+  /// Each keeps its distance to the others.
+  Future<void> moveDates(List<String> remoteIds, int minutes) async {
+    if (remoteIds.isEmpty || minutes == 0) {
+      return;
+    }
+
+    await _apiRepository.update(remoteIds, dateTimeRelative: .some(minutes));
+    final distance = Duration(minutes: minutes);
+    await _remoteRepository.moveDates(remoteIds, distance);
+    await _exifRepository.moveDates(remoteIds, distance);
+  }
+
   Future<void> trash(List<String> remoteIds) async {
     if (remoteIds.isEmpty) {
       return;

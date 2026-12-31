@@ -1146,6 +1146,7 @@
   "edit_date_and_time": "Edit date and time",
   "edit_date_and_time_action_prompt": "{count} date and time edited",
   "edit_date_and_time_by_offset": "Change date by offset",
+  "edit_date_and_time_together": "This is the date of the first photo. All {count} photos are moved by the same distance.",
   "edit_description": "Edit description",
   "edit_exclusion_pattern": "Edit exclusion pattern",
   "edit_faces": "Edit faces",

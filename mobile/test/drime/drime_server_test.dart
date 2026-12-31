@@ -984,6 +984,33 @@ void main() {
       expect((exif.latitude, exif.longitude), (1.5, 2.5));
     });
 
+    test('several photos keep their distance and their time zone when their dates move', () async {
+      final first = DateTime.utc(2024, 5, 5, 10, 0, 7);
+      final photos = [
+        for (final (index, after) in const [Duration.zero, Duration(minutes: 3), Duration(days: 2)].indexed)
+          drime.file('$index.jpg', iPhone, [index], taken: first.add(after)),
+      ];
+      await syncNow();
+      // (the last one got another date and zone before)
+      await call('PATCH', '/assets', {
+        'ids': [id(photos.last)],
+        'dateTimeOriginal': '2024-05-07T15:30:07.000+05:30',
+      });
+      await call('PATCH', '/assets', {
+        'ids': [for (final photo in photos) id(photo)],
+        'dateTimeRelative': -90,
+      });
+      await syncNow();
+      final rows = await appAssets();
+      final moved = [for (var i = 0; i < 3; i++) (rows['$i.jpg'].createdAt as DateTime).toUtc()];
+      expect(moved.first, first.subtract(const Duration(minutes: 90)));
+      expect(moved[1].difference(moved[0]), const Duration(minutes: 3));
+      expect(moved[2].difference(moved[0]), const Duration(days: 2));
+      expect(rows['2.jpg'].localDateTime, DateTime.utc(2024, 5, 7, 14, 0, 7));
+      final exif = {for (final row in await ctx.db.select(ctx.db.remoteExifEntity).get()) row.assetId: row};
+      expect(exif[id(photos.last)]!.timeZone, 'UTC+05:30');
+    });
+
     test('sending twice at once leaves one list', () async {
       final photo = drime.file('a.jpg', iPhone, [1]);
       await syncNow();

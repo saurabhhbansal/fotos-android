@@ -1,9 +1,11 @@
 import 'package:async/async.dart';
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' hide isNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.dart';
+import 'package:immich_mobile/infrastructure/repositories/remote_exif.repository.dart';
+import 'package:immich_mobile/utils/option.dart';
 
 import '../repository_context.dart';
 
@@ -176,5 +178,31 @@ void main() {
 
       expect(await groupDate(asset.id), '2024-01-01');
     });
+  });
+
+  test('moveDates moves each photo by the same distance, and its day in the timeline', () async {
+    final user = await ctx.newUser();
+    final dates = [DateTime.utc(2026, 1, 2, 23), DateTime.utc(2026, 1, 2, 23, 5), DateTime.utc(2026, 1, 4, 1)];
+    for (final (index, date) in dates.indexed) {
+      await ctx.newRemoteAsset(id: '$index', ownerId: user.id, createdAt: date, localDateTime: date);
+      await ctx.newRemoteExif(assetId: '$index');
+    }
+    final exif = RemoteExifRepository(ctx.db);
+    await exif.updateExif(['0'], dateTimeOriginal: .some(dates[0]), timeZone: const .some('UTC+05:30'));
+
+    const distance = Duration(minutes: 61);
+    await sut.moveDates(['0', '1'], distance);
+    await exif.moveDates(['0', '1'], distance);
+
+    final rows = {for (final row in await ctx.db.select(ctx.db.remoteAssetEntity).get()) row.id: row};
+    expect(
+      [for (var i = 0; i < 3; i++) rows['$i']!.createdAt.toUtc()],
+      [dates[0].add(distance), dates[1].add(distance), dates[2]],
+    );
+    expect([for (var i = 0; i < 3; i++) rows['$i']!.groupDate], ['2026-01-03', '2026-01-03', '2026-01-04']);
+    final info = {for (final row in await ctx.db.select(ctx.db.remoteExifEntity).get()) row.assetId: row};
+    expect(info['0']!.dateTimeOriginal!.toUtc(), dates[0].add(distance));
+    expect(info['0']!.timeZone, 'UTC+05:30');
+    expect(info['1']!.dateTimeOriginal, isNull);
   });
 }

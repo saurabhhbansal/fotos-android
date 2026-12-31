@@ -1,5 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
+import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/asset/edit.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.dart';
@@ -12,6 +13,7 @@ import 'package:immich_mobile/domain/models/asset_edit.model.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
 import 'package:immich_mobile/domain/models/stack.model.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.drift.dart';
+import 'package:immich_mobile/utils/datetime_helpers.dart';
 import 'package:immich_mobile/utils/option.dart';
 import 'package:stream_transform/stream_transform.dart';
 
@@ -317,5 +319,27 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
         batch.update(_db.remoteAssetEntity, row, where: (e) => e.id.equals(remoteId));
       }
     });
+  }
+
+  Future<void> moveDates(List<String> remoteIds, Duration distance) async {
+    final remote = _db.remoteAssetEntity;
+    for (final slice in remoteIds.toSet().slices(kDriftMaxChunk)) {
+      final rows = await (remote.select()..where((row) => row.id.isIn(slice))).get();
+      await _db.batch((batch) {
+        for (final row in rows) {
+          final createdAt = row.createdAt.add(distance);
+          final localDateTime = row.localDateTime?.add(distance);
+          batch.update(
+            remote,
+            RemoteAssetEntityCompanion(
+              createdAt: Value(createdAt),
+              localDateTime: Value(localDateTime),
+              groupDate: Value(timelineGroupDate(localDateTime ?? createdAt.toLocal())),
+            ),
+            where: (e) => e.id.equals(row.id),
+          );
+        }
+      });
+    }
   }
 }
