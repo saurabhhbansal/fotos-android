@@ -96,6 +96,7 @@ class DrimeServer {
 
   final Set<WebSocket> _sockets = {};
   final Set<String> _cancelled = {};
+  _CopyingAlbum? _copying;
   Timer? _telling;
 
   /// Memories the person has looked at

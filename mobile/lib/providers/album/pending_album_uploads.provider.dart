@@ -10,6 +10,9 @@ abstract class PendingAlbumUpload with _$PendingAlbumUpload {
     required LocalAsset asset,
     @Default(0.0) double progress,
     @Default(false) bool failed,
+
+    /// Nobody sends it now; it joins the album when it is backed up
+    @Default(false) bool waits,
   }) = _PendingAlbumUpload;
 }
 

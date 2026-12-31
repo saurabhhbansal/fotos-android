@@ -81,6 +81,9 @@ void main() {
     when(
       () => mockSyncLinkedAlbumService.syncLinkedAlbums(any(), cancellation: any(named: 'cancellation')),
     ).thenAnswer((_) async => albumSteps += 1);
+    when(
+      () => mockSyncLinkedAlbumService.fulfilWishes(any(), cancellation: any(named: 'cancellation')),
+    ).thenAnswer((_) async {});
 
     sut = BackgroundWorkerBgService(
       dataController: MockDataController(),

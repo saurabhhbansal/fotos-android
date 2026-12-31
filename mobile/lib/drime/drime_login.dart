@@ -208,6 +208,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     final manager = ref.read(backgroundSyncProvider);
     final viewIntent = ref.read(viewIntentHandlerProvider);
     final upkeep = ref.read(phoneUpkeepProvider);
+    final syncAlbums = ref.read(syncAlbumsProvider);
     final backup = ref.read(backupProvider.notifier);
     if (isFirst) {
       await manager.syncLocal(full: true);
@@ -221,9 +222,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     }
     await manager.hashAssets();
     await upkeep.run();
-    if (SettingsRepository.instance.appConfig.backup.syncAlbums) {
-      await manager.syncLinkedAlbum();
-    }
+    await syncAlbums();
   }
 
   @override

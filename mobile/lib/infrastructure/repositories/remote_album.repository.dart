@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/data/db/main/table/local/album_wish.drift.dart';
+import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/remote/album.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/album_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/album_user.drift.dart';
@@ -481,11 +483,89 @@ class RemoteAlbumRepository extends DatabaseAccessor<Drift> with $RemoteAlbumRep
         .getSingle();
   }
 
+  /// Photos of this phone that join the album once Drime has them
+  Future<void> addWishes(String albumId, Iterable<LocalAsset> assets) => _db.albumWishEntity.insertAll([
+    for (final asset in assets)
+      AlbumWishEntityCompanion.insert(albumId: albumId, assetId: asset.id, checksum: Value(asset.checksum)),
+  ], mode: InsertMode.insertOrReplace);
+
+  Future<void> removeWishes(String albumId, {Iterable<String>? assetIds}) => _db.albumWishEntity.deleteWhere(
+    (row) => row.albumId.equals(albumId) & (assetIds == null ? const Constant(true) : row.assetId.isIn(assetIds)),
+  );
+
+  /// (one for a photo that is neither on the phone nor in Drime any more counts for nothing)
+  Future<bool> hasWishes() async {
+    final found = await _db
+        .customSelect(
+          'SELECT 1 FROM album_wish_entity w '
+          'WHERE EXISTS (SELECT 1 FROM local_asset_entity l WHERE l.id = w.asset_id) '
+          'OR EXISTS (SELECT 1 FROM remote_asset_entity r WHERE r.checksum = w.checksum) LIMIT 1',
+        )
+        .get();
+    return found.isNotEmpty;
+  }
+
+  Stream<List<LocalAsset>> watchWishes(String albumId) {
+    final query = _db.albumWishEntity.select().join([
+      innerJoin(_db.localAssetEntity, _db.localAssetEntity.id.equalsExp(_db.albumWishEntity.assetId)),
+    ])..where(_db.albumWishEntity.albumId.equals(albumId));
+    return query.map((row) => row.readTable(_db.localAssetEntity).toDto()).watch();
+  }
+
+  /// Those that Drime has by now: album → file of this phone → item in Drime. What is hidden waits until it is shown.
+  Future<Map<String, Map<String, String>>> getFulfilledWishes(String userId) async {
+    final (wish, local, remote) = (_db.albumWishEntity, _db.localAssetEntity, _db.remoteAssetEntity);
+    final query =
+        wish.select().join([
+          leftOuterJoin(local, local.id.equalsExp(wish.assetId), useColumns: false),
+          innerJoin(remote, remote.checksum.equalsExp(coalesce([local.checksum, wish.checksum])), useColumns: false),
+          innerJoin(_db.remoteAlbumEntity, _db.remoteAlbumEntity.id.equalsExp(wish.albumId), useColumns: false),
+        ])
+          ..addColumns([remote.id])
+          ..where(
+            remote.ownerId.equals(userId) &
+                remote.deletedAt.isNull() &
+                remote.visibility.equalsValue(AssetVisibility.timeline),
+          );
+    final found = <String, Map<String, String>>{};
+    for (final row in await query.get()) {
+      final data = row.readTable(wish);
+      (found[data.albumId] ??= {})[data.assetId] = row.read(remote.id)!;
+    }
+    return found;
+  }
+
+  /// Remembers which photos of a phone folder are in its album now.
+  Future<void> rememberLinked(String localAlbumId, String remoteAlbumId) => _db.customInsert(
+    '''
+      INSERT OR IGNORE INTO linked_asset_entity (album_id, checksum)
+      SELECT laa.album_id, lae.checksum
+      FROM local_album_asset_entity laa
+      INNER JOIN local_asset_entity lae ON lae.id = laa.asset_id
+      INNER JOIN remote_asset_entity rae ON rae.checksum = lae.checksum
+      INNER JOIN remote_album_asset_entity raa ON raa.asset_id = rae.id AND raa.album_id = ?2
+      WHERE laa.album_id = ?1 AND lae.checksum IS NOT NULL
+    ''',
+    variables: [Variable.withString(localAlbumId), Variable.withString(remoteAlbumId)],
+    updates: {_db.linkedAssetEntity},
+  );
+
+  /// Whether the folder ever had an album
+  Future<bool> wasLinked(String localAlbumId) async =>
+      await (_db.linkedAssetEntity.select()
+            ..where((row) => row.albumId.equals(localAlbumId))
+            ..limit(1))
+          .getSingleOrNull() !=
+      null;
+
+  Future<void> forgetLinked(String localAlbumId) =>
+      _db.linkedAssetEntity.deleteWhere((row) => row.albumId.equals(localAlbumId));
+
   Future<List<String>> getLinkedAssetIds(String userId, String localAlbumId, String remoteAlbumId) async {
     // Find remote asset ids that:
     // 1. Belong to the provided local album (via local_album_asset_entity)
     // 2. Have been uploaded (i.e. a matching remote asset exists for the same checksum & owner)
-    // 3. Are NOT already in the remote album (remote_album_asset_entity)
+    // 3. Are NOT already in the remote album (remote_album_asset_entity), and never were
     final query = _db.remoteAssetEntity.selectOnly()
       ..addColumns([_db.remoteAssetEntity.id])
       ..join([
@@ -511,7 +591,15 @@ class RemoteAlbumRepository extends DatabaseAccessor<Drift> with $RemoteAlbumRep
         _db.remoteAssetEntity.ownerId.equals(userId) &
             _db.remoteAssetEntity.deletedAt.isNull() &
             _db.localAlbumAssetEntity.albumId.equals(localAlbumId) &
-            _db.remoteAlbumAssetEntity.assetId.isNull(), // only those not yet linked
+            _db.remoteAlbumAssetEntity.assetId.isNull() & // only those not yet linked
+            notExistsQuery(
+              _db.linkedAssetEntity.selectOnly()
+                ..addColumns([_db.linkedAssetEntity.checksum])
+                ..where(
+                  _db.linkedAssetEntity.albumId.equals(localAlbumId) &
+                      _db.linkedAssetEntity.checksum.equalsExp(_db.remoteAssetEntity.checksum),
+                ),
+            ),
       );
 
     return query.map((row) => row.read(_db.remoteAssetEntity.id)!).get();

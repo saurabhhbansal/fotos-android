@@ -233,6 +233,12 @@ class AlbumSharing {
   /// false: Drime took an invitation but does not list the person
   final bool isListed;
 
+  /// Whether the people in it may add photos: the first choice for the next invitation
+  final bool letsAdd;
+
+  /// The copying of this album that is going on
+  final String? copying;
+
   const AlbumSharing({
     this.album,
     this.isMine = true,
@@ -243,6 +249,8 @@ class AlbumSharing {
     this.missing = 0,
     this.bytes = 0,
     this.isListed = true,
+    this.letsAdd = false,
+    this.copying,
   });
 
   factory AlbumSharing.fromJson(Map<String, dynamic> json) => AlbumSharing(
@@ -271,6 +279,8 @@ class AlbumSharing {
     missing: json['missing'] as int,
     bytes: json['bytes'] as int,
     isListed: json['isListed'] as bool? ?? true,
+    letsAdd: json['letsAdd'] == true,
+    copying: json['copying'] as String?,
   );
 }
 
@@ -459,14 +469,41 @@ class DrimeService {
     required String job,
     void Function(int done, int total)? progress,
   }) async {
+    await for (final line in _follow('share', {'album': album, 'action': 'copy', 'isPlain': isPlain, 'job': job})) {
+      switch (line) {
+        case {'state': final Map<String, dynamic> state, 'error': final Object? error}:
+          return (sharing: AlbumSharing.fromJson(state), problem: '$error');
+        case {'state': final Map<String, dynamic> state}:
+          return (sharing: AlbumSharing.fromJson(state), problem: null);
+        case {'done': final int done, 'total': final int total}:
+          progress?.call(done, total);
+      }
+    }
+    throw const DrimeException(0, 'Drime could not be reached.');
+  }
+
+  /// Puts copies of photos that are in Drime into a shared album. `reason`: why some are not in it
+  Future<({int added, int failed, String? reason})> addShared(
+    String album,
+    List<String> ids, {
+    void Function(int done, int total)? progress,
+  }) async {
+    await for (final line in _follow('share', {'album': album, 'action': 'add', 'ids': ids})) {
+      switch (line) {
+        case {'added': final int added, 'failed': final int failed}:
+          return (added: added, failed: failed, reason: line['reason'] as String?);
+        case {'done': final int done, 'total': final int total}:
+          progress?.call(done, total);
+      }
+    }
+    throw const DrimeException(0, 'Drime could not be reached.');
+  }
+
+  /// The lines of an answer that tells how far it is. One that says what went wrong is thrown.
+  Stream<Map<String, dynamic>> _follow(String path, Map<String, Object?> body) async* {
     final client = HttpClient();
     try {
-      final response = await (await _post(client, 'share', {
-        'album': album,
-        'action': 'copy',
-        'isPlain': isPlain,
-        'job': job,
-      })).close();
+      final response = await (await _post(client, path, body)).close();
       if (response.statusCode != HttpStatus.ok) {
         final json = jsonDecode(await utf8.decodeStream(response)) as Map<String, dynamic>;
         throw DrimeException(response.statusCode, '${json['message']}');
@@ -475,19 +512,13 @@ class DrimeService {
           .transform(utf8.decoder)
           .transform(const LineSplitter())
           .timeout(const Duration(minutes: 2));
-      await for (final line in lines) {
-        switch (jsonDecode(line)) {
-          case {'state': final Map<String, dynamic> state, 'error': final Object? error}:
-            return (sharing: AlbumSharing.fromJson(state), problem: '$error');
-          case {'state': final Map<String, dynamic> state}:
-            return (sharing: AlbumSharing.fromJson(state), problem: null);
-          case {'error': final String error, 'status': final int status}:
-            throw DrimeException(status, error);
-          case {'done': final int done, 'total': final int total}:
-            progress?.call(done, total);
+      await for (final text in lines) {
+        final line = jsonDecode(text) as Map<String, dynamic>;
+        if (line case {'error': final String error, 'status': final int status}) {
+          throw DrimeException(status, error);
         }
+        yield line;
       }
-      throw const DrimeException(0, 'Drime could not be reached.');
     } finally {
       client.close(force: true);
     }

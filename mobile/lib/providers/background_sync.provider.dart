@@ -6,6 +6,8 @@ import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/phone_hearts.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/sync_status.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 
@@ -57,3 +59,13 @@ final backgroundSyncProvider = Provider<BackgroundSyncManager>((ref) {
   ref.onDispose(manager.cancel);
   return manager;
 });
+
+/// After photos came into Drime: those that waited for an album join it, and phone folders fill the albums made for them.
+final syncAlbumsProvider = Provider<Future<void> Function()>(
+  (ref) => () async {
+    if (ref.read(appConfigProvider).backup.syncAlbums ||
+        await ref.read(driftProvider).remoteAlbumRepository.hasWishes()) {
+      await ref.read(backgroundSyncProvider).syncLinkedAlbum();
+    }
+  },
+);

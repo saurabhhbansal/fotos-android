@@ -60,7 +60,7 @@ class _AlbumSelectorState extends ConsumerState<AlbumSelector> {
   List<RemoteAlbum> shownAlbums = [];
 
   AlbumFilter filter = const AlbumFilter(query: "", mode: QuickFilterMode.all);
-  AlbumSort sort = const AlbumSort(mode: AlbumSortMode.lastModified, isReverse: true);
+  AlbumSort sort = const AlbumSort(mode: AlbumSortMode.lastModified);
 
   @override
   void initState() {
@@ -70,7 +70,7 @@ class _AlbumSelectorState extends ConsumerState<AlbumSelector> {
       final albumConfig = ref.read(appConfigProvider).album;
 
       setState(() {
-        sort = AlbumSort(mode: albumConfig.sortMode, isReverse: albumConfig.isReverse);
+        sort = AlbumSort.of(albumConfig.sortMode, isReverse: albumConfig.isReverse);
         isGrid = albumConfig.isGrid;
       });
 
@@ -357,7 +357,7 @@ class _SortButtonState extends ConsumerState<_SortButton> {
         padding: const WidgetStatePropertyAll(EdgeInsets.all(4)),
       ),
       consumeOutsideTap: true,
-      menuChildren: AlbumSortMode.values
+      menuChildren: AlbumSortMode.offered
           .map(
             (sortMode) => MenuItemButton(
               leadingIcon: albumSortOption == sortMode

@@ -231,7 +231,7 @@ void main() {
       expect(await allPhotos(), {cloudCamera});
       expect(await shown(sut.localAlbum(excluded, .day)), {cloud});
       expect(await shown(sut.localAlbum(excluded, .none)), {cloud});
-      expect(await shown(sut.localAlbum(camera, .day)), isEmpty);
+      expect(await shown(sut.localAlbum(camera, .day)), {cloudCamera}, reason: 'its folder keeps showing it');
 
       await localAlbums.setExcludedFromTimeline(excluded, false);
       expect(await allPhotos(), {cloud, cloudCamera});

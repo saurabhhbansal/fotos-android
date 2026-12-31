@@ -6,8 +6,10 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/presentation/widgets/album/album_selector.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
+import 'package:immich_mobile/providers/shared_albums.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/common/immich_sliver_app_bar.dart';
+import 'package:immich_mobile/widgets/common/immich_toast.dart';
 
 @RoutePage()
 class AlbumsPage extends ConsumerStatefulWidget {
@@ -20,8 +22,18 @@ class AlbumsPage extends ConsumerStatefulWidget {
 class _AlbumsPageState extends ConsumerState<AlbumsPage> {
   final ScrollController _scrollController = ScrollController();
 
+  @override
+  void initState() {
+    super.initState();
+    unawaited(refreshSharedAlbums(ref));
+  }
+
   Future<void> onRefresh() async {
+    final problem = await refreshSharedAlbums(ref, force: true);
     await ref.read(remoteAlbumProvider.notifier).refresh();
+    if (problem != null && mounted) {
+      ImmichToast.show(context: context, msg: problem, toastType: ToastType.error);
+    }
   }
 
   @override

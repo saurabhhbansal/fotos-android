@@ -34,7 +34,12 @@ class SharedAlbum {
 
   // Only on this phone
   bool isPinned;
-  String order;
+
+  /// null: not chosen, from the oldest to the newest
+  String? order;
+
+  /// Whether the people in it may add photos, as last set for all of them: the first choice for the next invitation
+  bool? guestsAdd;
   DateTime changed;
 
   SharedAlbum({
@@ -52,8 +57,11 @@ class SharedAlbum {
     Set<int>? copied,
     this.link,
     this.isPinned = false,
-    this.order = 'desc',
+    this.order,
+    this.guestsAdd,
   }) : copied = copied ?? {};
+
+  bool get letsAdd => people.isEmpty ? guestsAdd ?? false : people.any((person) => person.canEdit ?? false);
 
   DrimeEntry get entry => DrimeEntry(id: folder, name: name, type: 'folder', hash: hash);
 
@@ -74,7 +82,8 @@ class SharedAlbum {
     'copied': copied.toList(),
     'link': link?.toJson(),
     'pinned': isPinned,
-    'order': order,
+    'chosenOrder': order,
+    'guestsAdd': guestsAdd,
     'changed': changed.millisecondsSinceEpoch,
   };
 
@@ -103,7 +112,9 @@ class SharedAlbum {
     copied: (json['copied'] as List? ?? const []).cast<int>().toSet(),
     link: DrimeLink.fromJson(json['link']),
     isPinned: json['pinned'] == true,
-    order: json['order'] as String? ?? 'desc',
+    // ('order' of earlier versions was newest first without anybody having chosen it)
+    order: json['chosenOrder'] as String?,
+    guestsAdd: json['guestsAdd'] as bool?,
     changed: DateTime.fromMillisecondsSinceEpoch(json['changed'] as int, isUtc: true),
   );
 }
@@ -144,6 +155,9 @@ class SharedAlbums {
 
   /// Something is shown differently now.
   void Function()? changed;
+
+  /// Goes up with each change of what is shown
+  int revision = 0;
 
   /// Whether this is the ID of a shared album in the app
   static bool isId(String id) => id.startsWith('00000000-0000-4000-8005-');
@@ -234,6 +248,7 @@ class SharedAlbums {
   Future<void> _publish() async {
     _byId = null;
     await _save();
+    revision++;
     changed?.call();
   }
 
@@ -261,7 +276,13 @@ class SharedAlbums {
   /// At most every ten minutes, unless it is [force]d.
   Future<void> refresh({bool force = false}) async {
     if (_running case final running?) {
-      return running;
+      await running;
+      if (!force) {
+        return;
+      }
+      if (_running case final other?) {
+        return other;
+      }
     }
     final last = _refreshed;
     if (!force && last != null && _now().difference(last) < const Duration(minutes: 10)) {
@@ -281,8 +302,6 @@ class SharedAlbums {
     if (me == null) {
       return;
     }
-    // also after a failure not again at once
-    _refreshed = _now();
     final folders = _folders.length;
     String? trouble;
     try {
@@ -314,6 +333,13 @@ class SharedAlbums {
       }
     } on DrimeException catch (error) {
       trouble = explain(error);
+    }
+    if (generation != _generation) {
+      return;
+    }
+    // only a good answer counts: a failed one is asked for again
+    if (trouble == null) {
+      _refreshed = _now();
     }
     problem = trouble;
   }
@@ -439,9 +465,22 @@ class SharedAlbums {
       copied: before?.copied,
       link: before?.link,
       isPinned: before?.isPinned ?? false,
-      order: before?.order ?? 'desc',
-      changed: folder.createdAt ?? before?.changed ?? _now().toUtc(),
+      order: before?.order,
+      guestsAdd: before?.guestsAdd,
+      changed: _changed(folder, files, before),
     );
+  }
+
+  /// When something last came into the folder. The app's own notes don't count.
+  DateTime _changed(DrimeEntry folder, List<DrimeEntry> files, SharedAlbum? before) {
+    DateTime? last;
+    for (final file in files) {
+      final created = file.createdAt;
+      if (created != null && !SharedNotes.isFile(file.name) && (last == null || created.isAfter(last))) {
+        last = created;
+      }
+    }
+    return last ?? folder.createdAt ?? before?.changed ?? _now().toUtc();
   }
 
   static String? _label(DrimePerson person) {
@@ -655,6 +694,27 @@ class SharedAlbums {
     await _setPeople(folder, people, fix: (person) => person.id == user ? _may(person, canEdit) : null);
   }
 
+  /// The same for everybody in the album. It is also the first choice for the next invitation.
+  Future<void> setGuestsAdd(int folder, {required bool canEdit}) async {
+    final others = [
+      for (final person in _own(folder).people)
+        if (person.canEdit != canEdit) person,
+    ];
+    for (final person in others) {
+      if (person.id case final id?) {
+        await setPermission(folder, id, canEdit: canEdit);
+      }
+    }
+    if (others.any((person) => person.id == null)) {
+      throw const DrimeException(
+        409,
+        'Drime didn’t say who this person is, so access can’t be changed here. Change it on drime.cloud.',
+      );
+    }
+    require(folder).guestsAdd = canEdit;
+    await _save();
+  }
+
   Future<void> removePerson(int folder, int user) async {
     _own(folder);
     final people = await api.unshare(folder, user);
@@ -745,6 +805,33 @@ class SharedAlbums {
     bool isPlain = false,
     void Function(int done)? progress,
     void Function()? check,
+  }) => _inTurn(folder, () => _add(folder, sources, isPlain: isPlain, progress: progress, check: check));
+
+  final Map<int, Future<void>> _turns = {};
+
+  /// Changes to the photos of one album, one after the other: each writes this account's notes anew from the last ones,
+  /// and two at once would lose what the other wrote.
+  Future<T> _inTurn<T>(int folder, Future<T> Function() work) async {
+    final before = _turns[folder];
+    final turn = Completer<void>();
+    final mine = _turns[folder] = turn.future;
+    try {
+      await before;
+      return await work();
+    } finally {
+      turn.complete();
+      if (identical(_turns[folder], mine)) {
+        unawaited(_turns.remove(folder));
+      }
+    }
+  }
+
+  Future<SharedResult> _add(
+    int folder,
+    List<SharedSource> sources, {
+    required bool isPlain,
+    void Function(int done)? progress,
+    void Function()? check,
   }) async {
     final me = _me;
     final album = require(folder);
@@ -761,7 +848,15 @@ class SharedAlbums {
       final part = sources.skip(at).take(_batch).toList();
       try {
         progress?.call(at);
-        final placed = await _placeAll(part, album, isPlain: isPlain, notes: notes, done: done, check: check);
+        final placed = await _placeAll(
+          part,
+          album,
+          isPlain: isPlain,
+          notes: notes,
+          done: done,
+          progress: progress == null ? null : (placed) => progress(at + placed),
+          check: check,
+        );
         count = placed.count + count;
         if (placed.error case final error?) {
           reason = explain(error);
@@ -802,6 +897,7 @@ class SharedAlbums {
     required bool isPlain,
     required List<SharedNote> notes,
     required Set<int> done,
+    void Function(int placed)? progress,
     void Function()? check,
   }) async {
     var count = 0;
@@ -844,6 +940,7 @@ class SharedAlbums {
     DrimeException? problem;
     for (final source in rest) {
       try {
+        progress?.call(count);
         check?.call();
         notes.add(await _place(source, album, isPlain: isPlain));
         done.add(source.main.id);
@@ -947,7 +1044,9 @@ class SharedAlbums {
   );
 
   /// Copies in the album go to Drime's trash, never a file of the library, never one outside the folder.
-  Future<Set<int>> remove(int folder, Iterable<int> ids) async {
+  Future<Set<int>> remove(int folder, Iterable<int> ids) => _inTurn(folder, () => _remove(folder, ids));
+
+  Future<Set<int>> _remove(int folder, Iterable<int> ids) async {
     final me = _me;
     final album = require(folder);
     final chosen = ids.where((id) => mayRemove(album, id)).toSet();
@@ -1014,7 +1113,6 @@ class SharedAlbums {
     }
     try {
       final fresh = await _read(album.entry, isMine: album.isMine);
-      fresh.changed = _now().toUtc();
       _albums = [for (final other in _albums) other.folder == folder ? fresh : other];
     } on DrimeException {
       _refreshed = null;

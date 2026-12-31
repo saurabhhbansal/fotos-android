@@ -148,7 +148,6 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
     }
     _ref.read(websocketProvider.notifier).connect();
 
-    final isAlbumLinkedSyncEnable = _ref.read(appConfigProvider).backup.syncAlbums;
 
     try {
       bool syncSuccess = false;
@@ -173,9 +172,7 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
       }
       await _safeRun(_ref.read(phoneUpkeepProvider).run, "phoneUpkeep");
 
-      if (isAlbumLinkedSyncEnable) {
-        await _safeRun(backgroundManager.syncLinkedAlbum, "syncLinkedAlbum");
-      }
+      await _safeRun(_ref.read(syncAlbumsProvider), "syncAlbums");
     } catch (e, stackTrace) {
       _log.severe("Error during background sync", e, stackTrace);
     }

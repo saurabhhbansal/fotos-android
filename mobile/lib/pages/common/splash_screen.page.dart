@@ -313,6 +313,7 @@ class SplashScreenPageState extends ConsumerState<SplashScreenPage> {
       final backupNotifier = ref.read(backupProvider.notifier);
       final lifeCycle = ref.read(appStateProvider.notifier);
       final upkeep = ref.read(phoneUpkeepProvider);
+      final syncAlbums = ref.read(syncAlbumsProvider);
       final viewIntentHandler = ref.read(viewIntentHandlerProvider);
       final authNotifier = ref.read(authProvider.notifier);
       final galleryPermission = ref.read(galleryPermissionNotifier.notifier);
@@ -366,9 +367,7 @@ class SplashScreenPageState extends ConsumerState<SplashScreenPage> {
                   }
                   await upkeep.run();
 
-                  if (SettingsRepository.instance.appConfig.backup.syncAlbums) {
-                    await backgroundManager.syncLinkedAlbum();
-                  }
+                  await syncAlbums();
                 } catch (e) {
                   log.severe('Failed establishing connection to the server: $e');
                 }

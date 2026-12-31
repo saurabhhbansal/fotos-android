@@ -5,6 +5,7 @@ import '../table/local/hidden_here.dart';
 import '../table/local/album.dart';
 import '../table/local/album_asset.dart';
 import '../table/local/former_album_asset.dart';
+import '../table/local/freed_asset.dart';
 import '../table/user/auth_user.dart';
 import '../table/people/asset_face.dart';
 import 'hidden_local_asset.drift';
@@ -378,14 +379,11 @@ SELECT
 	rae.uploaded_at,
 	rae.group_date
 FROM
-	local_album_entity la
-INNER JOIN
-	former_local_album_asset_entity former ON former.album_id = la.id
+	former_local_album_asset_entity former
 INNER JOIN
 	remote_asset_entity rae ON rae.checksum = former.checksum
 WHERE
-	la.id = :album_id
-	AND la.is_excluded_from_timeline = 1
+	former.album_id = :album_id
 	AND rae.deleted_at IS NULL
 	AND rae.visibility = 0 -- timeline visibility
 	AND rae.owner_id IN (SELECT id FROM auth_user_entity)
@@ -447,14 +445,11 @@ FROM
 	SELECT
 		rae.group_date
 	FROM
-		local_album_entity la
-	INNER JOIN
-		former_local_album_asset_entity former ON former.album_id = la.id
+		former_local_album_asset_entity former
 	INNER JOIN
 		remote_asset_entity rae ON rae.checksum = former.checksum
 	WHERE
-		la.id = :album_id
-		AND la.is_excluded_from_timeline = 1
+		former.album_id = :album_id
 		AND rae.deleted_at IS NULL
 		AND rae.visibility = 0 -- timeline visibility
 		AND rae.owner_id IN (SELECT id FROM auth_user_entity)
@@ -475,3 +470,26 @@ FROM
 )
 GROUP BY bucket_date
 ORDER BY bucket_date DESC;
+
+-- What was in each folder of this phone and is only in Drime now. The name is known when freeing up space took it.
+formerFolder:
+SELECT
+	former.album_id,
+	(
+		SELECT freed.album_name FROM freed_asset_entity freed
+		WHERE freed.album_id = former.album_id AND freed.album_name IS NOT NULL
+		LIMIT 1
+	) as name,
+	COUNT(DISTINCT rae.id) as asset_count,
+	MAX(rae.created_at) as newest
+FROM
+	former_local_album_asset_entity former
+INNER JOIN
+	remote_asset_entity rae ON rae.checksum = former.checksum
+WHERE
+	rae.deleted_at IS NULL
+	AND rae.visibility = 0 -- timeline visibility
+	AND rae.owner_id IN (SELECT id FROM auth_user_entity)
+	AND rae.group_date IS NOT NULL
+	AND NOT EXISTS (SELECT 1 FROM local_asset_entity lae WHERE lae.checksum = former.checksum)
+GROUP BY former.album_id;

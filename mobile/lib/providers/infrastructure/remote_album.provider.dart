@@ -8,6 +8,7 @@ import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/domain/services/remote_album.service.dart';
+import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/models/albums/album_search.model.dart';
 import 'package:immich_mobile/providers/album/album_sort_by_options.provider.dart';
 import 'package:immich_mobile/providers/album/pending_album_uploads.provider.dart';
@@ -124,12 +125,7 @@ class RemoteAlbumNotifier extends Notifier<RemoteAlbumState> {
       state = state.copyWith(albums: [...state.albums, album]);
 
       if (candidates.localAssetsToUpload.isNotEmpty) {
-        unawaited(
-          addAssetsToAlbum(
-            album.id,
-            candidates.localAssetsToUpload,
-          ).then<void>((_) {}).catchError((Object _, StackTrace _) {}),
-        );
+        await addToAlbum(album.id, candidates.localAssetsToUpload);
       }
 
       return album;
@@ -200,86 +196,81 @@ class RemoteAlbumNotifier extends Notifier<RemoteAlbumState> {
     return _remoteAlbumService.getAssets(albumId);
   }
 
-  Future<({int added, int failed})> addAssets(String albumId, List<String> assetIds) async {
-    final result = await _remoteAlbumService.addAssets(albumId: albumId, assetIds: assetIds);
-    if (result.added > 0) {
-      await _refreshAlbumInState(albumId);
-    }
-    return result;
-  }
-
-  /// Links a freshly-uploaded local asset to an album using its new remote ID,
-  /// upserting a placeholder remote asset row so the local DB join survives
-  /// until the next sync catches up.
-  Future<int> linkUploadedAssetToAlbum(String albumId, LocalAsset source, String remoteId) async {
-    final currentUser = ref.read(currentUserProvider);
-    if (currentUser == null) {
-      throw Exception('User not logged in');
-    }
-
-    final added = await _remoteAlbumService.linkUploadedAssetToAlbum(albumId, remoteId, currentUser, source);
-    if (added > 0) {
-      await _refreshAlbumInState(albumId);
-    }
-    return added;
-  }
-
-  /// Adds a heterogeneous asset selection to an album. Already-remote assets
-  /// are linked immediately; local-only assets are queued in
-  /// [pendingAlbumUploadsProvider] (so the album page can show them with
-  /// progress indicators), uploaded, and linked one-by-one as each finishes.
-  Future<int> addAssetsToAlbum(String albumId, Iterable<BaseAsset> assets) async {
-    final currentUser = ref.read(currentUserProvider);
-    if (currentUser == null) {
-      throw Exception('User not logged in');
-    }
-
+  /// What is in Drime joins the album now. What is only on this phone waits for it ([RemoteAlbumService.addWaiting]) and is
+  /// sent in the background; a shared album needs its copies first, which `progress` is about.
+  Future<AddedToAlbum> addToAlbum(
+    String albumId,
+    Iterable<BaseAsset> assets, {
+    void Function(int done, int total)? progress,
+  }) async {
     final candidates = RemoteAlbumService.categorizeCandidates(assets);
-    final pendingNotifier = ref.read(pendingAlbumUploadsProvider(albumId).notifier);
-    pendingNotifier.enqueue(candidates.localAssetsToUpload);
-
-    Completer<void>? cancelToken;
-    if (candidates.localAssetsToUpload.isNotEmpty) {
-      cancelToken = Completer<void>();
-      ref.read(manualUploadCancelTokenProvider.notifier).state = cancelToken;
+    if (SharedAlbums.isId(albumId)) {
+      return _remoteAlbumService.addToShared(albumId: albumId, candidates: candidates, progress: progress);
     }
+    final waiting = candidates.localAssetsToUpload;
+    if (waiting.isNotEmpty) {
+      await _remoteAlbumService.addWishes(albumId, waiting);
+      unawaited(_send(albumId, waiting));
+    }
+    var result = (added: 0, failed: 0);
+    if (candidates.remoteAssetIds.isNotEmpty) {
+      result = await _remoteAlbumService.addAssets(albumId: albumId, assetIds: candidates.remoteAssetIds);
+      if (result.added > 0) {
+        await _refreshAlbumInState(albumId);
+      }
+    }
+    return (added: result.added, waiting: waiting.length, failed: result.failed, notBackedUp: 0, reason: null);
+  }
 
+  /// Sends photos that wait for an album. Those that fail keep waiting.
+  Future<void> _send(String albumId, List<LocalAsset> assets) async {
+    final currentUser = ref.read(currentUserProvider);
+    if (currentUser == null) {
+      return;
+    }
+    final pending = ref.read(pendingAlbumUploadsProvider(albumId).notifier)..enqueue(assets);
+    final overlay = ref.read(assetUploadProgressProvider.notifier);
+    final cancelToken = Completer<void>();
+    ref.read(manualUploadCancelTokenProvider.notifier).state = cancelToken;
     try {
-      final added = await _remoteAlbumService.addAssetsToAlbum(
+      final added = await _remoteAlbumService.addWaiting(
         albumId: albumId,
         uploader: currentUser,
-        candidates: candidates,
+        assets: assets,
         cancelToken: cancelToken,
         uploadCallbacks: UploadCallbacks(
           onProgress: (localAssetId, _, bytes, totalBytes) {
             final progress = totalBytes > 0 ? bytes / totalBytes : 0.0;
-            pendingNotifier.updateProgress(localAssetId, progress);
+            pending.updateProgress(localAssetId, progress);
+            overlay.setProgress(localAssetId, progress);
           },
-          onSuccess: (localAssetId, _) => pendingNotifier.remove(localAssetId),
-          onError: (localAssetId, _) => pendingNotifier.markFailed(localAssetId),
+          onSuccess: (localAssetId, _) {
+            pending.remove(localAssetId);
+            overlay.remove(localAssetId);
+          },
+          onError: (localAssetId, _) {
+            pending.markFailed(localAssetId);
+            overlay.setError(localAssetId);
+          },
         ),
       );
       if (added > 0) {
         await _refreshAlbumInState(albumId);
       }
-      return added;
     } catch (error, stack) {
-      if (candidates.localAssetsToUpload.isNotEmpty) {
-        pendingNotifier.markAllFailed();
-      }
-      _logger.severe('Failed to add assets to album $albumId', error, stack);
-      rethrow;
+      _logger.severe('Failed to send photos for album $albumId', error, stack);
     } finally {
-      if (cancelToken != null) {
-        if (cancelToken.isCompleted) {
-          pendingNotifier.clear();
-        }
-        if (ref.read(manualUploadCancelTokenProvider) == cancelToken) {
-          ref.read(manualUploadCancelTokenProvider.notifier).state = null;
-        }
+      pending.clear();
+      Future.delayed(const Duration(seconds: 2), overlay.clear);
+      if (ref.read(manualUploadCancelTokenProvider) == cancelToken) {
+        ref.read(manualUploadCancelTokenProvider.notifier).state = null;
       }
     }
   }
+
+  /// Photos that still wait for their backup don't join the album any more.
+  Future<void> stopWaiting(String albumId, Iterable<String> localIds) =>
+      _remoteAlbumService.removeWishes(albumId, localIds);
 
   /// Re-reads a single album from the local DB and replaces it in [state] so
   /// that views bound to the album list (counts, thumbnails) reflect the
@@ -312,6 +303,22 @@ class RemoteAlbumNotifier extends Notifier<RemoteAlbumState> {
     return _remoteAlbumService.setActivityStatus(albumId, enabled);
   }
 }
+
+/// Photos of this phone that join an album once they are backed up, with how far that is
+final waitingForAlbumProvider = Provider.autoDispose.family<List<PendingAlbumUpload>, String>((ref, albumId) {
+  final sending = ref.watch(pendingAlbumUploadsProvider(albumId));
+  final waiting = ref.watch(_wishesProvider(albumId)).valueOrNull ?? const [];
+  final known = {for (final entry in sending) entry.asset.id};
+  return [
+    ...sending,
+    for (final asset in waiting)
+      if (!known.contains(asset.id)) PendingAlbumUpload(asset: asset, waits: true),
+  ];
+});
+
+final _wishesProvider = StreamProvider.autoDispose.family<List<LocalAsset>, String>(
+  (ref, albumId) => ref.watch(remoteAlbumServiceProvider).watchWishes(albumId),
+);
 
 final remoteAlbumDateRangeProvider = StreamProvider.autoDispose.family<(DateTime, DateTime), String>((ref, albumId) {
   final service = ref.watch(remoteAlbumServiceProvider);

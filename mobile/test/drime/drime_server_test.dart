@@ -2007,6 +2007,61 @@ void main() {
       expect(albums.map((album) => album.id), [id]);
     });
 
+    test('photos added at the same time all get their notes, and copying twice makes one album', () async {
+      final photos = [
+        for (var i = 0; i < 4; i++) drime.file('p$i.jpg', phone, [i, 9], taken: taken),
+      ];
+      final id = await album([photos.first]);
+      drime.delays['file-entries/duplicate'] = const Duration(milliseconds: 100);
+      final copies = await Future.wait([
+        share(id, 'copy', {'job': '1'}),
+        share(id, 'copy', {'job': '2'}),
+      ]);
+      expect(copies.map((copy) => copy['error']), [null, null]);
+      expect(drime.named('Goa'), hasLength(1));
+      final shared = (copies.first['state'] as Map)['album'] as String;
+      final folder = drime.named('Goa').single;
+      expect(inFolder(folder).where((file) => file.name == 'p0.jpg'), hasLength(1));
+
+      await Future.wait([
+        for (final photo in photos.skip(1))
+          share(shared, 'add', {
+            'ids': [DrimeServer.assetId(photo.id)],
+          }),
+      ]);
+      expect(inFolder(folder).where((file) => file.name.endsWith('.jpg')), hasLength(4));
+      final notes = inFolder(folder).singleWhere((file) => file.name.endsWith('.json'));
+      expect((jsonDecode(utf8.decode(notes.data)) as Map)['items'], hasLength(4));
+    });
+
+    test('one switch lets everybody add; only what one may remove is offered', () async {
+      final id = await album([
+        drime.file('a.jpg', phone, [1], taken: taken),
+      ]);
+      final shared = ((await share(id, 'copy', {'job': '1'}))['state'] as Map)['album'] as String;
+      await share(shared, 'invite', {'email': 'a@example.org'});
+      await share(shared, 'invite', {'email': 'b@example.org'});
+      final all = await share(shared, 'permitAll', {'canEdit': true});
+      expect([for (final person in all['people'] as List) person['canEdit']], [true, true]);
+      expect((await share(shared, 'show'))['letsAdd'], true);
+      await syncNow();
+      expect((await share(shared, 'removable'))['ids'], await appAlbum(shared));
+
+      final folder = drime.folder('Party');
+      drime.sharedWithMe.add(folder.id);
+      drime.file('theirs.jpg', folder, [5], taken: taken);
+      await server.shared.refresh(force: true);
+      final party = '00000000-0000-4000-8005-${folder.id.toRadixString(16).padLeft(12, '0')}';
+      expect((await share(party, 'removable'))['ids'], isEmpty);
+    });
+
+    test('a new shared album starts empty', () async {
+      await syncNow();
+      final made = await share('', 'create', {'name': 'Weekend'});
+      expect(made['error'], null);
+      expect(drime.path(drime.named('Weekend').single), 'Fotos/Shared/Weekend');
+    });
+
     test('an album of somebody else: what they allow, and leaving it', () async {
       final own = drime.file('mine.jpg', phone, [1], taken: taken);
       final folder = drime.folder('Party');

@@ -57,7 +57,7 @@ extension _Shared on DrimeServer {
     'updatedAt': album.changed.toIso8601String(),
     'isActivityEnabled': false,
     'isPinned': album.isPinned,
-    'order': album.order,
+    'order': album.order ?? 'asc',
     'thumbnailAssetId': album.photos.isEmpty ? null : DrimeServer.assetId(album.photos.last.entry.id),
   };
 
@@ -187,16 +187,47 @@ extension _Shared on DrimeServer {
           'Drime didn’t say who this person is, so access can’t be changed here. Change it on drime.cloud.',
         );
 
-  Future<List<Map<String, Object?>>> _addShared(int folder, List<String> ids) async {
-    final items = {
-      for (final id in ids)
-        if (_items([id]).firstOrNull case final item? when _isOpen(item)) id: item,
-    };
-    final album = shared.require(folder);
-    final sources = <String, SharedSource>{};
-    for (final MapEntry(key: id, value: item) in items.entries) {
-      sources[id] = await _source(item);
+  Future<Map<String, SharedSource>> _sources(List<String> ids) async => {
+    for (final id in ids)
+      if (_items([id]).firstOrNull case final item? when _isOpen(item)) id: await _source(item),
+  };
+
+  /// A line per step: `done` and `total`; at the end how many are in the album, and why the others are not
+  Future<void> _addWithProgress(HttpRequest request, int folder, List<String> ids) async {
+    shared.require(folder);
+    final response = _lines(request);
+    void line(Map<String, Object?> data) => response.write('${jsonEncode(data)}\n');
+    final waiting = Timer.periodic(heartbeat, (_) => line(const {}));
+    try {
+      final sources = await _sources(ids);
+      final result = await shared.add(
+        folder,
+        sources.values.toList(),
+        progress: (done) => line({'done': done, 'total': ids.length}),
+      );
+      line({'added': result.done, 'failed': ids.length - result.done, 'reason': result.reason});
+    } catch (error) {
+      line(_problem(error));
+    } finally {
+      waiting.cancel();
     }
+    await response.close();
+  }
+
+  static HttpResponse _lines(HttpRequest request) => request.response
+    ..statusCode = HttpStatus.ok
+    ..bufferOutput = false
+    ..headers.set(HttpHeaders.contentTypeHeader, 'application/jsonlines+json; charset=utf-8');
+
+  static Map<String, Object?> _problem(Object error) => switch (error) {
+    final DrimeException error => {'error': SharedAlbums.explain(error), 'status': error.status},
+    IOException() => const {'error': 'The connection to Drime was lost.', 'status': 0},
+    _ => {'error': '${error.runtimeType}', 'status': 0},
+  };
+
+  Future<List<Map<String, Object?>>> _addShared(int folder, List<String> ids) async {
+    final album = shared.require(folder);
+    final sources = await _sources(ids);
     final before = {for (final photo in album.photos) photo.entry.id};
     final result = await shared.add(folder, sources.values.toList());
     if (result.done == 0 && result.reason != null) {
@@ -248,6 +279,28 @@ extension _Shared on DrimeServer {
     if (action == 'copy') {
       return _copyAlbum(request, _albumWith(id), body);
     }
+    if (action == 'add') {
+      final folder = _folderOf(id) ?? (throw const DrimeException(404, 'This shared album is no longer available.'));
+      return _addWithProgress(request, folder, (body['ids'] as List).cast<String>());
+    }
+    if (action == 'create') {
+      final album = await shared.create('${body['name']}');
+      return DrimeServer._reply(request, _shareState(sharedId(album)));
+    }
+    if (action == 'refresh') {
+      final before = shared.revision;
+      await shared.refresh(force: body['force'] == true);
+      return DrimeServer._reply(request, {'problem': shared.problem, 'changed': shared.revision != before});
+    }
+    if (action == 'removable') {
+      final album = shared.require(_folderOf(id) ?? 0);
+      return DrimeServer._reply(request, {
+        'ids': [
+          for (final photo in album.photos)
+            if (shared.mayRemove(album, photo.entry.id)) DrimeServer.assetId(photo.entry.id),
+        ],
+      });
+    }
     final album = switch (_folderOf(id)) {
       final folder? => shared.require(folder),
       null => shared.copyOf(id),
@@ -260,6 +313,8 @@ extension _Shared on DrimeServer {
           extra = {'isListed': await shared.invite(folder, '${body['email']}', canEdit: body['canEdit'] == true)};
         case 'permit':
           await shared.setPermission(folder, _userOf('${body['person']}'), canEdit: body['canEdit'] == true);
+        case 'permitAll':
+          await shared.setGuestsAdd(folder, canEdit: body['canEdit'] == true);
         case 'remove':
           await shared.removePerson(folder, _userOf('${body['person']}'));
         case 'end':
@@ -295,6 +350,8 @@ extension _Shared on DrimeServer {
       'name': album?.name,
       'isMine': album?.isMine ?? true,
       'arePeopleKnown': album?.arePeopleKnown ?? true,
+      'letsAdd': album?.letsAdd ?? false,
+      'copying': _copying?.album == id ? _copying!.job : null,
       'people': [
         for (final person in album?.people ?? const <SharedPerson>[])
           {
@@ -325,23 +382,40 @@ extension _Shared on DrimeServer {
 
   /// Copies what is missing of an album of the library. A line per step: `done` and `total`; at the end the state, or
   /// `error`. What is copied stays copied: the next try adds only the rest. After a cancel, or when nothing is in the
-  /// shared album, there is only an `error`, so that it isn't shared.
+  /// shared album, there is only an `error`, so that it isn't shared. One album at a time: who asks for the one that is
+  /// being copied hears how that goes on.
   Future<void> _copyAlbum(HttpRequest request, DrimeSet album, Map<String, dynamic> body) async {
-    final job = '${body['job']}';
-    final isPlain = body['isPlain'] == true;
-    final response = request.response
-      ..statusCode = HttpStatus.ok
-      ..bufferOutput = false
-      ..headers.set(HttpHeaders.contentTypeHeader, 'application/jsonlines+json; charset=utf-8');
+    final running = _copying;
+    if (running != null && running.album != album.id) {
+      throw const DrimeException(409, 'Another album is being copied. Please wait until it is done.');
+    }
+    final copying =
+        running ?? _CopyingAlbum(album: album.id, job: '${body['job']}', lines: StreamController.broadcast());
+    final response = _lines(request);
     void line(Map<String, Object?> data) => response.write('${jsonEncode(data)}\n');
+    line(copying.last);
+    final heard = copying.lines.stream.listen(line);
+    if (running == null) {
+      _copying = copying;
+      unawaited(_copyMissing(copying, album, isPlain: body['isPlain'] == true));
+    }
+    await copying.end.future;
+    await heard.cancel();
+    line(copying.last);
+    await response.close();
+  }
+
+  /// Goes on when nobody listens any more.
+  Future<void> _copyMissing(_CopyingAlbum copying, DrimeSet album, {required bool isPlain}) async {
+    final job = copying.job;
     void check() {
       if (_cancelled.contains(job)) {
         throw const DrimeException(499, 'Cancelled.');
       }
     }
 
-    line(const {});
-    final waiting = Timer.periodic(heartbeat, (_) => line(const {}));
+    final waiting = Timer.periodic(heartbeat, (_) => copying.lines.add(const {}));
+    Map<String, Object?> result;
     try {
       // before anything is made: does it fit?
       final bytes = _missing(
@@ -368,7 +442,7 @@ extension _Shared on DrimeServer {
           isPlain: isPlain,
           progress: (done) {
             check();
-            line({'done': done, 'total': sources.length});
+            copying.lines.add(copying.last = {'done': done, 'total': sources.length});
           },
           check: check,
         );
@@ -385,17 +459,30 @@ extension _Shared on DrimeServer {
         }
       }
       check();
-      line({'state': _shareState(album.id), if (error.isNotEmpty) 'error': error});
-    } on DrimeException catch (error) {
-      line({'error': SharedAlbums.explain(error), 'status': error.status});
-    } on IOException {
-      line(const {'error': 'The connection to Drime was lost.', 'status': 0});
+      result = {'state': _shareState(album.id), if (error.isNotEmpty) 'error': error};
+      (result['state']! as Map)['copying'] = null;
     } catch (error) {
-      line({'error': '${error.runtimeType}', 'status': 0});
-    } finally {
-      waiting.cancel();
-      _cancelled.remove(job);
+      result = _problem(error);
     }
-    await response.close();
+    waiting.cancel();
+    _cancelled.remove(job);
+    _copying = null;
+    copying
+      ..last = result
+      ..end.complete();
+    await copying.lines.close();
   }
+}
+
+/// An album of the library that is being copied into a shared one
+class _CopyingAlbum {
+  final String album;
+  final String job;
+  final StreamController<Map<String, Object?>> lines;
+  final Completer<void> end = Completer();
+
+  /// How far it is; at the end what came of it
+  Map<String, Object?> last = const {};
+
+  _CopyingAlbum({required this.album, required this.job, required this.lines});
 }

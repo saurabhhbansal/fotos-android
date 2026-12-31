@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/services/remote_album.service.dart';
 import 'package:immich_mobile/providers/album/album_sort_by_options.provider.dart';
 import 'package:mocktail/mocktail.dart';
@@ -13,6 +14,7 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(<String>[]);
+    registerFallbackValue(AssetDateAggregation.start);
   });
 
   setUp(() {
@@ -48,6 +50,13 @@ void main() {
     });
 
     group('sortAlbums', () {
+      setUp(() {
+        // 'Created' goes by the oldest photo; albums without photos by their own date
+        when(
+          () => mocks.remoteAlbum.getSortedAlbumIds(any(), aggregation: any(named: 'aggregation')),
+        ).thenAnswer((_) async => []);
+      });
+
       test('intermixed pinned and unpinned albums group pinned first while preserving relative order', () async {
         final unpinnedOld = RemoteAlbumFactory.create(name: 'Unpinned Old', isPinned: false, createdAt: DateTime(2019));
         final pinnedOld = RemoteAlbumFactory.create(name: 'Pinned Old', isPinned: true, createdAt: DateTime(2020));

@@ -90,6 +90,43 @@ void main() {
     expect(tester.takeException(), null);
   });
 
+  testWidgets('a person is removed only after a question, and who may add is one switch', (tester) async {
+    final drime = DrimeService.instance = _Drime(
+      const AlbumSharing(album: 'shared', people: [(id: 'p', email: 'a@b.de', name: 'Anna', canEdit: false)]),
+    );
+    await tester.pumpTestWidget(context, AlbumOptionsPage(album: RemoteAlbumFactory.create()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    expect(drime.asked.last.$2, 'permitAll');
+    expect(drime.asked.last.$3['canEdit'], true);
+
+    await tester.tap(find.byWidgetPredicate((widget) => widget is PopupMenuButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove user'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove this person?'), findsOneWidget);
+    expect(drime.asked.last.$2, 'permitAll');
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(drime.asked.last.$2, 'remove');
+    expect(drime.asked.last.$3['person'], 'p');
+  });
+
+  testWidgets('a copying that still runs is followed again when the page opens', (tester) async {
+    final drime = DrimeService.instance = _Drime(const AlbumSharing(missing: 3, copying: 'job-1'))
+      ..copying = Completer();
+    await tester.pumpTestWidget(context, AlbumOptionsPage(album: RemoteAlbumFactory.create()));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(drime.asked.map((call) => call.$2), ['show', 'copy']);
+    expect(find.text('Cancel'), findsOneWidget);
+    drime.copying!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Cancel'), findsNothing);
+    expect(tester.takeException(), null);
+  });
+
   testWidgets('a link is made and turned off', (tester) async {
     final drime = DrimeService.instance = _Drime(const AlbumSharing(album: 'shared'));
     await tester.pumpTestWidget(context, AlbumOptionsPage(album: RemoteAlbumFactory.create()));

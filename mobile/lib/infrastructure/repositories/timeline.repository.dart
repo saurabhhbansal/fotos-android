@@ -796,7 +796,7 @@ extension on String {
   }
 }
 
-extension on MergedAssetResult {
+extension MergedAssetResultDomainExtension on MergedAssetResult {
   BaseAsset toDto() => remoteId != null && ownerId != null
       ? RemoteAsset(
           id: remoteId!,

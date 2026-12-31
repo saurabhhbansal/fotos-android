@@ -11,5 +11,12 @@ abstract class AlbumFilter with _$AlbumFilter {
 
 @freezed
 abstract class AlbumSort with _$AlbumSort {
+  /// As it was stored
+  factory AlbumSort.of(AlbumSortMode mode, {required bool isReverse}) => switch (mode) {
+    AlbumSortMode.mostRecent => AlbumSort(mode: AlbumSortMode.lastModified, isReverse: isReverse),
+    AlbumSortMode.mostOldest => AlbumSort(mode: AlbumSortMode.created, isReverse: !isReverse),
+    _ => AlbumSort(mode: mode, isReverse: isReverse),
+  };
+
   const factory AlbumSort({required AlbumSortMode mode, @Default(false) bool isReverse}) = _AlbumSort;
 }

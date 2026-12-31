@@ -14,12 +14,12 @@ import 'package:immich_mobile/services/foreground_upload.service.dart';
 
 final localAlbumProvider = StreamProvider<List<LocalAlbum>>(
   (ref) => LocalAlbumService(ref.watch(driftProvider).localAlbumRepository)
-      .watchAll(sortBy: {SortLocalAlbumsBy.newestAsset})
+      .watchFolders(sortBy: {SortLocalAlbumsBy.newestAsset})
       // An album emptied by freeing up space stays listed while it is excluded, so that this can be undone
       .map((albums) => albums.where((album) => album.assetCount > 0 || album.isExcludedFromTimeline).toList()),
 );
 
-final localAlbumThumbnailProvider = FutureProvider.family<LocalAsset?, String>(
+final localAlbumThumbnailProvider = FutureProvider.family<BaseAsset?, String>(
   (ref, albumId) => LocalAlbumService(ref.watch(driftProvider).localAlbumRepository).getThumbnail(albumId),
 );
 
