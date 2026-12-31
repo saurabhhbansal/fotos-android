@@ -64,6 +64,17 @@ void main() {
       expect(result.processing, 0);
     });
 
+    test('a small copy that is shown without its original is not sent as one', () async {
+      final album = await ctx.newLocalAlbum(backupSelection: .selected);
+      final copy = await ctx.newLocalAsset(name: 'IMG_1 (Drime preview).jpg');
+      final photo = await ctx.newLocalAsset(name: 'IMG_2.jpg');
+      await ctx.newLocalAlbumAsset(albumId: album.id, assetId: copy.id);
+      await ctx.newLocalAlbumAsset(albumId: album.id, assetId: photo.id);
+      final counts = await sut.getAllCounts(userId);
+      expect((counts.total, counts.remainder), (1, 1));
+      expect((await sut.getCandidates(userId)).map((asset) => asset.id), [photo.id]);
+    });
+
     test('backed up asset reduces remainder', () async {
       final album = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
       final remote = await ctx.newRemoteAsset(ownerId: userId);

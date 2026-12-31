@@ -173,6 +173,19 @@ class SmallCopies {
     }
   }
 
+  /// Small copies whose original is nowhere any more count as photos, so that the last picture of one can be seen. [gone]:
+  /// what Drime does not have any more. [knowsAll]: a small copy that belongs to no photo is none of a hidden one. Comes
+  /// after [tidy]. true: the photos of the phone have to be read again as a whole.
+  Future<bool> showAlone({required Set<String> gone, required bool knowsAll}) async => _phone.showCopies([
+    ...await _freed.getAlone(gone),
+    if (knowsAll)
+      for (final MapEntry(key: id, value: photos) in _unclear.entries)
+        if (photos.isEmpty) id,
+  ]);
+
+  /// Whether this file of the phone is all that is left of its photo: a small copy counts as a photo only then.
+  static bool isAlone(String name) => name.contains(marker);
+
   static String _stem(String name) {
     final dot = name.lastIndexOf('.');
     return (dot <= 0 ? name : name.substring(0, dot)).replaceFirst(_counter, '');
@@ -191,7 +204,7 @@ class SmallCopies {
     if (unknown.isEmpty) {
       return;
     }
-    final pictures = <String, List<({String id, String checksum, String name, DateTime taken})>>{};
+    final pictures = <String, List<({String id, String checksum, String name, DateTime taken, bool isTrashed})>>{};
     for (final picture in await _freed.getPictures()) {
       (pictures[_stem(picture.name)] ??= []).add(picture);
     }
@@ -203,7 +216,7 @@ class SmallCopies {
       final fitting = (pictures[_stem(name)] ?? const [])
           .where((picture) => picture.taken.difference(taken).inMilliseconds.abs() <= 2000)
           .toList();
-      if (fitting case [final picture]) {
+      if (fitting case [final picture] when !picture.isTrashed) {
         found.add(
           FreedAsset(
             id: 'copy:${copy.id}',

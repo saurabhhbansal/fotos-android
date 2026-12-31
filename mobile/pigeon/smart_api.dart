@@ -133,6 +133,11 @@ abstract class SmartApi {
   @async
   List<String> restoreCopies(List<String> ids);
 
+  /// Small copies whose original is nowhere any more: from now on these [ids], and no others, count as photos of the
+  /// phone. true: that is news, and the phone has to be read again as a whole.
+  @async
+  bool showCopies(List<String> ids);
+
   /// Space left for photos, in bytes
   int freeSpace();
 

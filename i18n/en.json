@@ -2584,6 +2584,8 @@
   "small_copies": "Leave a small copy of photos",
   "small_copies_stay": "{count, plural, one {A small copy of # photo is still on this phone, in the folder Fotos previews.} other {Small copies of # photos are still on this phone, in the folder Fotos previews.}}",
   "small_copies_subtitle": "Other apps can still show and send it. It is in the folder “Fotos previews” and goes when the original comes back. Videos leave none.",
+  "small_copy_alone": "Only a small version is left",
+  "small_copy_alone_description": "The original is neither on this phone nor in Drime.",
   "smart_album": "Smart album",
   "smart_album_add_rule": "Add rule",
   "smart_album_delete": "Delete smart album?",

@@ -25,6 +25,7 @@ import android.provider.Settings
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.exifinterface.media.ExifInterface
+import app.alextran.immich.sync.SmallCopies
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.DecodeFormat
 import com.bumptech.glide.load.engine.DiskCacheStrategy
@@ -326,6 +327,9 @@ class SmartApiImpl(context: Context) : SmartApi {
     }
   }
 
+  override fun showCopies(ids: List<String>, callback: (Result<Boolean>) -> Unit) =
+    change(callback, false) { SmallCopies.show(ctx, ids) }
+
   override fun restoreCopies(ids: List<String>, callback: (Result<List<String>>) -> Unit) =
     change(callback, emptyList()) {
       ids.filter { id ->
@@ -457,8 +461,7 @@ class SmartApiImpl(context: Context) : SmartApi {
     }
 
   private companion object {
-    /** In the name of every small copy (SmallCopies.marker in Dart) */
-    const val SMALL_COPY = " (Drime preview)"
+    const val SMALL_COPY = SmallCopies.MARKER
     val COUNTER = Regex(" \\(\\d+\\)$")
 
     val executor = Executors.newFixedThreadPool(2)!!

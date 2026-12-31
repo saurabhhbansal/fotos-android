@@ -968,6 +968,17 @@ class DrimeLibrary {
       if (value) key,
   };
 
+  /// All photos that left this phone and that Drime does not have any more, whether the person knows about them or not,
+  /// without hidden ones
+  Set<int> get gone => {
+    for (final id in _gone.keys)
+      if (!hidden.hidesEntry(id)) id,
+  };
+
+  /// Whether a picture that belongs to no photo here is certain not to be a hidden one
+  bool get knowsAll =>
+      _listed != null && !hiddenBroken && hidden.entries.every((id) => _files.containsKey(id) || _trash.containsKey(id));
+
   /// The person knows about them.
   void forgetLost() {
     _gone.updateAll((_, _) => false);

@@ -90,6 +90,14 @@ class DrimeHidden {
   /// as the same photo under another entry after a new upload.
   bool hides(DrimeEntry entry) => (_entries[entry.id] ?? _hashes[entry.fileHash])?.hidden ?? false;
 
+  /// Also of a file that Drime does not have any more
+  bool hidesEntry(int id) => _entries[id]?.hidden ?? false;
+
+  Iterable<int> get entries => [
+    for (final MapEntry(:key, :value) in _entries.entries)
+      if (value.hidden) key,
+  ];
+
   /// Takes over what [other] knows better. true: something changed here.
   bool merge(DrimeHidden other) {
     var changed = false;

@@ -577,8 +577,23 @@ class DrimeService {
   /// Tells Drime's library which photos left this phone (null: the same as last time), so that they stay in it wherever
   /// their file is moved. Returns those that Drime no longer has.
   /// [isSeen]: the person took note of them.
-  Future<Set<String>> freed(Set<String>? ids, {bool isSeen = false}) async =>
-      ((await call('freed', {'ids': ?ids?.toList(), 'isSeen': isSeen}))['lost'] as List).cast<String>().toSet();
+  Future<Set<String>> freed(Set<String>? ids, {bool isSeen = false}) async => (await _freed(ids, isSeen: isSeen)).lost;
+
+  /// Those [ids] that Drime has nothing of any more. [knowsAll]: every hidden photo is known, so that a picture nobody
+  /// knows is none.
+  Future<({Set<String> gone, bool knowsAll})> goneFromDrime(Set<String> ids) async {
+    final (lost: _, :gone, :knowsAll) = await _freed(ids);
+    return (gone: gone, knowsAll: knowsAll);
+  }
+
+  Future<({Set<String> lost, Set<String> gone, bool knowsAll})> _freed(Set<String>? ids, {bool isSeen = false}) async {
+    final answer = await call('freed', {'ids': ?ids?.toList(), 'isSeen': isSeen});
+    return (
+      lost: (answer['lost'] as List).cast<String>().toSet(),
+      gone: (answer['gone'] as List).cast<String>().toSet(),
+      knowsAll: answer['knowsAll'] as bool,
+    );
+  }
 
   /// See [RestorePlace.inDrime].
   Future<({String own, Map<String, String> names, int hidden, List<RestoreItem> items})> originals() async {
