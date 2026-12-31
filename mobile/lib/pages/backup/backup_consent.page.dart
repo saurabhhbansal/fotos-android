@@ -195,7 +195,7 @@ class _BackupConsentPageState extends ConsumerState<BackupConsentPage> {
                       const Center(child: SizedBox.square(dimension: 24, child: CircularProgressIndicator()))
                     else if (hasAccess)
                       Text(
-                        t.backup_scope_count(count: count, total: total),
+                        t.backup_consent_count(count: count, total: total),
                         textAlign: .center,
                         style: quiet,
                       ),

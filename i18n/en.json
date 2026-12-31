@@ -792,6 +792,7 @@
   "backup_background_service_in_progress_notification": "Backing up your assets…",
   "backup_consent_already": "Photos that Drime’s app has uploaded are recognized and not uploaded again.",
   "backup_consent_choose": "Choose what to back up",
+  "backup_consent_count": "{count} of {total} photos and videos on this phone are selected.",
   "backup_consent_folder": "The originals go to this folder in your Drime:",
   "backup_consent_further_title": "Add this phone to your library?",
   "backup_consent_further_yes": "Back up this phone too",

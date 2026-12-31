@@ -248,8 +248,8 @@ def folder_pages():
     press(seek('^iPhone', 8))
     time.sleep(4)
     shot('photos-of-the-iphone')
-    back()
-    home()
+    # (the library is at its top again)
+    fresh()
 
 
 def later(part):
