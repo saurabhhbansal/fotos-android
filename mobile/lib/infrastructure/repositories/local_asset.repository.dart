@@ -358,6 +358,16 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     return found.values.toList();
   }
 
+  Future<void> setFavorite(Iterable<String> localIds, {required bool isFavorite}) => _db.batch((batch) {
+    for (final id in localIds) {
+      batch.update(
+        _db.localAssetEntity,
+        LocalAssetEntityCompanion(isFavorite: Value(isFavorite)),
+        where: (row) => row.id.equals(id),
+      );
+    }
+  });
+
   /// Those of [localIds] that are favorites in the gallery
   Future<Set<String>> getFavorites(Iterable<String> localIds) async {
     final wanted = localIds.toSet();

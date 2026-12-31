@@ -4,6 +4,9 @@ import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
 import 'package:immich_mobile/presentation/actions/asset_debug.action.dart';
 import 'package:immich_mobile/presentation/actions/delete.action.dart';
+import 'package:immich_mobile/presentation/actions/edit_datetime.action.dart';
+import 'package:immich_mobile/presentation/actions/edit_location.action.dart';
+import 'package:immich_mobile/presentation/actions/favorite.action.dart';
 import 'package:immich_mobile/presentation/actions/lock.action.dart';
 import 'package:immich_mobile/presentation/actions/share.action.dart';
 import 'package:immich_mobile/presentation/actions/upload.action.dart';
@@ -51,6 +54,9 @@ class _LocalAlbumBottomSheetState extends ConsumerState<LocalAlbumBottomSheet> {
         .new(action: ShareAction(source: .timeline)),
         .new(action: ShareOptionsAction(source: .timeline)),
         .new(action: DeleteAction(source: .timeline)),
+        .new(action: FavoriteAction(source: .timeline)),
+        .new(action: EditDateTimeAction(source: .timeline)),
+        .new(action: EditLocationAction(source: .timeline)),
         .new(action: LockAction(source: .timeline)),
         .new(action: CleanupLocalAction(source: .timeline)),
         .new(action: UploadAction(source: .timeline)),

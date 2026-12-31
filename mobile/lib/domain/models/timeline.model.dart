@@ -1,5 +1,26 @@
 enum GroupAssetsBy { day, month, auto, none }
 
+/// What All Photos shows, in the iPhone's order (`LibraryFilter`)
+enum TimelineFilter {
+  all,
+  favorites,
+  edited,
+  capturedByMe(isKind: true),
+  notInAlbum,
+  photos,
+  videos,
+  screenshots(isKind: true),
+  livePhotos(isKind: true),
+  portrait(isKind: true);
+
+  /// Whether it is told by the name, the folder or the camera (`PhotoKind`, kept in `PhotoKindEntity`)
+  final bool isKind;
+  const TimelineFilter({this.isKind = false});
+
+  static const main = [all, favorites, edited, capturedByMe, notInAlbum];
+  static const media = [photos, videos, screenshots, livePhotos, portrait];
+}
+
 enum HeaderType { none, month, day, monthAndDay }
 
 enum SortAssetsBy { taken, uploaded }

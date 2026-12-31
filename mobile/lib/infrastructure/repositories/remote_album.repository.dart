@@ -493,13 +493,14 @@ class RemoteAlbumRepository extends DatabaseAccessor<Drift> with $RemoteAlbumRep
     (row) => row.albumId.equals(albumId) & (assetIds == null ? const Constant(true) : row.assetId.isIn(assetIds)),
   );
 
-  /// Photos that wait to join an album, or captions for their photo. (One for a photo that is neither on the phone nor in
+  /// Photos that wait to join an album, or captions, dates and places for their photo. (One for a photo that is neither on the phone nor in
   /// Drime any more counts for nothing.)
   Future<bool> hasWishes() async {
     final found = await _db
         .customSelect(
           'SELECT 1 FROM (SELECT asset_id, checksum FROM album_wish_entity '
-          'UNION ALL SELECT asset_id, checksum FROM waiting_caption_entity) w '
+          'UNION ALL SELECT asset_id, checksum FROM waiting_caption_entity '
+          'UNION ALL SELECT asset_id, checksum FROM waiting_change_entity) w '
           'WHERE EXISTS (SELECT 1 FROM local_asset_entity l WHERE l.id = w.asset_id) '
           'OR EXISTS (SELECT 1 FROM remote_asset_entity r WHERE r.checksum = w.checksum OR r.id = w.asset_id) LIMIT 1',
         )

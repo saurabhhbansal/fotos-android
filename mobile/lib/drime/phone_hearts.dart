@@ -41,6 +41,34 @@ class PhoneHearts {
     }
   });
 
+  /// The heart of photos that Drime does not have yet, in the gallery and at once in the app. It goes to Drime with the
+  /// backup. Returns those that have it now.
+  Future<List<LocalAsset>> set(List<LocalAsset> assets, {required bool isFavorite}) async {
+    final done = <LocalAsset>[];
+    final native = _native;
+    if (native == null) {
+      return done;
+    }
+    for (final part in assets.slices(_part)) {
+      if (!await _writePart(native, part, isFavorite)) {
+        break;
+      }
+      await _localAssets.setFavorite([for (final asset in part) asset.id], isFavorite: isFavorite);
+      done.addAll(part);
+    }
+    return done;
+  }
+
+  Future<bool> _writePart(NativeSyncApi native, List<LocalAsset> part, bool isFavorite) {
+    List<String> idsOf(AssetType type) => [
+      for (final asset in part)
+        if (asset.type == type) asset.id,
+    ];
+    return native
+        .setFavorites(idsOf(AssetType.image), idsOf(AssetType.video), isFavorite)
+        .timeout(const Duration(seconds: 30));
+  }
+
   Future<Map<LocalAsset, bool>> _tell() async {
     final service = DrimeService.instance;
     final (:ids, :checksums) = await service.wantedHearts();
@@ -58,14 +86,7 @@ class PhoneHearts {
     for (final isFavorite in const [true, false]) {
       final assets = wrong.keys.where((asset) => wrong[asset] == isFavorite);
       for (final part in assets.slices(_part)) {
-        List<String> idsOf(AssetType type) => [
-          for (final asset in part)
-            if (asset.type == type) asset.id,
-        ];
-        final isDone = await native
-            .setFavorites(idsOf(AssetType.image), idsOf(AssetType.video), isFavorite)
-            .timeout(const Duration(seconds: 30));
-        if (!isDone) {
+        if (!await _writePart(native, part, isFavorite)) {
           return;
         }
         await DrimeService.instance.wroteHearts({for (final asset in part) asset.id: isFavorite});

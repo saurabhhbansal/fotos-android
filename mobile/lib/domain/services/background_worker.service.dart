@@ -412,7 +412,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       if (hasLinks) {
         await service?.syncLinkedAlbums(userId, cancellation: _cancellationToken);
       }
-      await _ref?.read(assetServiceProvider).sendWaitingCaptions(userId);
+      await _ref?.read(assetServiceProvider).sendWaiting(userId);
     } catch (error, stack) {
       _logger.warning("Failed to sync linked albums", error, stack);
     }

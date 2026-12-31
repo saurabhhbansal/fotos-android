@@ -12,16 +12,21 @@ import 'package:immich_mobile/utils/timezone.dart';
 import 'package:immich_mobile/widgets/common/date_time_picker.dart';
 
 /// `first`: the picker starts at its date
-typedef _State = ({List<String> assetIds, RemoteAsset first});
+typedef _State = ({List<String> assetIds, List<LocalAsset> here, List<BaseAsset> others, BaseAsset first});
 
 final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, source) {
-  final assets = ref.watch(ownedAssetsActionProvider(source));
-  if (assets.isEmpty) {
+  final (:inDrime, :here, :others) = ref.watch(changeableAssetsActionProvider(source));
+  if (inDrime.isEmpty && here.isEmpty) {
     return null;
   }
 
-  return (assetIds: assets.map((asset) => asset.id).toList(growable: false), first: assets.first);
-}, dependencies: [ownedAssetsActionProvider]);
+  return (
+    assetIds: [for (final asset in inDrime) asset.remoteId!],
+    here: here,
+    others: others,
+    first: inDrime.firstOrNull ?? here.first,
+  );
+}, dependencies: [changeableAssetsActionProvider]);
 
 class EditDateTimeAction extends AssetActionBuilder {
   const EditDateTimeAction({required super.source});
@@ -45,12 +50,13 @@ class EditDateTimeAction extends AssetActionBuilder {
       return;
     }
 
-    final (:assetIds, :first) = state;
+    final (:assetIds, :here, :others, :first) = state;
     final remoteAssetRepository = ref.read(driftProvider).remoteAssetRepository;
-    final clearSelection = ref.read(clearSelectionProvider(source));
+    final keepSelected = ref.read(keepSelectedProvider(source));
 
     try {
-      final exif = await remoteAssetRepository.watchExif(first.id).first;
+      final remoteId = first.remoteId;
+      final exif = remoteId == null ? null : await remoteAssetRepository.watchExif(remoteId).first;
 
       // Prefer the EXIF timezone, so the picker opens on what the asset actually shows.
       final (initialDate, offset) = resolveAssetDateTime(first, exif);
@@ -63,18 +69,19 @@ class EditDateTimeAction extends AssetActionBuilder {
         initialDateTime: initialDate,
         initialTZ: exif?.dateTimeOriginal == null ? null : exif!.timeZone,
         initialTZOffset: offset,
-        count: assetIds.length,
+        count: assetIds.length + here.length,
       );
       if (picked == null || !context.mounted) {
         return;
       }
 
-      if (assetIds.length == 1) {
-        await saveDateTime(context, ref, assetIds, picked);
+      if (assetIds.length + here.length == 1) {
+        await saveDateTime(context, ref, assetIds, picked, here: here, leftOut: others.length);
       } else {
-        await saveDateShift(context, ref, assetIds, minutesBetween(initialDate, picked));
+        final minutes = minutesBetween(initialDate, picked);
+        await saveDateShift(context, ref, assetIds, minutes, here: here, leftOut: others.length);
       }
-      clearSelection();
+      keepSelected(others);
     } catch (error, stack) {
       handleError(error, stack: stack, description: "Failed to update the date and time for assets");
     }
@@ -91,22 +98,52 @@ int minutesBetween(DateTime shown, String picked) {
 
 /// Several photos keep their distance to each other: all of them move by the same number of minutes.
 @visibleForTesting
-Future<void> saveDateShift(BuildContext context, WidgetRef ref, List<String> assetIds, int minutes) async {
+Future<void> saveDateShift(
+  BuildContext context,
+  WidgetRef ref,
+  List<String> assetIds,
+  int minutes, {
+  List<LocalAsset> here = const [],
+  int leftOut = 0,
+}) async {
   if (minutes == 0) {
     return;
   }
-  final message = context.t.edit_date_and_time_action_prompt(count: assetIds.length);
+  final message = changedMessage(
+    context,
+    context.t.edit_date_and_time_action_prompt(count: assetIds.length + here.length),
+    leftOut,
+  );
   final toastService = ref.read(toastServiceProvider);
+  final assetService = ref.read(assetServiceProvider);
 
-  await ref.read(assetServiceProvider).moveDates(assetIds, minutes);
+  await assetService.moveDates(assetIds, minutes);
+  if (here.isNotEmpty) {
+    await assetService.moveDatesHere(here, minutes);
+  }
   toastService.success(message);
 }
 
 @visibleForTesting
-Future<void> saveDateTime(BuildContext context, WidgetRef ref, List<String> assetIds, String dateTime) async {
-  final message = context.t.edit_date_and_time_action_prompt(count: assetIds.length);
+Future<void> saveDateTime(
+  BuildContext context,
+  WidgetRef ref,
+  List<String> assetIds,
+  String dateTime, {
+  List<LocalAsset> here = const [],
+  int leftOut = 0,
+}) async {
+  final message = changedMessage(
+    context,
+    context.t.edit_date_and_time_action_prompt(count: assetIds.length + here.length),
+    leftOut,
+  );
   final toastService = ref.read(toastServiceProvider);
+  final assetService = ref.read(assetServiceProvider);
 
-  await ref.read(assetServiceProvider).update(assetIds, dateTime: .some(dateTime));
+  await assetService.update(assetIds, dateTime: .some(dateTime));
+  if (here.isNotEmpty) {
+    await assetService.updateHere(here, dateTime: dateTime);
+  }
   toastService.success(message);
 }

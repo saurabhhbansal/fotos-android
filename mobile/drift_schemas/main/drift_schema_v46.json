@@ -4090,6 +4090,133 @@
     },
     {
       "id": 68,
+      "references": [],
+      "type": "table",
+      "data": {
+        "name": "photo_kind_entity",
+        "was_declared_in_moor": false,
+        "columns": [
+          {
+            "name": "photo",
+            "getter_name": "photo",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "kind",
+            "getter_name": "kind",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          }
+        ],
+        "is_virtual": false,
+        "without_rowid": true,
+        "constraints": [],
+        "strict": true,
+        "explicit_pk": [
+          "kind",
+          "photo"
+        ]
+      }
+    },
+    {
+      "id": 69,
+      "references": [],
+      "type": "table",
+      "data": {
+        "name": "waiting_change_entity",
+        "was_declared_in_moor": false,
+        "columns": [
+          {
+            "name": "asset_id",
+            "getter_name": "assetId",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "checksum",
+            "getter_name": "checksum",
+            "moor_type": "string",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "created_at",
+            "getter_name": "createdAt",
+            "moor_type": "string",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "group_date",
+            "getter_name": "groupDate",
+            "moor_type": "string",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "new_date",
+            "getter_name": "newDate",
+            "moor_type": "string",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "latitude",
+            "getter_name": "latitude",
+            "moor_type": "double",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "longitude",
+            "getter_name": "longitude",
+            "moor_type": "double",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          }
+        ],
+        "is_virtual": false,
+        "without_rowid": true,
+        "constraints": [],
+        "strict": true,
+        "explicit_pk": [
+          "asset_id"
+        ]
+      }
+    },
+    {
+      "id": 70,
       "references": [
         53
       ],
@@ -4103,7 +4230,7 @@
       }
     },
     {
-      "id": 69,
+      "id": 71,
       "references": [
         55
       ],
@@ -4117,7 +4244,7 @@
       }
     },
     {
-      "id": 70,
+      "id": 72,
       "references": [
         58
       ],
@@ -4131,7 +4258,7 @@
       }
     },
     {
-      "id": 71,
+      "id": 73,
       "references": [
         60
       ],
@@ -4145,7 +4272,7 @@
       }
     },
     {
-      "id": 72,
+      "id": 74,
       "references": [
         60
       ],
@@ -4159,7 +4286,7 @@
       }
     },
     {
-      "id": 73,
+      "id": 75,
       "references": [
         61
       ],
@@ -4173,7 +4300,7 @@
       }
     },
     {
-      "id": 74,
+      "id": 76,
       "references": [
         63
       ],
@@ -4797,6 +4924,24 @@
         {
           "dialect": "sqlite",
           "sql": "CREATE TABLE IF NOT EXISTS \"linked_asset_entity\" (\"album_id\" TEXT NOT NULL, \"checksum\" TEXT NOT NULL, PRIMARY KEY (\"album_id\", \"checksum\")) WITHOUT ROWID, STRICT;"
+        }
+      ]
+    },
+    {
+      "name": "photo_kind_entity",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE TABLE IF NOT EXISTS \"photo_kind_entity\" (\"photo\" TEXT NOT NULL, \"kind\" TEXT NOT NULL, PRIMARY KEY (\"kind\", \"photo\")) WITHOUT ROWID, STRICT;"
+        }
+      ]
+    },
+    {
+      "name": "waiting_change_entity",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE TABLE IF NOT EXISTS \"waiting_change_entity\" (\"asset_id\" TEXT NOT NULL, \"checksum\" TEXT NULL, \"created_at\" TEXT NULL, \"group_date\" TEXT NULL, \"new_date\" TEXT NULL, \"latitude\" REAL NULL, \"longitude\" REAL NULL, PRIMARY KEY (\"asset_id\")) WITHOUT ROWID, STRICT;"
         }
       ]
     },

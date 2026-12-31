@@ -16,7 +16,7 @@ Future<void> syncLinkedAlbumsIsolated(ProviderContainer ref) async {
   final service = ref.read(syncLinkedAlbumServiceProvider);
   final cancellation = ref.read(cancellationProvider);
   await service.fulfilWishes(user.id, cancellation: cancellation);
-  await ref.read(assetServiceProvider).sendWaitingCaptions(user.id);
+  await ref.read(assetServiceProvider).sendWaiting(user.id);
   if (SettingsRepository.instance.appConfig.backup.syncAlbums) {
     await service.syncLinkedAlbums(user.id, cancellation: cancellation);
   }

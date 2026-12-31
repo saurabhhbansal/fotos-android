@@ -14,7 +14,12 @@ final timelineArgsProvider = Provider.autoDispose<TimelineArgs>(
 final timelineServiceProvider = Provider<TimelineService>(
   (ref) {
     final timelineUsers = ref.watch(timelineUsersProvider).valueOrNull ?? [];
-    final timelineService = ref.watch(timelineFactoryProvider).main(timelineUsers);
+    final (filter, showScreenshots) = ref.watch(
+      appConfigProvider.select((config) => (config.timeline.filter, config.timeline.showScreenshots)),
+    );
+    final timelineService = ref
+        .watch(timelineFactoryProvider)
+        .main(timelineUsers, filter: filter, showScreenshots: showScreenshots);
     ref.onDispose(timelineService.dispose);
     return timelineService;
   },

@@ -3,7 +3,9 @@ import 'package:drift/drift.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/asset/edit.dart';
+import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/waiting_caption.drift.dart';
+import 'package:immich_mobile/data/db/main/table/local/waiting_change.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/exif.dart';
@@ -17,6 +19,7 @@ import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.drift.dart';
 import 'package:immich_mobile/utils/datetime_helpers.dart';
 import 'package:immich_mobile/utils/option.dart';
+import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 import 'package:stream_transform/stream_transform.dart';
 
 @DriftAccessor()
@@ -348,6 +351,70 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
       for (final row in rows) (assetId: row.read('asset_id'), remoteId: row.read('id'), caption: row.read('caption')),
     ];
   }
+
+  /// A new date or place for a photo that is not in Drime yet: shown on this phone from now on, sent later
+  Future<void> keepChange(LocalAsset asset, {DateTime? createdAt, String? dateTime, LatLng? location}) async {
+    final (waiting, local) = (_db.waitingChangeEntity, _db.localAssetEntity);
+    final change = WaitingChangeEntityCompanion(
+      assetId: Value(asset.id),
+      checksum: Value(asset.checksum),
+      createdAt: .absentIfNull(createdAt),
+      groupDate: .absentIfNull(createdAt == null ? null : timelineGroupDate(createdAt.toLocal())),
+      newDate: .absentIfNull(dateTime),
+      latitude: .absentIfNull(location?.latitude),
+      longitude: .absentIfNull(location?.longitude),
+    );
+    await _db.batch((batch) {
+      batch.insert(waiting, change, onConflict: DoUpdate((_) => change));
+      if (createdAt != null) {
+        batch.update(
+          local,
+          LocalAssetEntityCompanion(createdAt: Value(createdAt), groupDate: change.groupDate),
+          where: (row) => row.id.equals(asset.id),
+        );
+      }
+    });
+  }
+
+  Stream<LatLng?> watchWaitingPlace(String? localId) => localId == null
+      ? Stream.value(null)
+      : (_db.waitingChangeEntity.select()..where((row) => row.assetId.equals(localId))).watchSingleOrNull().map(
+          (row) => row?.latitude == null || row?.longitude == null ? null : LatLng(row!.latitude!, row.longitude!),
+        );
+
+  /// Dates and places whose photo is in Drime by now
+  Future<List<({String assetId, String remoteId, String? dateTime, LatLng? location})>> getDueChanges(
+    String userId,
+  ) async {
+    final rows = await _db
+        .customSelect(
+          '''
+            SELECT w.asset_id, w.new_date, w.latitude, w.longitude, r.id
+            FROM waiting_change_entity w
+            LEFT JOIN local_asset_entity l ON l.id = w.asset_id
+            INNER JOIN remote_asset_entity r ON r.checksum = COALESCE(l.checksum, w.checksum)
+            WHERE r.owner_id = ?1 AND r.deleted_at IS NULL
+            GROUP BY w.asset_id
+          ''',
+          variables: [Variable.withString(userId)],
+        )
+        .get();
+    return [
+      for (final row in rows)
+        (
+          assetId: row.read('asset_id'),
+          remoteId: row.read('id'),
+          dateTime: row.readNullable('new_date'),
+          location: switch ((row.readNullable<double>('latitude'), row.readNullable<double>('longitude'))) {
+            (final latitude?, final longitude?) => LatLng(latitude, longitude),
+            _ => null,
+          },
+        ),
+    ];
+  }
+
+  Future<void> forgetChange(String assetId) =>
+      _db.waitingChangeEntity.deleteWhere((row) => row.assetId.equals(assetId));
 
   Future<void> updateRating(String assetId, int? rating) async {
     await (_db.remoteExifEntity.update()..where((row) => row.assetId.equals(assetId))).write(

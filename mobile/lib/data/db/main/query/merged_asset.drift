@@ -12,6 +12,7 @@ import 'hidden_local_asset.drift';
 import 'likely_same_asset.drift';
 import 'phone_only_asset.drift';
 
+-- The photos in Drime (se: the stack that one is in) and those that are only on this phone
 mergedAsset($remoteFilter = TRUE) AS MergedAssetResult:
 SELECT
 	rae.id as remote_id,
@@ -48,10 +49,6 @@ WHERE
 	AND rae.owner_id IN :user_ids
 	AND rae.group_date IS NOT NULL
 	AND $remoteFilter
-	AND (
-		rae.stack_id IS NULL
-		OR rae.id = se.primary_asset_id
-	)
 
 UNION ALL
 
@@ -114,10 +111,6 @@ FROM
 		AND rae.owner_id in :user_ids
 		AND rae.group_date IS NOT NULL
 		AND $remoteFilter
-		AND (
-			rae.stack_id IS NULL
-			OR rae.id = se.primary_asset_id
-		)
 	UNION ALL
 	SELECT
 		CASE

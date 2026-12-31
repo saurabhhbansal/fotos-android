@@ -51,7 +51,10 @@ class TimelineFactory {
     return group == GroupAssetsBy.auto ? GroupAssetsBy.day : group;
   }
 
-  TimelineService main(List<String> timelineUsers) => TimelineService(_timelineRepository.main(timelineUsers, groupBy));
+  TimelineService main(List<String> timelineUsers, {TimelineFilter filter = .all, bool showScreenshots = true}) =>
+      TimelineService(
+        _timelineRepository.main(timelineUsers, groupBy, filter: filter, showScreenshots: showScreenshots),
+      );
 
   TimelineService mainWithAllLocalAssets(List<String> timelineUsers) =>
       TimelineService(_timelineRepository.mainWithAllLocalAssets(timelineUsers, groupBy));

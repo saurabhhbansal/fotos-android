@@ -6,8 +6,11 @@ import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/query/merged_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/query/timeline_exclusion_filter.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.dart';
+import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
+import 'package:immich_mobile/data/db/main/table/local/photo_kind.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
+import 'package:immich_mobile/data/db/main/table/remote/stack.drift.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/map.model.dart';
@@ -36,12 +39,99 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
         .map((users) => users..add(userId));
   }
 
-  TimelineQuery main(List<String> userIds, GroupAssetsBy groupBy) => _merged(
-    userIds,
-    groupBy,
-    remoteFilter: (rae, _) => _db.isRemoteAssetInTimeline(rae),
-    localFilter: _db.isLocalAssetInTimeline,
-  );
+  /// Without a [filter] and with [showScreenshots] these are All Photos.
+  TimelineQuery main(
+    List<String> userIds,
+    GroupAssetsBy groupBy, {
+    TimelineFilter filter = .all,
+    bool showScreenshots = true,
+  }) {
+    final hidesScreenshots = !showScreenshots && filter != .screenshots;
+    return _merged(
+      userIds,
+      groupBy,
+      remoteFilter: (rae, stack) =>
+          _db.isRemoteAssetInTimeline(rae) &
+          _isTopOfStack(rae, stack) &
+          (filter == .all ? const Constant(true) : _fitsRemote(rae, filter)) &
+          (hidesScreenshots ? _fitsRemote(rae, .screenshots).not() : const Constant(true)),
+      localFilter: (lae) =>
+          _db.isLocalAssetInTimeline(lae) &
+          (filter == .all ? const Constant(true) : _fitsLocal(lae, filter)) &
+          (hidesScreenshots ? _fitsLocal(lae, .screenshots).not() : const Constant(true)),
+    );
+  }
+
+  Expression<bool> _isTopOfStack($RemoteAssetEntityTable asset, $StackEntityTable stack) =>
+      asset.stackId.isNull() | asset.id.equalsExp(stack.primaryAssetId);
+
+  Expression<bool> _isKind(Expression<String> photo, TimelineFilter filter) {
+    final kinds = _db.photoKindEntity;
+    return photo.isInQuery(
+      kinds.selectOnly()
+        ..addColumns([kinds.photo])
+        ..where(kinds.kind.equals(filter.name)),
+    );
+  }
+
+  /// A new screenshot is known by its name before the kinds are worked out again.
+  Expression<bool> _isNamedScreenshot(Expression<String> name, Expression<int> type) =>
+      type.equals(AssetType.image.index) &
+      [
+        for (final start in const ['screenshot%', 'screen_shot%', 'bildschirmfoto%']) name.like(start),
+      ].reduce((a, b) => a | b);
+
+  Expression<bool> _fitsRemote($RemoteAssetEntityTable asset, TimelineFilter filter) {
+    final inAlbums = _db.remoteAlbumAssetEntity;
+    return switch (filter) {
+      .all => const Constant(true),
+      .favorites => asset.isFavorite.equals(true),
+      .edited => asset.isEdited.equals(true),
+      .notInAlbum => asset.id.isNotInQuery(inAlbums.selectOnly()..addColumns([inAlbums.assetId])),
+      .photos => asset.type.equalsValue(AssetType.image),
+      .videos => asset.type.equalsValue(AssetType.video),
+      .livePhotos => asset.livePhotoVideoId.isNotNull() | _isKind(asset.checksum, filter),
+      .screenshots => _isKind(asset.checksum, filter) | _isNamedScreenshot(asset.name, asset.type),
+      .capturedByMe || .portrait => _isKind(asset.checksum, filter),
+    };
+  }
+
+  Expression<bool> _fitsLocal($LocalAssetEntityTable asset, TimelineFilter filter) {
+    final wishes = _db.albumWishEntity;
+    // (a file that was not read yet has no checksum)
+    final photo = coalesce([asset.checksum, asset.id]);
+    return switch (filter) {
+      .all => const Constant(true),
+      .favorites => asset.isFavorite.equals(true),
+      .edited => const Constant(false),
+      .notInAlbum => asset.id.isNotInQuery(wishes.selectOnly()..addColumns([wishes.assetId])),
+      .photos => asset.type.equalsValue(AssetType.image),
+      .videos => asset.type.equalsValue(AssetType.video),
+      .livePhotos => asset.playbackStyle.equalsValue(AssetPlaybackStyle.livePhoto) | _isKind(photo, filter),
+      .screenshots => _isKind(photo, filter) | _isNamedScreenshot(asset.name, asset.type),
+      .capturedByMe || .portrait => _isKind(photo, filter),
+    };
+  }
+
+  /// The photos of a [filter] that is a kind, for the next time and all lists that are open
+  Future<void> setKind(TimelineFilter filter, Iterable<BaseAsset> photos) async {
+    final kinds = _db.photoKindEntity;
+    final now = {for (final photo in photos) photo.checksum ?? photo.localId!};
+    final before = await (kinds.select()..where((row) => row.kind.equals(filter.name))).map((row) => row.photo).get();
+    final gone = before.where((photo) => !now.contains(photo)).toSet();
+    final added = now.difference(before.toSet());
+    if (gone.isEmpty && added.isEmpty) {
+      return;
+    }
+    await _db.batch((batch) {
+      for (final photo in gone) {
+        batch.deleteWhere(kinds, (row) => row.kind.equals(filter.name) & row.photo.equals(photo));
+      }
+      batch.insertAll(kinds, [
+        for (final photo in added) PhotoKindEntityCompanion.insert(photo: photo, kind: filter.name),
+      ], mode: InsertMode.insertOrIgnore);
+    });
+  }
 
   /// Photos that Drime does not have yet, each with its folder. Only those whose content was read: the others may be in Drime
   /// already, or hidden there.
@@ -72,13 +162,14 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
 
   /// Everything, also the photos of albums that are excluded from All Photos
   TimelineQuery mainWithAllLocalAssets(List<String> userIds, GroupAssetsBy groupBy) =>
-      _merged(userIds, groupBy, remoteFilter: (_, _) => const Constant(true), localFilter: (_) => const Constant(true));
+      _merged(userIds, groupBy, remoteFilter: _isTopOfStack, localFilter: (_) => const Constant(true));
 
   TimelineQuery _merged(
     List<String> userIds,
     GroupAssetsBy groupBy, {
     required MergedAsset$remoteFilter remoteFilter,
     required MergedAsset$localFilter localFilter,
+    TimelineOrigin origin = .main,
   }) => (
     bucketSource: () =>
         _watchMainBucket(userIds, groupBy: groupBy, remoteFilter: remoteFilter, localFilter: localFilter),
@@ -89,7 +180,7 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
       remoteFilter: remoteFilter,
       localFilter: localFilter,
     ),
-    origin: .main,
+    origin: origin,
   );
 
   /// Whether an album that is excluded from All Photos keeps [asset] out of the main timeline
@@ -371,14 +462,13 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
     sortBy: SortAssetsBy.uploaded,
   );
 
-  TimelineQuery favorite(String userId, GroupAssetsBy groupBy) => _remoteQueryBuilder(
-    filter: (row) =>
-        row.deletedAt.isNull() &
-        row.isFavorite.equals(true) &
-        row.ownerId.equals(userId) &
-        row.visibility.equalsValue(AssetVisibility.timeline),
-    groupBy: groupBy,
-    origin: TimelineOrigin.favorite,
+  /// Also those that are only on this phone, as on the iPhone
+  TimelineQuery favorite(String userId, GroupAssetsBy groupBy) => _merged(
+    [userId],
+    groupBy,
+    remoteFilter: (rae, _) => _fitsRemote(rae, .favorites),
+    localFilter: (lae) => _fitsLocal(lae, .favorites),
+    origin: .favorite,
   );
 
   TimelineQuery trash(String userId, GroupAssetsBy groupBy) => _remoteQueryBuilder(
@@ -417,14 +507,12 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
         );
   }
 
-  TimelineQuery video(String userId, GroupAssetsBy groupBy) => _remoteQueryBuilder(
-    filter: (row) =>
-        row.deletedAt.isNull() &
-        row.type.equalsValue(AssetType.video) &
-        row.visibility.equalsValue(AssetVisibility.timeline) &
-        row.ownerId.equals(userId),
-    origin: TimelineOrigin.video,
-    groupBy: groupBy,
+  TimelineQuery video(String userId, GroupAssetsBy groupBy) => _merged(
+    [userId],
+    groupBy,
+    remoteFilter: (rae, _) => _fitsRemote(rae, .videos),
+    localFilter: (lae) => _fitsLocal(lae, .videos),
+    origin: .video,
   );
 
   TimelineQuery place(String userId, String place, GroupAssetsBy groupBy) => (

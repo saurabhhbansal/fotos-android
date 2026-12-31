@@ -8,6 +8,7 @@ import 'package:immich_ui/immich_ui.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../service.mocks.dart';
+import '../../factories/local_asset_factory.dart';
 import '../../factories/remote_asset_factory.dart';
 import '../presentation_context.dart';
 
@@ -90,6 +91,29 @@ void main() {
       );
 
       expect(find.byType(ImmichIconButton), findsNothing);
+    });
+
+    testWidgets('photos that are only on the phone get their heart there', (tester) async {
+      final here = LocalAssetFactory.create();
+      when(() => context.service.hearts.set([here], isFavorite: true)).thenAnswer((_) async => [here]);
+
+      await pumpFavorite(tester, {here});
+      await tester.pumpAndSettle();
+
+      verify(() => context.service.hearts.set([here], isFavorite: true)).called(1);
+      verifyNever(() => assetService.update(any(), isFavorite: any(named: 'isFavorite')));
+      expect(find.byType(ImmichIconButton), findsNothing);
+    });
+
+    testWidgets('what could not be changed is counted and stays selected', (tester) async {
+      final (mine, here, theirs) = (owned(), LocalAssetFactory.create(), RemoteAssetFactory.create());
+      when(() => context.service.hearts.set([here], isFavorite: true)).thenAnswer((_) async => []);
+
+      await pumpFavorite(tester, {mine, here, theirs});
+      await tester.pumpUntilFound(find.byType(SnackBar));
+
+      expect(find.textContaining('2 items could not be changed'), findsOneWidget);
+      expect(find.byType(ImmichIconButton), findsOneWidget, reason: 'the photo on the phone is still selected');
     });
   });
 }

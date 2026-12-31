@@ -66,4 +66,16 @@ void main() {
     verify(() => service.tellHearts(any())).called(1);
     verifyNever(() => native.setFavorites(any(), any(), any()));
   });
+
+  test('a photo that is not backed up gets its heart in the gallery and at once in the app', () async {
+    when(() => localAssets.setFavorite(any(), isFavorite: any(named: 'isFavorite'))).thenAnswer((_) async {});
+    final photos = [asset('1'), asset('3', type: AssetType.video)];
+    expect(await sut.set(photos, isFavorite: true), photos);
+    verifyInOrder([
+      () => native.setFavorites(['1'], ['3'], true),
+      () => localAssets.setFavorite(['1', '3'], isFavorite: true),
+    ]);
+    when(() => native.setFavorites(any(), any(), any())).thenAnswer((_) async => false);
+    expect(await sut.set(photos, isFavorite: true), isEmpty);
+  });
 }
