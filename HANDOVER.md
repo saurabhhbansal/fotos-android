@@ -120,6 +120,7 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 
 - Everything for the store is in [`docs/play-store/`](docs/play-store/README.md), with a list of what only the owner can do. Nothing is published.
 - One switch makes the build for the store: `FOTOS_STORE=play` in the environment (Gradle) and as `--dart-define` (`isFromPlay` in `app_update.dart`). It has no update check and no link to the website's start page.
+- Tips through Google's billing are only in that build (`src/play/`, `drime/tips.dart`; decided by the owner on 31 December 2026). They unlock nothing. Set-up and what is untried: `docs/play-store/tips.md`.
 - `scripts/play_check.py` holds the list of permissions. A package that brings a new one stops the build for the store.
 - Photos: `askForPhotos` shows the app's own page before Android's question. "Not now" is kept (`StoreKey.photosNotNow`) and nothing asks again by itself.
 - Faces are only looked for after a yes (`SmartStore.mayFindPeople`, table `choice`). Who had people before the question keeps them, and is asked once; until then no new faces are looked for. Without a yes a picture is marked `without_faces` and

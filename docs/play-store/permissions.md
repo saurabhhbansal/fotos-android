@@ -16,6 +16,7 @@
 | `ACCESS_COARSE_LOCATION` | "My location" on the map, asked for when that button is pressed |
 | `USE_BIOMETRIC`, `USE_FINGERPRINT` | Opening the locked folder |
 | `VIBRATE` | Touch feedback |
+| `com.android.vending.BILLING` | Tips through Google Play, only in this build |
 
 Taken out although packages ask for them: `ACCESS_FINE_LOCATION` and `ACCESS_WIFI_STATE` (the map). Not in the app: the advertising ID, installing apps, all files, ignoring battery limits, contacts, camera.
 

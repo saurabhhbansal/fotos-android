@@ -87,7 +87,7 @@ Make them again with the version that is submitted. No screenshots for tablets: 
 | Can people interact or exchange content? | **Yes**, shared albums with invited people |
 | Can people be blocked or reported? | Yes |
 | Does it share the current location with other people? | No |
-| Can people buy something in the app? | No |
+| Can people buy something in the app? | Yes, tips that unlock nothing |
 | Is it a browser or search engine? | No |
 
 **Countries:** all, unless there is a reason not to. **Price:** free; a free app can't be turned into a paid one later. **EU, trader status:** the owner decides; without sales in the app and as a hobby the answer is usually "no trader".
