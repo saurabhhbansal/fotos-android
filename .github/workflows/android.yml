@@ -5,12 +5,17 @@ on:
     # a full build takes long: only for a new version, or when this file changes
     paths: ["mobile/pubspec.yaml", "scripts/codegen.sh", "scripts/models.*", ".github/workflows/android.yml"]
   workflow_dispatch:
+    inputs:
+      play:
+        description: Build the file for Google Play instead (nothing is sent to Google)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.ref }}-${{ inputs.play || false }}
   cancel-in-progress: true
 
 env:
@@ -63,7 +68,26 @@ jobs:
             (umask 077; printf %s "$ANDROID_KEY" | base64 -d > mobile/android/key.jks)
             echo "SIGNED=yes" >> "$GITHUB_ENV"
           fi
+      # It goes no further than this: app-file.yml hands it out when somebody asks for it.
+      - name: Build for Google Play
+        if: inputs.play
+        env:
+          ALIAS: fotos
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          [ "${SIGNED:-}" = yes ] || export FOTOS_UNSIGNED=yes
+          scripts/play-build.sh
+          version=$(sed -n 's/^version: //p' mobile/pubspec.yaml | cut -d+ -f1)
+          mkdir -p play-file
+          cp mobile/build/app/outputs/bundle/release/app-release.aab "play-file/Fotos-$version.aab"
+      - uses: actions/cache/save@v4
+        if: inputs.play && env.SIGNED == 'yes'
+        with:
+          path: play-file
+          key: play-file-${{ github.sha }}
       - name: Build
+        if: ${{ !inputs.play }}
         working-directory: mobile
         env:
           ALIAS: fotos
@@ -74,30 +98,32 @@ jobs:
         if: always()
         run: rm -f mobile/android/key.jks
       - name: Certificate
-        if: env.SIGNED == 'yes'
+        if: env.SIGNED == 'yes' && !inputs.play
         run: |
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$tools/apksigner" verify --print-certs mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk > certificate.txt
           grep -q "SHA-256 digest: $CERTIFICATE" certificate.txt && echo "CHECK same key as before: ok"
       - name: Let the emulator use KVM
+        if: ${{ !inputs.play }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Start it
+        if: ${{ !inputs.play }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-vulkan-drivers >/dev/null
           emulator/start.sh mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
       # The very file that was started. It is not published here: app-file.yml hands it out when somebody asks for it.
       - name: Keep the file
-        if: env.SIGNED == 'yes'
+        if: env.SIGNED == 'yes' && !inputs.play
         run: |
           version=$(sed -n 's/^version: //p' mobile/pubspec.yaml | cut -d+ -f1)
           mkdir -p app-file
           cp mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "app-file/Fotos-$version.apk"
           (cd app-file && sha256sum ./*.apk && ls -l)
       - uses: actions/cache/save@v4
-        if: env.SIGNED == 'yes'
+        if: env.SIGNED == 'yes' && !inputs.play
         with:
           path: app-file
           key: app-file-${{ github.sha }}
