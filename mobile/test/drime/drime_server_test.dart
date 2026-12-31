@@ -1260,6 +1260,53 @@ void main() {
       expect(await appAssets(), hasLength(3));
     });
 
+    test('notes of an iPhone: a second copy, whole seconds and a caption that was taken away', () async {
+      final a = drime.file('a.jpg', iPhone, [1]);
+      final b = drime.file('b.jpg', iPhone, [2]);
+      void notes(String name, Map<String, Object?> photos, {int version = 1}) => drime.file(
+        name,
+        root,
+        utf8.encode(jsonEncode({'version': version, 'photos': photos, 'albums': <String, Object?>{}})),
+        mime: 'application/json',
+      );
+      notes('fotos-android.json', {
+        '${a.id}': {
+          'hash': a.sha,
+          'description': ['At the lake', 1798650000.5],
+        },
+      });
+      notes('fotos-android (1).json', {
+        '${a.id}': {
+          'hash': a.sha,
+          'description': [null, 1798650001],
+        },
+        '${b.id}': {
+          'hash': b.sha,
+          'favorite': [true, 1798650000],
+        },
+      });
+      await syncNow();
+      expect((await api.assetsApi.getAssetInfo(id(a)))!.exifInfo.orElse(null)?.description.orElse(null) ?? '', '');
+      expect((await appAssets())['b.jpg'].isFavorite, true);
+      final left = drime.files.values.where((file) => file.name.startsWith('fotos-android') && !file.trashed);
+      expect(left.map((file) => file.name), ['fotos-android.json'], reason: 'the two became one');
+
+      // a later version of the format is read and left alone
+      left.single.trashed = true;
+      notes('fotos-android.json', {
+        '${b.id}': {
+          'hash': b.sha,
+          'favorite': [false, 1798650002],
+        },
+      }, version: 2);
+      now = now.add(const Duration(hours: 1));
+      await syncNow();
+      expect((await appAssets())['b.jpg'].isFavorite, false);
+      await api.assetsApi.updateAsset(id(a), UpdateAssetDto(isFavorite: const Optional.present(true)));
+      await server.library.share();
+      expect(kept('fotos-android.json')['version'], 2);
+    });
+
     test('a stack is one photo', () async {
       final photos = [
         for (var i = 0; i < 3; i++) drime.file('$i.jpg', iPhone, [i]),

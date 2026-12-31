@@ -608,7 +608,9 @@ class DrimeLibrary {
       hiddenBroken = false;
     }
     final copies = notesRead.copies;
-    if (!notes.isEmpty && (copies.length != 1 || DrimeNotes(copies.single.json).merge(notes.toJson()))) {
+    if (notes.isReadOnly) {
+      // written by a later version of the app
+    } else if (!notes.isEmpty && (copies.length != 1 || DrimeNotes(copies.single.json).merge(notes.toJson()))) {
       await _notesFile.write(notes.toJson(), top, copies);
     } else if (devices.mine?.hasFolder ?? false) {
       await _mark(top, children);
@@ -624,7 +626,7 @@ class DrimeLibrary {
   /// An iPhone that is set up new takes over the only folder it finds in "Camera uploads", unless this file says that
   /// there is an Android phone. So it is there before the folder of this phone, even with nothing in it.
   Future<void> _mark(DrimeEntry top, List<DrimeEntry> children) async {
-    if (!children.any((entry) => !entry.isFolder && DrimeNotes.isFile(entry.name))) {
+    if (!notes.isReadOnly && !children.any((entry) => !entry.isFolder && DrimeNotes.isFile(entry.name))) {
       await _notesFile.write(notes.toJson(), top, const []);
     }
   }

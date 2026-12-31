@@ -169,11 +169,19 @@ class DrimeNotes {
     _tree['version'] = 1;
   }
 
-  static bool isFile(String name) => name == file;
+  /// Also " (1)", which Drime may add to a name that is taken
+  static bool isFile(String name) {
+    final lower = name.toLowerCase();
+    return lower == file || lower.startsWith('fotos-android (') && lower.endsWith(').json');
+  }
 
   static bool _isLeaf(Object? value) => value is List && value.length == 2 && value.last is num;
 
+  /// One of the copies is of a later version, which this app only reads.
+  bool isReadOnly = false;
+
   bool merge(Map<String, dynamic> other) {
+    isReadOnly = isReadOnly || (other['version'] is num && (other['version'] as num) > 1);
     final changed = _merge(_tree, other);
     _byHash = changed ? null : _byHash;
     return changed;
