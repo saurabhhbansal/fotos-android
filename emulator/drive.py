@@ -373,6 +373,23 @@ def settings():
     back(2)
 
 
+def people_in_drime():
+    account()
+    tap('^Settings')
+    node = seek('^Search and people')
+    if check('people are in the settings', node is not None):
+        press(node)
+        time.sleep(3)
+        shot('people-in-drime')
+        tap('^Keep people in Drime')
+        time.sleep(2)
+        shot('people-in-drime-on')
+        parts = lambda: [f for f in drime()['files'] if '/analysis-v2-' in f['path'] and not f['trashed']]
+        check('what is on the photos is kept in Drime', until(parts, 180), len(parts()))
+        back()
+    back(2)
+
+
 def free_up():
     # one copy in Drime goes bad: that photo has to stay
     if 'missing' in drime('damage', name='PXL_0001.jpg'):
@@ -564,7 +581,7 @@ def run(*steps):
             fresh()
 
 
-run(sign_in, only_view, look_around, take_over, back_up, home, edit, home, collections, settings, assistants, search, hide, locked_folder, home, free_up, bring_back, duplicates, trash, fresh, leave_after_tap, leave_by_itself, stop_in_notification)
+run(sign_in, only_view, look_around, take_over, back_up, home, edit, home, collections, settings, people_in_drime, assistants, search, hide, locked_folder, home, free_up, bring_back, duplicates, trash, fresh, leave_after_tap, leave_by_itself, stop_in_notification)
 check('nothing was asked of Drime that it does not know', not drime()['refused'], len(drime()['refused']))
 log = (OUT / 'logcat.txt').read_text(errors='replace')
 check('no crash', 'FATAL EXCEPTION' not in log and f'Fatal signal' not in log)
