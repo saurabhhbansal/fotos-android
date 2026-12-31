@@ -3,7 +3,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
-import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.dart';
@@ -23,9 +22,7 @@ typedef _State = ({bool shouldLock, List<RemoteAsset> assets, List<LocalAsset> t
 
 final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, source) {
   final assets = ref.watch(ownedAssetsActionProvider(source));
-  final toUpload = ref.watch(viewOnlyProvider)
-      ? const <LocalAsset>[]
-      : ref.watch(assetsActionProvider(source)).backedUp(isBackedUp: false).local().toList(growable: false);
+  final toUpload = ref.watch(assetsActionProvider(source)).backedUp(isBackedUp: false).local().toList(growable: false);
   if (assets.isEmpty && toUpload.isEmpty) {
     return null;
   }
@@ -89,9 +86,11 @@ class LockAction extends AssetActionBuilder {
         context: context,
         builder: (_) => ConfirmDialog(
           title: context.t.move_to_locked_folder,
-          content: CurrentPlatform.isAndroid
-              ? context.t.delete_dialog_alert_local
-              : context.t.delete_dialog_alert_local_ios,
+          content: [
+            // also where the backup is off
+            if (toUpload.isNotEmpty) context.t.move_to_locked_folder_uploads,
+            CurrentPlatform.isAndroid ? context.t.delete_dialog_alert_local : context.t.delete_dialog_alert_local_ios,
+          ].join('\n\n'),
           ok: context.t.confirm,
         ),
       );

@@ -241,9 +241,6 @@ extension _Shared on DrimeServer {
     final body = await DrimeServer._body(request);
     final id = '${body['album']}';
     final action = body['action'] as String? ?? 'show';
-    if (_viewOnly && action != 'show' && action != 'stop') {
-      throw const DrimeException(403, 'This phone only shows your Drime photos. It changes nothing.');
-    }
     if (action == 'stop') {
       _cancelled.add('${body['job']}');
       return DrimeServer._reply(request, const <String, Object?>{});

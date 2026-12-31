@@ -20,9 +20,9 @@ abstract final class FeaturedRules {
       (isNear && !photo.isFavorite ? near : kept).add(photo);
     }
     List<int> ranked(Iterable<FeaturedPhoto> list) {
-      final ranks = {for (final photo in list) photo.id: _rank('${photo.id}', seed)};
+      final ranks = {for (final photo in list) photo.id: _rank('drime-${photo.id}', seed)};
       return ranks.keys.toList()..sort((a, b) {
-        final order = ranks[a]!.compareTo(ranks[b]!);
+        final order = (ranks[a]! ^ _sign).compareTo(ranks[b]! ^ _sign);
         return order != 0 ? order : a.compareTo(b);
       });
     }
@@ -42,14 +42,17 @@ abstract final class FeaturedRules {
   /// Like a photographed letter, form or menu
   static bool isTextHeavy(String text) => text.length >= 80 || text.split('\n').length >= 6;
 
-  /// Looks random, but is the same at every start.
+  /// Numbers are compared as if they had no sign, as on the iPhone.
+  static const _sign = 1 << 63;
+
+  /// Looks random, but is the same at every start, and the same as on the iPhone.
   static int _rank(String id, String seed) {
-    var hash = 0x4bf29ce484222325;
+    var hash = 0xcbf29ce484222325;
     for (final unit in '$seed$id'.codeUnits) {
       hash = (hash ^ unit) * 0x100000001b3;
     }
-    hash = (hash ^ (hash >>> 30)) * 0x3f58476d1ce4e5b9;
-    hash = (hash ^ (hash >>> 27)) * 0x14d049bb133111eb;
+    hash = (hash ^ (hash >>> 30)) * 0xbf58476d1ce4e5b9;
+    hash = (hash ^ (hash >>> 27)) * 0x94d049bb133111eb;
     return hash ^ (hash >>> 31);
   }
 }

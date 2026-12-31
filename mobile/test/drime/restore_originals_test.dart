@@ -43,11 +43,11 @@ class _Place implements RestorePlace {
   static String _hash(List<int> data) => base64Encode(sha256.convert(data).bytes);
 
   @override
-  Future<({String own, int hidden, List<RestoreItem> items})> inDrime() async {
+  Future<({String own, Map<String, String> names, int hidden, List<RestoreItem> items})> inDrime() async {
     if (!isOnline) {
       throw const SocketException('gone');
     }
-    return (own: 'Galaxy S25', hidden: 2, items: items);
+    return (names: const <String, String>{}, own: 'Galaxy S25', hidden: 2, items: items);
   }
 
   @override

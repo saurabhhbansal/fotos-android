@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/drime/drime_reconnect.dart';
-import 'package:immich_mobile/drime/drime_view_only.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
@@ -16,17 +16,19 @@ import 'package:immich_mobile/presentation/widgets/backup/backup_toggle_button.w
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/backup/backup_album.provider.dart';
-import 'package:immich_mobile/providers/backup/photo_access.provider.dart';
 import 'package:immich_mobile/providers/gallery_permission.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/device.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/permission.provider.dart';
 import 'package:immich_mobile/providers/sync_status.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/services/keep_awake.dart';
+import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:immich_mobile/widgets/backup/backup_info_card.dart';
 import 'package:immich_mobile/widgets/backup/lost_in_drime_sheet.dart';
 import 'package:immich_mobile/widgets/backup/photo_access_card.dart';
+import 'package:immich_mobile/widgets/common/text_dialog.dart';
 import 'package:immich_ui/immich_ui.dart';
 import 'package:logging/logging.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -65,6 +67,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       backupNotifier.updateSyncing(false);
 
       if (mounted) {
+        // other devices, and a folder that was moved, are known now
+        ref.invalidate(thisDeviceProvider);
         await backupNotifier.getBackupStatus(currentUser.id);
       }
     });
@@ -79,7 +83,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   @override
   Widget build(BuildContext context) {
     final error = ref.watch(backupProvider.select((p) => p.error));
-    final isViewOnly = ref.watch(viewOnlyProvider);
     final needsReconnect = ref.watch(reconnectProvider);
     final hasAccess = ref.watch(galleryPermissionNotifier).hasAccess;
 
@@ -119,14 +122,13 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           icon: const Icon(Icons.arrow_back_ios_rounded),
         ),
         actions: [
-          if (!isViewOnly)
-            IconButton(
-              onPressed: () {
-                unawaited(context.pushRoute(const BackupOptionsRoute()));
-              },
-              icon: const Icon(Icons.settings_outlined),
-              tooltip: context.t.backup_options,
-            ),
+          IconButton(
+            onPressed: () {
+              unawaited(context.pushRoute(const BackupOptionsRoute()));
+            },
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: context.t.backup_options,
+          ),
         ],
       ),
       body: Stack(
@@ -137,50 +139,47 @@ class _BackupPageState extends ConsumerState<BackupPage> {
               children: [
                 const SizedBox(height: 8),
                 const ReconnectCard(),
-                const ViewOnlyNotice(),
-                if (!isViewOnly) ...[
-                  const PhotoAccessCard(),
-                  const _BackupAlbumSelectionCard(),
-                  const _FolderCard(),
-                  // without access all of them would say 0, as if everything was done
-                  if (hasAccess) ...[const _TotalCard(), const _BackupCard(), const _RemainderCard()],
-                  const _DeletedInDrimeCard(),
-                  const _LostInDrimeCard(),
-                  const Divider(),
-                  BackupToggleButton(
-                    onStart: () async => await startBackup(),
-                    onStop: () {
-                      syncSuccess = null;
-                      backupNotifier.stopForegroundBackup(reason: "backup button toggled off");
-                    },
-                  ),
-                  _BackUpNowButton(onPressed: startBackup),
-                  switch (error) {
-                    BackupError.none => const SizedBox.shrink(),
-                    // the card at the top says why
-                    BackupError.syncFailed when needsReconnect => const SizedBox.shrink(),
-                    BackupError.syncFailed => Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.max,
-                        children: [
-                          Icon(Icons.warning_rounded, color: context.colorScheme.error, fill: 1),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              context.t.backup_error_sync_failed,
-                              style: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.error),
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                const PhotoAccessCard(),
+                const _BackupAlbumSelectionCard(),
+                const _FolderCard(),
+                // without access all of them would say 0, as if everything was done
+                if (hasAccess) ...[const _TotalCard(), const _BackupCard(), const _RemainderCard()],
+                const _DeletedInDrimeCard(),
+                const _LostInDrimeCard(),
+                const Divider(),
+                BackupToggleButton(
+                  onStart: () async => await startBackup(),
+                  onStop: () {
+                    syncSuccess = null;
+                    backupNotifier.stopForegroundBackup(reason: "backup button toggled off");
                   },
-                  const _BackupFooter(),
-                ],
+                ),
+                _BackUpNowButton(onPressed: startBackup),
+                switch (error) {
+                  BackupError.none => const SizedBox.shrink(),
+                  // the card at the top says why
+                  BackupError.syncFailed when needsReconnect => const SizedBox.shrink(),
+                  BackupError.syncFailed => Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.max,
+                      children: [
+                        Icon(Icons.warning_rounded, color: context.colorScheme.error, fill: 1),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            context.t.backup_error_sync_failed,
+                            style: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.error),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                },
+                const _BackupFooter(),
               ],
             ),
           ),
@@ -350,24 +349,82 @@ class _BackupFooterState extends ConsumerState<_BackupFooter> with WidgetsBindin
   }
 }
 
-/// Where the photos go
+/// The name of this phone in the library, and where in Drime its photos go
 class _FolderCard extends ConsumerWidget {
   const _FolderCard();
 
+  Future<void> _rename(BuildContext context, WidgetRef ref, String old) async {
+    final name = await askForText(context, title: context.t.device_name, text: old);
+    if (name == null || name == old) {
+      return;
+    }
+    try {
+      await DrimeService.instance.device('rename', {'name': name});
+      ref.invalidate(thisDeviceProvider);
+    } catch (error, stack) {
+      handleError(error, stack: stack, description: 'Failed to rename this device');
+    }
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Card(
-    shape: RoundedRectangleBorder(
-      borderRadius: const BorderRadius.all(Radius.circular(20)),
-      side: BorderSide(color: context.colorScheme.outlineVariant, width: 1),
-    ),
-    elevation: 0,
-    borderOnForeground: false,
-    child: ListTile(
-      title: Text(context.t.backup_folder_in_drime, style: context.textTheme.titleMedium),
-      subtitle: Text(ref.watch(backupFolderProvider).valueOrNull ?? '', style: context.textTheme.bodyMedium),
-      leading: Icon(Icons.folder_outlined, color: context.primaryColor),
-    ),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.t;
+    final device = ref.watch(thisDeviceProvider).valueOrNull;
+    if (device == null) {
+      return const SizedBox.shrink();
+    }
+    return Card(
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(20)),
+        side: BorderSide(color: context.colorScheme.outlineVariant, width: 1),
+      ),
+      elevation: 0,
+      clipBehavior: .antiAlias,
+      child: Column(
+        children: [
+          ListTile(
+            title: Text(t.device_name, style: context.textTheme.titleMedium),
+            subtitle: Text(device.name, style: context.textTheme.bodyMedium),
+            leading: Icon(Icons.smartphone_rounded, color: context.primaryColor),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: () => unawaited(_rename(context, ref, device.name)),
+          ),
+          if (device.library case final library?)
+            ListTile(
+              title: Text(t.library$, style: context.textTheme.titleMedium),
+              subtitle: Text(library, style: context.textTheme.bodyMedium),
+              leading: Icon(Icons.photo_library_outlined, color: context.primaryColor),
+            ),
+          ListTile(
+            title: Text(t.backup_folder_in_drime, style: context.textTheme.titleMedium),
+            subtitle: Text(device.path, style: context.textTheme.bodyMedium),
+            leading: Icon(Icons.folder_outlined, color: context.primaryColor),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => unawaited(context.pushRoute(const BackupFolderRoute())),
+          ),
+          if (device.isMissing)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Text(
+                t.backup_folder_missing,
+                style: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.error),
+              ),
+            ),
+          if (device.others.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Align(
+                alignment: .centerLeft,
+                child: Text(
+                  t.device_others(names: device.others.map((other) => other.name).join(', ')),
+                  style: context.textTheme.bodySmall?.copyWith(color: context.colorScheme.onSurfaceSecondary),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _BackupAlbumSelectionCard extends ConsumerWidget {

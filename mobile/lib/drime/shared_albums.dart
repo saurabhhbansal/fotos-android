@@ -348,10 +348,11 @@ class SharedAlbums {
 
   /// The app's own folder at the top of the Drive (`AppFolder.swift`). One somebody made themselves with that name is left
   /// alone. null: there is none, and it is not to be made
-  Future<DrimeEntry?> _home({required bool create}) async {
-    if (home case final home?) {
-      return home;
-    }
+  Future<DrimeEntry?> _home({required bool create}) async => home ?? await folderIn(api, create: create);
+
+  /// The one in the workspace of [api]. Everything that belongs to the account is in the personal one, the analysis in
+  /// that of the library.
+  static Future<DrimeEntry?> folderIn(DrimeApi api, {required bool create}) async {
     if (await api.findFolder(_before, null) case final old?) {
       return old;
     }
@@ -378,9 +379,6 @@ class SharedAlbums {
     }
     return create ? api.folder(named.any((entry) => entry.name == _name) ? _spare : _name, null) : null;
   }
-
-  /// The app's own folder itself; null: there is none, and it is not to be made
-  Future<DrimeEntry?> ownFolder({required bool create}) => _home(create: create);
 
   /// A folder of the app that is not shared. The one for shared albums is made as well: by it every app knows the folder
   /// they lie in.

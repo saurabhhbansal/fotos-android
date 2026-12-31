@@ -1,6 +1,5 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/backup_scope.dart';
-import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/providers/backup/backup_album.provider.dart';
 import 'package:immich_mobile/providers/gallery_permission.provider.dart';
@@ -30,8 +29,3 @@ final isScopeUnsureProvider = FutureProvider.autoDispose<bool>((ref) {
     ..watch(backupAlbumProvider);
   return ref.watch(scopeCheckProvider)();
 });
-
-/// Where in Drime the photos of this phone go
-final backupFolderProvider = FutureProvider<String>(
-  (ref) async => (await DrimeService.instance.call('state'))['folder'] as String? ?? 'Camera uploads',
-);

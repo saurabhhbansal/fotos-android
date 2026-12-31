@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
-import 'package:immich_mobile/drime/drime_view_only.dart';
 import 'package:immich_mobile/presentation/pages/album_options.page.dart';
 
 import '../unit/factories/remote_album_factory.dart';
@@ -56,11 +55,6 @@ class _Drime extends DrimeService {
     await copying?.future;
     return (sharing: sharing = const AlbumSharing(album: 'shared'), problem: '1 of 2 added.');
   }
-}
-
-class _ViewOnly extends ViewOnlyNotifier {
-  @override
-  bool build() => true;
 }
 
 void main() {
@@ -147,22 +141,5 @@ void main() {
     expect(find.text('Invite People'), findsNothing);
     expect(find.text('Share Link'), findsNothing);
     expect(find.text('Leave album'), findsOneWidget);
-  });
-
-  testWidgets('a phone that only shows the photos changes nothing', (tester) async {
-    final drime = DrimeService.instance = _Drime(
-      const AlbumSharing(album: 'shared', people: [(id: 'p', email: 'anna@example.org', name: 'Anna', canEdit: true)]),
-    );
-    await tester.pumpTestWidget(
-      context,
-      AlbumOptionsPage(album: RemoteAlbumFactory.create()),
-      overrides: [viewOnlyProvider.overrideWith(_ViewOnly.new)],
-    );
-    await tester.pumpAndSettle();
-    for (final text in ['Invite People', 'Share Link', 'Stop sharing']) {
-      final tile = find.ancestor(of: find.text(text), matching: find.byType(ListTile));
-      expect(tester.widget<ListTile>(tile).enabled, isFalse, reason: text);
-    }
-    expect(drime.asked.map((call) => call.$2), ['show']);
   });
 }

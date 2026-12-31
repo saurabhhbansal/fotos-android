@@ -30,9 +30,6 @@ extension _Edits on DrimeServer {
     final entry = _visible(item.entry.id);
     bool isUnknown() => _editOf(entry) != null && _editOf(entry)!.recipe == null;
     if (body.containsKey('recipe')) {
-      if (_viewOnly) {
-        throw const DrimeException(403, 'This phone only shows your Drime photos. It changes nothing.');
-      }
       final edit = SavedEdit.of(body['recipe']);
       if (item.isVideo || item.isTrashed || edit != null && edit.recipe == null) {
         throw const DrimeException(400, 'This can’t be edited.');
@@ -49,6 +46,7 @@ extension _Edits on DrimeServer {
         await _makeEdited(entry, recipe);
       }
       ask();
+      _editedHere.add(entry.id);
       await library.edit((now) => _notes.setPhoto(entry, 'edits', recipe?.toJson(), now));
       _tellChange();
       unawaited(_sendEdit(entry.id).catchError((_) {}));
@@ -58,11 +56,14 @@ extension _Edits on DrimeServer {
 
   /// What is not in Drime yet: edits made without a connection, and those of earlier versions, which kept the recipe only.
   Future<void> _sendEdits() async {
-    if (_viewOnly || _account == null) {
+    if (_account == null) {
       return;
     }
     for (final item in library.items) {
       if (_notes.photo(item.entry, 'edits') == null && _notes.photo(item.entry, 'editedFile') == null) {
+        continue;
+      }
+      if (_isLeftToOthers(item.entry)) {
         continue;
       }
       if (!await details.isFree()) {
@@ -80,6 +81,16 @@ extension _Edits on DrimeServer {
     }
   }
 
+  /// The device where a photo was edited sends the picture as well: two of them would be two photos. This one does it only
+  /// when nothing came for a day.
+  bool _isLeftToOthers(DrimeEntry entry) {
+    final edited = _notes.timeOf(entry, 'edits');
+    return library.devices.others.isNotEmpty &&
+        !_editedHere.contains(entry.id) &&
+        edited != null &&
+        DateTime.now().difference(edited) < const Duration(days: 1);
+  }
+
   /// Brings the edited picture in Drime in line with the edit. One at a time for each photo.
   Future<void> _sendEdit(int id) => _sendingEdits[id] ??= _sendEditNow(id).whenComplete(() {
     unawaited(_sendingEdits.remove(id));
@@ -90,7 +101,7 @@ extension _Edits on DrimeServer {
     // (another edit can come while this one is on its way)
     for (var round = 0; round < 5; round++) {
       final item = library.item(id);
-      if (item == null || item.isTrashed || item.isVideo || _viewOnly || account == null || _account?.id != account) {
+      if (item == null || item.isTrashed || item.isVideo || account == null || _account?.id != account) {
         return;
       }
       final entry = item.entry;
@@ -167,8 +178,12 @@ extension _Edits on DrimeServer {
 
   static String _withoutCounter(String name) => name.replaceFirst(RegExp(r' \(\d+\)(?=\.[^.]*$)'), '');
 
-  /// To Drime's trash with the files of earlier edits. Only what the app itself noted as such.
+  /// To Drime's trash with the files of earlier edits. Only what the app itself noted as such, and only as long as no
+  /// other device is known: it may be the one that made or shows them.
   Future<void> _dropOld(DrimeEntry entry) async {
+    if (library.devices.others.isNotEmpty) {
+      return;
+    }
     final there = [
       for (final file in library.oldEditedFiles(entry.id))
         if (file.deletedAt == null) file.id,

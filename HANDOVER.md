@@ -44,7 +44,8 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 | --- | --- |
 | Drime API client & OAuth/token login | `mobile/lib/drime/drime_api.dart`, `drime_login.dart`, `drime_oauth.dart` |
 | In-process Immich-compatible server | `mobile/lib/drime/drime_server.dart`, `drime_server_library.dart`, `drime_server_shared.dart`, `drime_server_edits.dart`, `drime_server_duplicates.dart`, `drime_server_featured.dart`, `drime_server_categories.dart`, `drime_server_smart.dart`, `drime_server_agents.dart` |
-| Library, records & cross-device sync | `mobile/lib/drime/drime_library.dart`, `drime_records.dart`, `shared_notes.dart`, `drime_view_only.dart` |
+| Library, records & cross-device sync | `mobile/lib/drime/drime_library.dart`, `drime_records.dart`, `shared_notes.dart` |
+| Several devices in one library (list, folder of each, workspace) | `mobile/lib/drime/device_list.dart` (rules), `drime_devices.dart`, `drime_server_devices.dart`, `mobile/lib/pages/backup/backup_folder.page.dart` |
 | Backup proof & storage safety | `mobile/lib/drime/drime_proof.dart`, `restore_originals.dart`, `small_copies.dart`, `phone_copies.dart` |
 | Non-destructive edits | `mobile/lib/drime/edit_recipe.dart`, `drime_server_edits.dart` |
 | Media details, geocoding, trips, featured, media types and utilities | `mobile/lib/drime/drime_media_details.dart`, `drime_place_names.dart`, `trip_rules.dart`, `featured_rules.dart`, `category_rules.dart` |
@@ -97,5 +98,19 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 3. **Minor polish / cleanup items (not release blockers):**
    - `refreshSupportedFileExtensions` returns HTTP `501` in logs (harmless in first version).
    - Initial splash screen logs a `401` logout attempt before first sign-in (harmless).
-   - Full multi-phone concurrent write sync is not supported yet (second phone defaults to view-only mode with explicit handoff).
    - Larger dead-code / unused-package cleanup (Partners, Immich Shared Links, Activities, Change Password/Passkeys, Networking/Proxy/SSL Cert, Profile Picture Crop, Cast, Immich What's New, unused pubspec packages) can be done in a dedicated follow-up PR.
+
+## Several devices in one library (#39, #136)
+
+- The files shared with the iPhone app are described in `docs/devices-format.md` of the `fotos` repository. Change them there first.
+- `<app files>/devices.json` holds this phone's ID, name, library (workspace), folder and every backup folder it ever knew. Never drop it on an
+  update: without it a phone could take another folder.
+- An update keeps the folder a phone backed up to (its own backup must have sent something there, or be switched on). If two phones shared one
+  folder, the first to update keeps it and the other one gets a new one. Nothing is moved and nothing is sent again.
+- The entry in `fotos-devices.json` is written after the person has answered the question about the backup. A folder is made with the first upload.
+- One library is one Drime workspace, chosen after signing in. Shared albums and the AI assistants stay in the personal workspace.
+- The backup waits (status `folderIsGone`) when a chosen folder is no longer in Drime. It never goes elsewhere by itself.
+- An edited picture that was replaced stays in Drime while other devices are known, since they may still show it.
+- Phone and Drime copies in the folders of other devices are matched by name and size only for showing, never for deleting or freeing.
+- Two Android phones that both use the assistants share one folder there, as two iPhones do.
+- Not tried with two real phones yet.

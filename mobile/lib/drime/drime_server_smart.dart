@@ -158,7 +158,7 @@ extension _Smart on DrimeServer {
     }
     final now = copy?.people;
     await DrimeServer._reply(request, {
-      'isPossible': copy != null && !_viewOnly,
+      'isPossible': copy != null,
       'isKept': now?.kept ?? false,
       'isErasing': now?.erasing ?? false,
       'isThere': now?.there ?? false,
