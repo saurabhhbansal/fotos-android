@@ -7,6 +7,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
 import 'package:immich_mobile/presentation/actions/delete.action.dart';
@@ -309,6 +310,23 @@ void main() {
         await tester.pumpAndSettle();
 
         verify(() => assetService.trash([asset.id])).called(1);
+      });
+
+      testWidgets('says it when the phone is done and Drime is not, and a second try finishes it', (tester) async {
+        final asset = owned(localId: 'local');
+        when(() => cleanupService.deleteLocalAssets(['local'])).thenAnswer((_) async => 1);
+        when(() => assetService.trash([asset.id])).thenThrow(const DrimeException(0, 'Drime can’t be reached.'));
+
+        await pumpDelete(tester, {asset});
+        await tester.pumpAndSettle();
+        expect(find.textContaining(StaticTranslations.instance.delete_half(count: 1)), findsOneWidget);
+
+        when(() => assetService.getFiles(['local'])).thenAnswer((_) async => const []);
+        when(() => assetService.trash([asset.id])).thenAnswer((_) async {});
+        await tester.tap(find.byType(ImmichIconButton));
+        await tester.pumpAndSettle();
+        verify(() => cleanupService.deleteLocalAssets(['local'])).called(1);
+        verify(() => assetService.trash([asset.id])).called(2);
       });
 
       testWidgets('offers an undo that restores the trashed assets', (tester) async {

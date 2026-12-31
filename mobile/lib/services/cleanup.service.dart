@@ -448,10 +448,12 @@ class CleanupService {
       final batch = localIds.sublist(index, end);
 
       final deletedIds = await _assetMediaRepository.deleteAll(batch, trash: trash);
-      if (deletedIds.isNotEmpty) {
-        await _localAssetRepository.deleteAssets(deletedIds);
-        deletedCount += deletedIds.length;
+      if (deletedIds.isEmpty) {
+        // somebody said no: not asked again for the next part
+        break;
       }
+      await _localAssetRepository.deleteAssets(deletedIds);
+      deletedCount += deletedIds.length;
     }
 
     return deletedCount;

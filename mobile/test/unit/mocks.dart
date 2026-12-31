@@ -197,7 +197,12 @@ class ServiceMocks {
     when(asset.delete).thenAnswer((_) async {});
     when(asset.applyEdits).thenAnswer((_) async {});
     when(asset.deleteLocal).thenAnswer((_) async => 0);
-    when(asset.getFiles).thenAnswer((_) async => const []);
+    when(asset.getFiles).thenAnswer(
+      (call) async => [
+        for (final id in call.positionalArguments.first as List<String>)
+          (asset: LocalAssetFactory.create(id: id), folder: null),
+      ],
+    );
     when(asset.getPhoneFiles).thenAnswer(
       (call) async => [for (final asset in call.positionalArguments.first as Iterable<BaseAsset>) ?asset.localId],
     );

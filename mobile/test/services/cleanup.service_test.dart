@@ -401,6 +401,19 @@ void main() {
       expect(capturedBatches[2].last, 'asset-${batchSize * 2 + 500}');
       verify(() => localAssetRepository.deleteAssets(any())).called(3);
     });
+
+    test('after a no nobody is asked about the parts after it', () async {
+      final batchSize = CurrentPlatform.isAndroid ? 2000 : 10000;
+      final ids = List.generate(batchSize * 2 + 1, (i) => 'asset-$i');
+      final answers = [ids.sublist(0, batchSize), const <String>[]];
+      when(
+        () => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash')),
+      ).thenAnswer((_) async => answers.removeAt(0));
+      when(() => localAssetRepository.deleteAssets(any())).thenAnswer((_) async {});
+
+      expect(await sut.deleteLocalAssets(ids), batchSize);
+      expect(answers, isEmpty);
+    });
   });
 
   group('the gallery follows the edit', () {

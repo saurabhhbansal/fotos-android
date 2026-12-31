@@ -3,6 +3,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
@@ -21,6 +22,7 @@ import 'package:immich_mobile/services/cleanup.service.dart';
 import 'package:immich_mobile/services/toast.service.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
+import 'package:logging/logging.dart';
 
 typedef _State = ({List<String> localIds, List<RemoteAsset> remote, bool trash, bool isLocalOnly});
 
@@ -54,6 +56,8 @@ final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, 
 class DeleteAction extends AssetActionBuilder {
   const DeleteAction({required super.source});
 
+  static final Logger _log = Logger('DeleteAction');
+
   @override
   ActionItem? create(BuildContext context, WidgetRef ref) {
     final trash = ref.watch(_stateProvider(source).select((state) => state?.trash));
@@ -81,6 +85,10 @@ class DeleteAction extends AssetActionBuilder {
     final clearSelection = ref.read(clearSelectionProvider(source));
 
     try {
+      if (remoteIds.isNotEmpty && DrimeService.isRunning) {
+        // before anything leaves the phone
+        await DrimeService.instance.checkKnown(remoteIds);
+      }
       // What is already in the trash went from the phone back then: a file that is here now was put here on purpose.
       final open = remote.where((asset) => !asset.isTrashed).toList(growable: false);
       if (open.isNotEmpty) {
@@ -149,6 +157,8 @@ class DeleteAction extends AssetActionBuilder {
     };
 
     final files = localIds.isEmpty ? const <PhoneFile>[] : await assetService.getFiles(localIds);
+    // (without those that are gone since they were chosen, as after a Delete that Drime did not confirm)
+    final present = [for (final file in files) file.asset.id];
     bool isOf(PhoneFile file, RemoteAsset asset) =>
         file.asset.id == asset.localId || file.asset.checksum != null && file.asset.checksum == asset.checksum;
     final copied = [
@@ -181,7 +191,7 @@ class DeleteAction extends AssetActionBuilder {
         for (final file in files)
           if (isOf(file, asset)) file.asset.id,
     };
-    final open = localIds.where((id) => !hidden.contains(id)).toList();
+    final open = present.where((id) => !hidden.contains(id)).toList();
     // small copies that Android has to ask about join its question about the photos
     final openRemoteIds = [
       for (final asset in remote)
@@ -246,7 +256,17 @@ class DeleteAction extends AssetActionBuilder {
 
     // (while Drime still has the photo: they go for good)
     final lockedCopies = lockedGoing.isEmpty ? const <String>{} : await cleanupService.hideSmallCopies(lockedGoing);
-    await assetService.trash(going);
+    try {
+      await assetService.trash(going);
+    } catch (error, stack) {
+      final gone = localIds.where((id) => !left.contains(id)).length;
+      if (gone == 0) {
+        rethrow;
+      }
+      // (it stays chosen, so that Delete can be tried again)
+      _log.warning('Drime did not confirm the trash', error, stack);
+      throw DrimeException(0, onPhone.isEmpty ? t.delete_half_hidden(count: gone) : t.delete_half(count: gone));
+    }
     final copies = {...lockedCopies, if (openGoing.isNotEmpty) ...await cleanupService.trashSmallCopies(openGoing)};
     final inTrash = [
       for (final (:asset, folder: _) in files)
