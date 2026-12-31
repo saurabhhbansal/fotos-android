@@ -28,7 +28,7 @@ Keep the key and its password outside of GitHub too, in two places.
 
 ## 3a. Size
 
-About 300 MB, most of it the models for search, people and text. Google allows 500 MB ([page](https://support.google.com/googleplay/android-developer/answer/9859372)); above 200 MB the store asks people on mobile data before the download.
+About 220 MB, most of it the models for search, people and text. Google allows 500 MB ([page](https://support.google.com/googleplay/android-developer/answer/9859372)); above 200 MB the store asks people on mobile data before the download.
 If that keeps people away, the models can become an asset pack of the store that is loaded later. The app already finds them in another part of its package (`SmartApiImpl.model`).
 
 ## 4. Verifying the developer
