@@ -21,5 +21,11 @@ abstract class BackupConfig with _$BackupConfig {
 
     /// Whether the backup goes on after the app is left
     @Default(true) bool continues,
+
+    /// The backup waits until then, and goes on by itself
+    DateTime? pausedUntil,
+
+    /// Tell what became of the backup while the app was closed
+    @Default(false) bool notify,
   }) = _BackupConfig;
 }

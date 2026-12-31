@@ -13,6 +13,7 @@ import 'package:immich_mobile/domain/services/local_sync.service.dart';
 import 'package:immich_mobile/domain/services/log.service.dart';
 import 'package:immich_mobile/domain/services/sync_linked_album.service.dart';
 import 'package:immich_mobile/domain/services/sync_stream.service.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/phone_hearts.dart';
@@ -31,6 +32,7 @@ import 'package:immich_mobile/providers/infrastructure/sync.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/api.service.dart';
 import 'package:immich_mobile/services/backup_glance.dart';
+import 'package:immich_mobile/services/backup_notices.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:immich_mobile/services/localization.service.dart';
 import 'package:immich_mobile/services/widget.service.dart';
@@ -44,8 +46,8 @@ class BackgroundWorkerFgService {
 
   const BackgroundWorkerFgService(this._foregroundHostApi);
 
-  // TODO: Move this call to native side once old timeline is removed
-  Future<void> enable() => _foregroundHostApi.enable();
+  /// With the backup off nothing wakes the app for it, only for looking at pictures on the charger.
+  Future<void> enable() => _foregroundHostApi.enable(SettingsRepository.instance.appConfig.backup.enabled);
 
   Future<void> saveNotificationMessage(String title, String body, String stopLabel) =>
       _foregroundHostApi.saveNotificationMessage(title, body, stopLabel);
@@ -88,7 +90,6 @@ class BackgroundWorkerFgService {
     );
   }
 
-  // ignore: unused-code
   Future<void> disable() => _foregroundHostApi.disable();
 
   Future<bool> wasLaunchedInBackground() => _foregroundHostApi.wasLaunchedInBackground();
@@ -242,6 +243,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     try {
       if (!await _syncAssets()) {
         _logger.warning("Remote sync did not complete successfully, skipping backup");
+        await _tellAboutRun(sent: 0, isFinished: false);
         return .retry;
       }
 
@@ -376,6 +378,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       final uploadService = _ref?.read(foregroundUploadServiceProvider);
       var failed = 0;
       var sent = 0;
+      String? full;
       var unlinked = 0;
       Future<void>? albumSync;
       final glance = _ref?.read(backupGlanceProvider);
@@ -394,14 +397,20 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
             }
           },
           onError: (_, _) => failed += 1,
+          onEnd: (failure, status) => full = status == DrimeException.isFull ? failure.reason : null,
         ),
         useSequentialUpload: true,
         isTimeUp: isTimeUp,
       );
       await albumSync;
       _logger.info("Background backup finished, $failed uploads failed");
-      await _syncLinkedAlbums(currentUser.id);
+      final hasSynced = await _syncLinkedAlbums(currentUser.id);
+      if (sent > 0 && !hasSynced && !_isCleanedUp) {
+        // (what is left is counted in the database)
+        await _remoteSyncService.sync().catchError((_) => false);
+      }
       await glance?.tell(isChecked: isFinished ?? true);
+      await _tellAboutRun(sent: sent, isFinished: isFinished ?? true, full: full);
       // One photo that fails has its own times to be tried again. The run is repeated only if it was cut short.
       return BackupRules.afterRun(
         isFinished: isFinished ?? true,
@@ -412,11 +421,29 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     return result ?? .retry;
   }
 
-  Future<void> _syncLinkedAlbums(String userId) async {
+  /// Never fails.
+  Future<void> _tellAboutRun({required int sent, required bool isFinished, String? full}) async {
+    try {
+      final user = _ref?.read(currentUserProvider);
+      if (_isCleanedUp || user == null || !_isBackupEnabled) {
+        return;
+      }
+      final (total: _, :remainder, processing: _) = await _ref!
+          .read(driftProvider)
+          .backupRepository
+          .getAllCounts(user.id);
+      await _ref?.read(backupNoticesProvider).afterRun(sent: sent, left: remainder, isFinished: isFinished, full: full);
+    } catch (error, stack) {
+      _logger.warning('Could not tell how the backup went', error, stack);
+    }
+  }
+
+  /// Whether the database knows what was sent
+  Future<bool> _syncLinkedAlbums(String userId) async {
     final hasLinks = SettingsRepository.instance.appConfig.backup.syncAlbums;
     if (_cancellationToken.isCompleted ||
         !hasLinks && !(await _ref?.read(driftProvider).remoteAlbumRepository.hasWishes() ?? false)) {
-      return;
+      return false;
     }
 
     try {
@@ -430,6 +457,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     } catch (error, stack) {
       _logger.warning("Failed to sync linked albums", error, stack);
     }
+    return true;
   }
 
   Future<bool> _syncAssets() async {
@@ -467,7 +495,7 @@ Future<void> backgroundSyncNativeEntrypoint() async {
   WidgetsFlutterBinding.ensureInitialized();
   DartPluginRegistrant.ensureInitialized();
 
-  final drime = await DrimeService.start();
+  final drime = await DrimeService.start(isInBackground: true);
   final (dataController, apiService) = await Bootstrap.initDomain(shouldBufferLogs: false, disableStoreWatching: true);
   await drime.attach(apiService);
   await BackgroundWorkerBgService(dataController: dataController, apiService: apiService).init();

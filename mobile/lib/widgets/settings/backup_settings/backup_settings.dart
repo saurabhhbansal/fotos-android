@@ -13,8 +13,11 @@ import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup_album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
+import 'package:immich_mobile/providers/permission.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
+import 'package:immich_mobile/services/backup_notices.dart';
 import 'package:immich_ui/immich_ui.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 class BackupSettings extends StatelessWidget {
   const BackupSettings({super.key});
@@ -32,6 +35,7 @@ class BackupSettings extends StatelessWidget {
           const _BackupContinueButton(),
           const _BackupOnlyWhenChargingButton(),
           const _BackupDelaySlider(),
+          const _BackupNotifyButton(),
         ],
         const Divider(),
         SettingGroupTitle(title: context.t.backup_albums_sync, icon: Icons.sync),
@@ -219,6 +223,29 @@ class _BackupContinueButton extends StatelessWidget {
     selector: (c) => c.backup.continues,
     title: context.t.backup_continue,
     subtitle: context.t.backup_continue_description,
+  );
+}
+
+class _BackupNotifyButton extends ConsumerWidget {
+  const _BackupNotifyButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => _BackupSwitchTile(
+    metadataKey: SettingsKey.backupNotify,
+    selector: (c) => c.backup.notify,
+    title: context.t.backup_notify,
+    subtitle: context.t.backup_notify_description,
+    onChanged: (value) async {
+      final settings = ref.read(settingsProvider);
+      final permission = ref.read(notificationPermissionProvider.notifier);
+      if (!value) {
+        await BackupNotices.clear();
+      } else if (await permission.requestNotificationPermission() != PermissionStatus.granted) {
+        await settings.write(.backupNotify, false);
+        // Android does not ask a second time
+        await openAppSettings();
+      }
+    },
   );
 }
 

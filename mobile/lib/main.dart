@@ -31,15 +31,18 @@ import 'package:immich_mobile/platform/native_sync_api.g.dart';
 import 'package:immich_mobile/platform/permission_api.g.dart';
 import 'package:immich_mobile/providers/app_life_cycle.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/share_intent_upload.provider.dart';
+import 'package:immich_mobile/providers/backup/phone_watch.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/locale_provider.dart';
 import 'package:immich_mobile/providers/routes.provider.dart';
 import 'package:immich_mobile/providers/theme.provider.dart';
+import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/providers/view_intent/view_intent_handler.provider.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
 import 'package:immich_mobile/routing/app_navigation_observer.dart';
 import 'package:immich_mobile/routing/router.dart';
+import 'package:immich_mobile/services/backup_notices.dart';
 import 'package:immich_mobile/services/deep_link.service.dart';
 import 'package:immich_mobile/theme/dynamic_theme.dart';
 import 'package:immich_mobile/theme/theme_data.dart';
@@ -178,6 +181,8 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
       onDidReceiveNotificationResponse: (response) {
         if (response.payload == ReconnectNotice.payload && ref.read(reconnectProvider)) {
           unawaited(ref.read(appRouterProvider).push(const ReconnectRoute()));
+        } else if (response.payload == BackupNotices.payload && ref.read(currentUserProvider) != null) {
+          unawaited(ref.read(appRouterProvider).push(const BackupRoute()));
         }
       },
     );
@@ -257,6 +262,8 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
       // needs to be delayed so that EasyLocalization is working
       // this also plans the work in the background, unless Drime wants a new sign-in first
       unawaited(ref.read(reconnectProvider.notifier).refresh());
+      ref.read(phoneWatchProvider).start();
+      unawaited(ref.read(backupNoticesProvider).opened());
       if (isFromPlay) {
         unawaited(ref.read(tipsProvider.notifier).load());
       }

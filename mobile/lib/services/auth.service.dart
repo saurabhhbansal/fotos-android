@@ -4,6 +4,7 @@ import 'package:flutter/painting.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
+import 'package:immich_mobile/domain/services/background_worker.service.dart';
 import 'package:immich_mobile/domain/utils/background_sync.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
@@ -14,6 +15,7 @@ import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/repositories/auth.repository.dart';
 import 'package:immich_mobile/repositories/auth_api.repository.dart';
 import 'package:immich_mobile/services/api.service.dart';
+import 'package:immich_mobile/services/backup_notices.dart';
 import 'package:immich_mobile/services/view_intent.service.dart';
 import 'package:logging/logging.dart';
 
@@ -24,6 +26,7 @@ final authServiceProvider = Provider(
     ref.watch(apiServiceProvider),
     ref.watch(backgroundSyncProvider),
     ref.watch(viewIntentServiceProvider),
+    ref.watch(backgroundWorkerFgServiceProvider),
   ),
 );
 
@@ -33,6 +36,7 @@ class AuthService {
   final ApiService _apiService;
   final BackgroundSyncManager _backgroundSyncManager;
   final ViewIntentService _shortcuts;
+  final BackgroundWorkerFgService _worker;
   final _log = Logger("AuthService");
 
   AuthService(
@@ -41,6 +45,7 @@ class AuthService {
     this._apiService,
     this._backgroundSyncManager,
     this._shortcuts,
+    this._worker,
   );
 
   /// Validates the provided server URL by resolving and setting the endpoint.
@@ -103,6 +108,10 @@ class AuthService {
       Store.delete(StoreKey.currentUser),
       Store.delete(StoreKey.accessToken),
       Store.delete(StoreKey.recentSearches),
+      Store.delete(StoreKey.backupNotices),
+      // there is nothing to wake the app for any more
+      _worker.disable().catchError((Object error) => _log.warning('The work in the background goes on', error)),
+      BackupNotices.clear(),
       networkApi.clearCookies(),
       _clearPictures(),
       // (names of albums)
@@ -112,6 +121,7 @@ class AuthService {
         .networkPreferredWifiName,
         .networkLocalEndpoint,
         .networkExternalEndpointList,
+        .backupPausedUntil,
       ]),
     ]);
   }

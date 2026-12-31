@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
@@ -9,16 +9,20 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/backup_rules.dart';
 import 'package:immich_mobile/domain/models/freed_asset.model.dart';
 import 'package:immich_mobile/domain/services/background_worker.service.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/platform/background_worker_api.g.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/sync_status.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
+import 'package:immich_mobile/services/backup_gate.dart';
 import 'package:immich_mobile/services/backup_glance.dart';
+import 'package:immich_mobile/services/backup_notices.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:immich_mobile/services/keep_awake.dart';
 import 'package:immich_mobile/utils/upload_speed_calculator.dart';
@@ -50,6 +54,12 @@ abstract class BackupState with _$BackupState {
     required int processingCount,
     required bool isSyncing,
     @Default(BackupError.none) BackupError error,
+
+    /// A backup is under way
+    @Default(false) bool isRunning,
+
+    /// Why the last one ended before its time
+    String? stopped,
     required Map<String, UploadStatus> uploadItems,
     @Default({}) Map<String, double> iCloudDownloadProgress,
   }) = _BackupState;
@@ -62,6 +72,8 @@ final backupProvider = StateNotifierProvider<BackupNotifier, BackupState>((ref) 
     UploadSpeedManager(),
     phone: ref.watch(backgroundWorkerFgServiceProvider),
     glance: ref.watch(backupGlanceProvider),
+    gate: ref.watch(backupGateProvider),
+    notices: ref.watch(backupNoticesProvider),
   );
   if (CurrentPlatform.isAndroid) {
     BackupHoldFlutterApi.setUp(_BackupStop(notifier));
@@ -87,6 +99,8 @@ class BackupNotifier extends StateNotifier<BackupState> {
     this._uploadSpeedManager, {
     this._phone,
     this._glance,
+    this._gate,
+    this._notices,
   }) : super(
          const BackupState(
            totalCount: 0,
@@ -108,6 +122,8 @@ class BackupNotifier extends StateNotifier<BackupState> {
 
   /// The widget "Backup"
   final BackupGlance? _glance;
+  final BackupGate? _gate;
+  final BackupNotices? _notices;
   Completer<void>? _cancelToken;
   bool _isAsked = false;
   bool _hasRun = false;
@@ -195,6 +211,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
     _cancelToken = cancelToken;
     _isAsked = isAsked;
     _hasRun = true;
+    state = state.copyWith(isRunning: true, stopped: null);
     final run = _backUp(userId, cancelToken);
     _run = run;
     try {
@@ -204,6 +221,9 @@ class BackupNotifier extends StateNotifier<BackupState> {
         _cancelToken = null;
         _run = null;
         _end();
+        if (mounted) {
+          state = state.copyWith(isRunning: false);
+        }
       }
     }
   }
@@ -224,25 +244,60 @@ class BackupNotifier extends StateNotifier<BackupState> {
     if (cancelToken.isCompleted) {
       return;
     }
+    if (await _gate?.waitsFor() case final wait?) {
+      _logger.info('The backup waits: ${wait.name}');
+      await _glance?.tell();
+      return;
+    }
     await _begin();
     _logger.info('${state.remainderCount} of ${state.totalCount} are to be backed up');
 
-    await _foregroundUploadService.uploadCandidates(
+    // a photo counts once, and only in the run that sent it
+    final counted = <String>{};
+    bool isMine(String id) => !cancelToken.isCompleted && counted.add(id);
+    String? full;
+    final isFinished = await _foregroundUploadService.uploadCandidates(
       userId,
       cancelToken,
       isAsked: () => _isAsked,
       callbacks: UploadCallbacks(
         onProgress: _handleForegroundBackupProgress,
-        onSuccess: _handleForegroundBackupSuccess,
+        onSuccess: (id, remoteId) => isMine(id) ? _handleForegroundBackupSuccess(id, remoteId) : null,
         onError: _handleForegroundBackupError,
-        onSkip: _handleForegroundBackupSkip,
+        onWait: _removeUploadItem,
+        onEnd: (failure, status) {
+          full = status == DrimeException.isFull ? failure.reason : null;
+          if (mounted && !cancelToken.isCompleted) {
+            state = state.copyWith(stopped: failure.reason);
+          }
+        },
+        onSkip: (id) => isMine(id) ? _handleForegroundBackupSkip(id) : null,
         onICloudProgress: _handleICloudProgress,
       ),
     );
     if (!cancelToken.isCompleted) {
       await _glance?.tell(isChecked: true);
+      if (_notices case final notices? when !isInFront()) {
+        await notices.afterRun(sent: _done, left: state.remainderCount, isFinished: isFinished, full: full);
+      }
     }
   }
+
+  /// (set by tests)
+  @visibleForTesting
+  bool Function() isInFront = () => switch (WidgetsBinding.instance.lifecycleState) {
+    AppLifecycleState.paused || AppLifecycleState.detached || AppLifecycleState.hidden => false,
+    _ => true,
+  };
+
+  /// Until this time tomorrow, or until [resume]
+  Future<void> pause() async {
+    await SettingsRepository.instance.write(.backupPausedUntil, DateTime.now().add(const Duration(days: 1)));
+    stopForegroundBackup(reason: 'paused for a day');
+    await _glance?.tell();
+  }
+
+  Future<void> resume() => SettingsRepository.instance.write(.backupPausedUntil, null);
 
   Future<void> _begin() async {
     _left = state.remainderCount;
@@ -301,7 +356,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
     _cancelToken = null;
     _run = null;
     _uploadSpeedManager.clear();
-    state = state.copyWith(uploadItems: {}, iCloudDownloadProgress: {});
+    state = state.copyWith(isRunning: false, uploadItems: {}, iCloudDownloadProgress: {});
   }
 
   void _handleICloudProgress(String localAssetId, double progress) {

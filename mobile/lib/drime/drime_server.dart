@@ -1562,7 +1562,7 @@ class DrimeServer {
         ),
         progress: (sent, total) {
           if (_cancelled.contains(job)) {
-            throw const DrimeException(499, 'Cancelled.');
+            throw const DrimeException(DrimeException.cancelled, 'Cancelled.');
           }
           line({'sent': sent, 'total': total});
         },

@@ -8,11 +8,11 @@ import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/hide_finisher.dart';
 import 'package:immich_mobile/drime/phone_files.dart';
 import 'package:immich_mobile/infrastructure/repositories/freed_asset.repository.dart';
-import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
+import 'package:immich_mobile/services/backup_gate.dart';
 import 'package:immich_mobile/services/cleanup.service.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:path_provider/path_provider.dart';
@@ -37,7 +37,7 @@ class HideFinisherNotifier extends AsyncNotifier<HideFinisher?> {
       ref.watch(cleanupServiceProvider),
       ref.watch(assetServiceProvider),
       ref.watch(foregroundUploadServiceProvider),
-      ref.watch(connectivityApiProvider),
+      ref.watch(backupGateProvider),
     );
     final support = await getApplicationSupportDirectory();
     final finisher = HideFinisher(place, file: File('${support.path}/hide-$account.json'))
@@ -56,9 +56,9 @@ class _Phone implements HidePlace {
   final CleanupService _cleanup;
   final AssetService _assets;
   final ForegroundUploadService _upload;
-  final ConnectivityApi _connectivity;
+  final BackupGate _gate;
 
-  const _Phone(this._files, this._freed, this._cleanup, this._assets, this._upload, this._connectivity);
+  const _Phone(this._files, this._freed, this._cleanup, this._assets, this._upload, this._gate);
 
   @override
   Future<bool> isReachable() => DrimeService.instance.isReachable();
@@ -88,15 +88,15 @@ class _Phone implements HidePlace {
 
   @override
   Future<Map<String, String>> send(Map<String, String?> files, {Set<String>? wait}) async {
-    final isUnmetered = wait == null || (await _connectivity.getCapabilities()).contains(NetworkCapability.unmetered);
+    final lets = wait == null ? null : await _gate.letter();
     final assets = <LocalAsset>[];
     for (final id in files.keys) {
       final asset = await _assets.getLocalAsset(id);
       if (asset == null) {
         continue;
       }
-      if (!isUnmetered && ForegroundUploadService.requiresWiFi(asset)) {
-        wait.add(id);
+      if (lets != null && !lets(asset)) {
+        wait!.add(id);
       } else {
         assets.add(asset);
       }

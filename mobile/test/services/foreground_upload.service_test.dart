@@ -14,6 +14,7 @@ import 'package:immich_mobile/infrastructure/repositories/settings.repository.da
 import 'package:immich_mobile/infrastructure/repositories/store.repository.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/repositories/upload.repository.dart';
+import 'package:immich_mobile/services/backup_gate.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -69,7 +70,7 @@ void main() {
       mockUploadRepository,
       mockStorageRepository,
       mockBackupRepository,
-      mockConnectivityApi,
+      BackupGate(mockConnectivityApi, isCharging: () async => true),
       mockAssetMediaRepository,
       mockAssetService,
     );

@@ -11,6 +11,7 @@ import 'package:immich_mobile/infrastructure/repositories/settings.repository.da
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/platform/native_sync_api.g.dart';
 import 'package:immich_mobile/repositories/upload.repository.dart';
+import 'package:immich_mobile/services/backup_gate.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:immich_mobile/utils/option.dart';
 import 'package:mocktail/mocktail.dart';
@@ -36,6 +37,11 @@ void main() {
   /// How the phone reads an item. Without one it does so at once.
   late Map<String, Future<HashResult?> Function()> reads;
   late bool isUnsure;
+
+  /// Completes when the sending of an item is to stop
+  late Map<String, Future<void>> cancelOf;
+  late bool isCharging;
+  late List<NetworkCapability> network;
   late ForegroundUploadService sut;
 
   setUpAll(() {
@@ -63,10 +69,13 @@ void main() {
     userId = (await ctx.newUser()).id;
     await ctx.newAuthUser(id: userId);
     albumId = (await ctx.newLocalAlbum(backupSelection: BackupSelection.selected)).id;
+    cancelOf = {};
     (sent, answers, reads, isUnsure) = ([], {}, {}, false);
+    (isCharging, network) = (true, [NetworkCapability.unmetered]);
+    addTearDown(SettingsRepository.reset);
 
     final (uploads, storage) = (MockUploadRepository(), MockStorageRepository());
-    final (network, media, assets) = (MockConnectivityApi(), MockAssetMediaRepository(), MockAssetService());
+    final (connectivity, media, assets) = (MockConnectivityApi(), MockAssetMediaRepository(), MockAssetService());
     final local = LocalAssetRepository(ctx.db);
     final entity = MockAssetEntity();
     when(() => entity.isLivePhoto).thenReturn(false);
@@ -77,7 +86,7 @@ void main() {
       () => storage.getFileForAsset(any()),
     ).thenAnswer((call) async => File('/phone/${call.positionalArguments.single}.jpg'));
     when(() => media.getOriginalFilename(any())).thenAnswer((_) async => null);
-    when(network.getCapabilities).thenAnswer((_) async => [NetworkCapability.unmetered]);
+    when(connectivity.getCapabilities).thenAnswer((_) async => network);
     when(() => assets.getLocalAsset(any())).thenAnswer((call) => local.get(call.positionalArguments.single as String));
     when(() => assets.stackEditedUpload(any(), any(), any())).thenAnswer((_) async {});
     when(
@@ -92,6 +101,9 @@ void main() {
     ).thenAnswer((call) async {
       final fields = call.namedArguments[#fields] as Map<String, String>;
       final id = fields['localId']!;
+      if (call.namedArguments[#cancelToken] case final Completer<void> token) {
+        cancelOf[id] = token.future;
+      }
       final result = await (answers[id]?.call() ?? UploadResult.success(remoteAssetId: 'remote-$id'));
       if (result.isSuccess) {
         expect(fields['checksum'], 'sha-$id');
@@ -105,7 +117,7 @@ void main() {
       uploads,
       storage,
       ctx.db.backupRepository,
-      network,
+      BackupGate(connectivity, isCharging: () async => isCharging),
       media,
       assets,
       isUnsure: () async => isUnsure,
@@ -280,5 +292,99 @@ void main() {
     isUnsure = true;
     await run();
     expect(sent, isEmpty);
+  });
+
+  test('without a connection nothing is tried and nothing is marked', () async {
+    await add('1');
+    network = [];
+    expect(await run(), isFalse);
+    expect(sent, isEmpty);
+
+    // lost while a photo is being sent
+    network = [NetworkCapability.unmetered];
+    final held = <String>[];
+    answers['1'] = () {
+      network = [];
+      return UploadResult.error(statusCode: 0, errorMessage: 'Drime could not be reached.');
+    };
+    expect(await run(callbacks: UploadCallbacks(onWait: held.add)), isFalse);
+    expect(held, ['1']);
+    expect(await ctx.db.backupRepository.getIssues(), isEmpty);
+  });
+
+  test('a large file stops when Wi-Fi is gone, is no failure, and goes on once Wi-Fi is back', () async {
+    await SettingsRepository.instance.write(.backupUseCellularForPhotos, true);
+    await add('film', day: 9, seconds: 900);
+    await add('photo');
+    var tries = 0;
+    answers['film'] = () async {
+      if (++tries > 1) {
+        return UploadResult.success(remoteAssetId: 'remote-film');
+      }
+      network = [NetworkCapability.cellular];
+      await cancelOf['film']!;
+      return UploadResult.cancelled();
+    };
+    answers['photo'] = () async {
+      // (this one may use mobile data; meanwhile the film is stopped)
+      while (!cancelOf.containsKey('film')) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await cancelOf['film']!;
+      return UploadResult.success(remoteAssetId: 'remote-photo');
+    };
+    expect(await run(inBackground: false), isTrue);
+    expect(sent, ['photo']);
+    expect(tries, 1);
+    expect(await ctx.db.backupRepository.getIssues(), isEmpty);
+
+    network = [NetworkCapability.wifi, NetworkCapability.unmetered];
+    expect(await run(), isTrue);
+    expect(sent, ['photo', 'film']);
+  });
+
+  test('Data Saver holds back what mobile data was allowed for', () async {
+    await SettingsRepository.instance.write(.backupUseCellularForPhotos, true);
+    await add('1');
+    network = [NetworkCapability.cellular, NetworkCapability.dataSaver];
+    await run();
+    expect(sent, isEmpty);
+    network = [NetworkCapability.cellular];
+    await run();
+    expect(sent, ['1']);
+  });
+
+  test('pulling the cable ends the run after the present photo when the backup needs the charger', () async {
+    await SettingsRepository.instance.write(.backupRequireCharging, true);
+    await add('1', day: 2);
+    await add('2');
+    answers['1'] = () {
+      isCharging = false;
+      return UploadResult.success(remoteAssetId: 'remote-1');
+    };
+    expect(await run(), isFalse);
+    expect(sent, ['1']);
+    isCharging = true;
+    expect(await run(), isTrue);
+    expect(sent, ['1', '2']);
+  });
+
+  test('a pause holds the backup and ends by itself', () async {
+    await add('1');
+    await SettingsRepository.instance.write(.backupPausedUntil, DateTime.now().add(const Duration(hours: 1)));
+    expect(await run(), isTrue);
+    expect(sent, isEmpty);
+    await SettingsRepository.instance.write(.backupPausedUntil, DateTime.now().subtract(const Duration(seconds: 1)));
+    await run();
+    expect(sent, ['1']);
+  });
+
+  test('whoever started the run hears once why it ended', () async {
+    await add('1');
+    await add('2');
+    answers['1'] = answers['2'] = () => UploadResult.error(statusCode: 507, errorMessage: 'full');
+    final ends = <(String, int?)>[];
+    await run(inBackground: false, callbacks: UploadCallbacks(onEnd: (why, status) => ends.add((why.reason, status))));
+    expect(ends, [('full', 507)]);
   });
 }

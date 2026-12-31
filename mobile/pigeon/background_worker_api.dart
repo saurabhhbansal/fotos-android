@@ -20,7 +20,8 @@ class BackgroundWorkerSettings {
 
 @HostApi()
 abstract class BackgroundWorkerFgHostApi {
-  void enable();
+  /// Plans the work in the background. Without a backup only the pictures are looked at, on the charger.
+  void enable(bool isBackupOn);
 
   void saveNotificationMessage(String title, String body, String stopLabel);
 

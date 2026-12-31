@@ -3887,6 +3887,24 @@ void main() {
       expect(drime.named('IMG_1 (1).jpg').single.data, [2]);
     });
 
+    test('a name that another device took after the folder was first used is seen by the next run', () async {
+      await backUp(phoneFile('IMG_1.jpg', [1]));
+      final other = drime.file('IMG_2.jpg', drime.named('Galaxy S25').single, [2]);
+      now = now.add(const Duration(minutes: 2));
+      await backUp(phoneFile('IMG_2.jpg', [3]));
+      expect(other.data, [2]);
+      expect(drime.named('IMG_2 (1).jpg').single.data, [3]);
+    });
+
+    test('a run does not wait for all of Drime to be listed again', () async {
+      await backUp(phoneFile('IMG_1.jpg', [1]));
+      now = now.add(const Duration(hours: 1));
+      drime.calls.clear();
+      await backUp(phoneFile('IMG_2.jpg', [2]));
+      expect(drime.named('IMG_2.jpg'), hasLength(1));
+      expect(drime.calls.where((call) => call.contains('deletedOnly')), isEmpty);
+    });
+
     test('many at once: every folder once, every file once', () async {
       await Future.wait([
         for (var i = 0; i < 20; i++) backUp(phoneFile('$i.jpg', [i ~/ 2, 7]), album: 'A${i % 3}', name: 'same.jpg'),
@@ -4161,6 +4179,25 @@ void main() {
       throwsA(isA<DrimeException>().having((error) => error.status, 'status', DrimeService.cancelled)),
     );
     expect(drime.named('long.mp4'), isEmpty);
+  });
+
+  test('whoever waits for the same file sends it when the other one gives up', () async {
+    drime.partDelay = const Duration(milliseconds: 300);
+    final service = DrimeService(uri(''), 'secret');
+    final file = {'path': phoneFile('long.mp4', bytes(40 << 20)).path, 'name': 'long.mp4', 'taken': 0};
+    final cancel = Completer<void>();
+    Future<String>? second;
+    final first = service.backUp(
+      file,
+      cancel: cancel.future,
+      progress: (sent, _) {
+        second ??= service.backUp(file);
+        Timer(const Duration(milliseconds: 100), () => cancel.isCompleted ? null : cancel.complete());
+      },
+    );
+    await expectLater(first, throwsA(isA<DrimeException>()));
+    expect(await second, isNotEmpty);
+    expect(drime.named('long.mp4'), hasLength(1));
   });
 
   group('two engines of the app', () {

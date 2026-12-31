@@ -237,7 +237,11 @@ class DrimeLibrary {
 
   /// Folders of the iPhone app. Copies in them belong to shared albums and go away with those, so they are no backup.
   static const appFolders = {'Fotos', 'HomeRoll Drime', 'Fotos App'};
-  static const maxAge = Duration(minutes: 15);
+
+  /// How long a listing is good for. In the background Drime is listed at most every six hours, as on the iPhone.
+  final Duration maxAge;
+  static const inFront = Duration(minutes: 15);
+  static const inBackground = Duration(hours: 6);
 
   final DrimeApi api;
 
@@ -302,7 +306,12 @@ class DrimeLibrary {
   final Map<String, ({int id, DateTime since})> _opened = {};
 
   /// The names that are taken in a folder, also by files on their way
-  final Map<int, Future<Set<String>>> _names = {};
+  final Map<int, ({DateTime at, Future<Set<String>> names})> _names = {};
+
+  /// Names of files that are on their way (null) or were sent a moment ago, by the number of the folder. One whose
+  /// upload ended without a clear answer stays taken for a while: Drime may have the file.
+  final Map<int, Map<String, DateTime?>> _reserved = {};
+  DateTime? _lastSent;
 
   /// Folders as the last listing named them
   Map<int, String> _paths = {};
@@ -322,6 +331,7 @@ class DrimeLibrary {
     bool Function()? isBackupOn,
     required Directory directory,
     this.root = 'Camera uploads',
+    this.maxAge = inFront,
     DateTime Function()? now,
   }) : devices = DrimeDevices(
          api,
@@ -695,6 +705,7 @@ class DrimeLibrary {
     _folders.clear();
     _opened.clear();
     _names.clear();
+    _reserved.clear();
   }
 
   /// Adds what [clear] put aside for this account and this library; the later change counts, as between two phones.
@@ -1146,7 +1157,9 @@ class DrimeLibrary {
       _trash[entry.id] = (gone, folder);
       _moved[entry.id] = (gone, folder, true);
       // the name is free again
-      unawaited(_names[entry.parentId]?.then((names) => names.remove(entry.name.toLowerCase()), onError: (_) => false));
+      unawaited(
+        _names[entry.parentId]?.names.then((names) => names.remove(entry.name.toLowerCase()), onError: (_) => false),
+      );
     }
     _trashed = null;
     _stale();
@@ -1164,7 +1177,9 @@ class DrimeLibrary {
     await api.restore(files.map((file) => file.$1.id));
     for (final (entry, folder) in files) {
       final back = entry.copyWith(const {'deleted_at': null});
-      unawaited(_names[entry.parentId]?.then((names) => names.add(entry.name.toLowerCase()), onError: (_) => false));
+      unawaited(
+        _names[entry.parentId]?.names.then((names) => names.add(entry.name.toLowerCase()), onError: (_) => false),
+      );
       _trash.remove(entry.id);
       // one whose folder is not known comes with the next listing, if it belongs to the library
       if (folder != null) {
@@ -1246,13 +1261,31 @@ class DrimeLibrary {
           return api.folder(parts.last, await _below(start, parts.sublist(0, parts.length - 1)));
         });
 
+  /// Other devices, Drime's app and its website put files there as well.
+  static const _namesAge = Duration(minutes: 15);
+
   Future<Set<String>> _namesIn(DrimeEntry folder) {
-    if (_names[folder.id] case final names?) {
-      return names;
+    final now = _now();
+    if (_names[folder.id] case final known? when now.difference(known.at) < _namesAge) {
+      return known.names;
     }
-    final names = api.children(folder).then((all) => all.map((child) => child.name.toLowerCase()).toSet());
-    _names[folder.id] = names;
-    unawaited(names.then((_) {}, onError: (_) => unawaited(_names.remove(folder.id))));
+    final reserved = _reserved[folder.id];
+    // (sent before this reading: it is in the list, or never arrived)
+    reserved?.removeWhere((_, sent) => sent != null && now.difference(sent) > const Duration(minutes: 2));
+    final names = api
+        .children(folder)
+        .then((all) => {for (final child in all) child.name.toLowerCase(), ...?_reserved[folder.id]?.keys});
+    _names[folder.id] = (at: now, names: names);
+    unawaited(
+      names.then(
+        (_) {},
+        onError: (_) {
+          if (identical(_names[folder.id]?.names, names)) {
+            _names.remove(folder.id);
+          }
+        },
+      ),
+    );
     return names;
   }
 
@@ -1263,7 +1296,7 @@ class DrimeLibrary {
       final isGone = !seen.contains(folder.id) && folder.since.isBefore(start);
       if (isGone) {
         unawaited(_folders.remove(key));
-        unawaited(_names.remove(folder.id));
+        _names.remove(folder.id);
       }
       return isGone;
     });
@@ -1296,9 +1329,19 @@ class DrimeLibrary {
     if (expected != null && expected != DrimeItem.toBase64(hash)) {
       throw const DrimeException(409, 'The file changed after it was checked. It is tried again with the next backup.');
     }
-    final running = _sending[hash];
-    if (running != null) {
-      return running;
+    while (true) {
+      final running = _sending[hash];
+      if (running == null) {
+        break;
+      }
+      try {
+        return await running;
+      } on DrimeException catch (error) {
+        // whoever sent it gave up: that says nothing about this one
+        if (error.status != DrimeException.cancelled) {
+          rethrow;
+        }
+      }
     }
     final sending = instead == null
         ? _send(request, hash, size, progress)
@@ -1335,7 +1378,10 @@ class DrimeLibrary {
     void Function(int sent, int total)? progress, {
     bool isCompared = false,
   }) async {
-    await refresh();
+    // Another listing is not waited for: Drime is asked about each file, and the names in its folder are read anew.
+    if (_listed == null) {
+      await refresh();
+    }
     final known = await _existing(hash) ?? await _unhashed(request.name, hash, size);
     if (known != null && (!isCompared || await _holds(known, hash))) {
       progress?.call(size, size);
@@ -1376,8 +1422,15 @@ class DrimeLibrary {
     int size,
     void Function(int sent, int total)? progress,
   ) async {
+    if (_lastSent case final last? when _now().difference(last) > const Duration(minutes: 1)) {
+      // another run
+      _names.clear();
+    }
+    _lastSent = _now();
     final names = await _namesIn(folder.entry);
     final name = available(request.name, names);
+    final reserved = _reserved[folder.entry.id] ??= {};
+    reserved[name.toLowerCase()] = null;
     final DrimeEntry entry;
     try {
       entry = await api.upload((
@@ -1389,9 +1442,16 @@ class DrimeLibrary {
         sha256: hash,
         lastModified: request.taken,
       ), progress: (sent) => progress?.call(sent, size));
-    } catch (_) {
-      names.remove(name.toLowerCase());
+    } catch (error) {
+      // (without an answer Drime may have it all the same)
+      if (error is DrimeException && !const {0, 408, 502, 504, 524}.contains(error.status)) {
+        names.remove(name.toLowerCase());
+        reserved.remove(name.toLowerCase());
+      }
       rethrow;
+    } finally {
+      _lastSent = _now();
+      reserved.updateAll((key, sent) => key == name.toLowerCase() ? _lastSent : sent);
     }
     final stored = DrimeEntry(
       id: entry.id,
@@ -1441,7 +1501,7 @@ class DrimeLibrary {
       return null;
     }
     if (_files[entry.id] case (final known, _)) {
-      return known;
+      return await _wentToTrash(known.id) ? null : known;
     }
     await sharedKnown?.call();
     if (await isTrashed(entry.id) || await _isAppFile(entry)) {
@@ -1460,7 +1520,7 @@ class DrimeLibrary {
         .where((file) => file.$1.name.toLowerCase() == name.toLowerCase())
         .toList();
     for (final (entry, folder) in candidates) {
-      if (await api.verify(entry.id, hash)) {
+      if (!await _wentToTrash(entry.id) && await api.verify(entry.id, hash)) {
         final stored = entry.copyWith({'file_hash': hash});
         _add(stored, folder);
         _saveSoon();
@@ -1469,6 +1529,9 @@ class DrimeLibrary {
     }
     return null;
   }
+
+  /// Since Drime was listed, on another device
+  Future<bool> _wentToTrash(int id) async => !isFresh && await isTrashed(id);
 
   Future<bool> isTrashed(int id) async {
     var trash = _trashed;

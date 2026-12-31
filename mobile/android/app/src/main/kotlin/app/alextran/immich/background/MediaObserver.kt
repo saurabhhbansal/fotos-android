@@ -10,6 +10,9 @@ class MediaObserver(context: Context, params: WorkerParameters) : Worker(context
 
   override fun doWork(): Result {
     Log.i("MediaObserver", "Content change detected, starting background worker")
+    if (!BackgroundWorkerPreferences(ctx).isBackupOn) {
+      return Result.success()
+    }
     // Re-enqueue itself to listen for future changes
     BackgroundWorkerApiImpl.enqueueMediaObserver(ctx)
 

@@ -225,6 +225,7 @@ typedef _Start = ({
   Uint8List agents,
   String app,
   String model,
+  bool isInBackground,
 });
 
 /// One of several files with the same content; the folder is below "Camera uploads".
@@ -359,15 +360,15 @@ class DrimeService {
   final Uri site;
   final String secret;
 
-  /// Status of an upload that was cancelled
-  static const cancelled = 499;
+  static const cancelled = DrimeException.cancelled;
 
   const DrimeService(this.site, this.secret);
 
   String get endpoint => '$site/api';
 
   /// Starts the server in an isolate of its own, so that reading and sending never hold up the screen.
-  static Future<DrimeService> start() async {
+  /// [isInBackground]: nobody looks, so Drime is listed less often
+  static Future<DrimeService> start({bool isInBackground = false}) async {
     final running = _instance;
     if (running != null) {
       return running;
@@ -390,6 +391,7 @@ class DrimeService {
         agents: Uint8List.sublistView(agents),
         app: '${package.version} (${package.buildNumber}, Android)',
         model: await _deviceModel(),
+        isInBackground: isInBackground,
       ),
       debugName: 'drime',
       errorsAreFatal: false,
@@ -436,6 +438,7 @@ class DrimeService {
           phoneDates: phone.dates,
           isBackupOn: phone.isBackupOn,
           directory: directory,
+          maxAge: start.isInBackground ? DrimeLibrary.inBackground : DrimeLibrary.inFront,
         ),
         secret: installation.secret,
         directory: directory,

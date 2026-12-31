@@ -33,7 +33,9 @@ void main() {
     backgroundSyncManager = MockBackgroundSyncManager();
     final shortcuts = MockViewIntentService();
     when(() => shortcuts.setShortcuts(any())).thenAnswer((_) => Future.value());
-    sut = AuthService(authApiRepository, authRepository, apiService, backgroundSyncManager, shortcuts);
+    final worker = MockBackgroundWorkerFgService();
+    when(worker.disable).thenAnswer((_) async {});
+    sut = AuthService(authApiRepository, authRepository, apiService, backgroundSyncManager, shortcuts, worker);
 
     registerFallbackValue(Uri());
   });
