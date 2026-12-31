@@ -21,6 +21,7 @@ import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/gallery_hearts.dart';
 import 'package:immich_mobile/drime/restore_originals.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
+import 'package:immich_mobile/drime/shared_hidden.dart';
 import 'package:immich_mobile/drime/smart/analysis_copy.dart';
 import 'package:immich_mobile/drime/smart/smart_brain.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
@@ -32,6 +33,19 @@ import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/services/api.service.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
+
+/// `isAllowed`: may faces be looked for; null: nobody has answered yet. `canFind`: this phone can look for them.
+/// The rest is about the copy in Drime.
+typedef PeopleState = ({
+  bool? isAllowed,
+  bool canFind,
+  bool isAnyoneKnown,
+  bool isPossible,
+  bool isKept,
+  bool isErasing,
+  bool isThere,
+  bool isOlderThere,
+});
 
 /// The tokens for Drime, encrypted with a key of the phone's keystore
 class DrimeSecureStore implements DrimeTokenStore {
@@ -211,7 +225,22 @@ typedef _Start = ({
 /// One of several files with the same content; the folder is below "Camera uploads".
 typedef DrimeFileCopy = ({String id, String folder, int size});
 
-typedef AlbumMember = ({String id, String email, String name, bool? canEdit});
+/// `number`: of the account at Drime, by which somebody is blocked; null: Drime did not say
+typedef AlbumMember = ({String id, int? number, String email, String name, bool? canEdit});
+
+/// Somebody else in shared albums. Without an `id` they can't be blocked, only their album hidden.
+typedef SharedWho = ({int? id, String? name, String? email});
+
+SharedWho? _who(Object? json) =>
+    json is Map ? (id: json['id'] as int?, name: json['name'] as String?, email: json['email'] as String?) : null;
+
+/// The album somebody is invited to
+typedef AlbumInvitation = ({int folder, String album, SharedWho? person});
+
+/// `kind`, `id` and `name` as in [HiddenEntry]
+typedef HiddenThing = ({HiddenKind kind, int id, String? name});
+
+typedef SharedHiddenState = ({List<AlbumInvitation> invitations, List<HiddenThing> hidden});
 typedef AlbumLink = ({String? url, bool? download, DateTime? expires, bool? isLocked});
 
 /// Who else can see an album. For one of the library it is about the shared album with its copies.
@@ -253,6 +282,7 @@ class AlbumSharing {
       for (final person in json['people'] as List)
         (
           id: person['id'] as String,
+          number: person['number'] as int?,
           email: person['email'] as String,
           name: person['name'] as String,
           canEdit: person['canEdit'] as bool?,
@@ -567,16 +597,60 @@ class DrimeService {
 
   /// Whether people are kept in Drime as well, after `action` was done: `keep`, `stop`, or `erase` what is there.
   /// `isOlderThere`: the file of an older iPhone version may hold people too, which only an iPhone can take out.
-  Future<({bool isPossible, bool isKept, bool isErasing, bool isThere, bool isOlderThere})> peopleCopy([
-    String action = 'state',
-  ]) async {
-    final reply = await call('people-copy', {'action': action});
+  Future<PeopleState> peopleCopy([String action = 'state', bool isKept = false]) async {
+    final reply = await call('people-copy', {'action': action, 'isKept': isKept});
     return (
+      isAllowed: reply['isAllowed'] as bool?,
+      canFind: reply['canFind'] as bool,
+      isAnyoneKnown: reply['isAnyoneKnown'] as bool,
       isPossible: reply['isPossible'] as bool,
       isKept: reply['isKept'] as bool,
       isErasing: reply['isErasing'] as bool,
       isThere: reply['isThere'] as bool,
       isOlderThere: reply['isOlderThere'] as bool,
+    );
+  }
+
+  /// Who invites, and what is hidden in shared albums
+  Future<SharedHiddenState> sharedHidden() async => _sharedHidden(await call('shared-hidden'));
+
+  /// Hides them on all devices of the person, or shows them (again)
+  Future<SharedHiddenState> hideShared(List<HiddenThing> things, {required bool isHidden}) async => _sharedHidden(
+    await call('shared-hidden', {
+      'action': isHidden ? 'hide' : 'show',
+      'entries': [
+        for (final thing in things) {'kind': thing.kind.name, 'id': thing.id, 'name': thing.name},
+      ],
+    }),
+  );
+
+  static SharedHiddenState _sharedHidden(Map<String, dynamic> reply) => (
+    invitations: [
+      for (final album in reply['invitations'] as List)
+        (folder: album['folder'] as int, album: album['album'] as String, person: _who(album['person'])),
+    ],
+    hidden: [
+      for (final entry in reply['hidden'] as List)
+        (
+          kind: HiddenKind.values.byName(entry['kind'] as String),
+          id: entry['id'] as int,
+          name: entry['name'] as String?,
+        ),
+    ],
+  );
+
+  /// Whose a shared album is, or a photo in it. `isOwn`: this account's
+  Future<({int folder, String album, int? photo, bool isOwn, SharedWho? person})> aboutShared(
+    String album, [
+    String? asset,
+  ]) async {
+    final reply = await call('shared-hidden', {'action': 'about', 'album': album, 'asset': asset});
+    return (
+      folder: reply['folder'] as int,
+      album: reply['album'] as String,
+      photo: reply['photo'] as int?,
+      isOwn: reply['isOwn'] as bool,
+      person: _who(reply['person']),
     );
   }
 

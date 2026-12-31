@@ -46,9 +46,13 @@ class SmartStore {
       CREATE INDEX IF NOT EXISTS told_face_checksum ON told_face (checksum);
       CREATE TABLE IF NOT EXISTS joined (id TEXT PRIMARY KEY, target TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS unnamed (id TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS choice (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
     ''');
     if (_db.select('PRAGMA table_info(picture)').every((column) => column['name'] != 'checksum')) {
       _db.execute('ALTER TABLE picture ADD COLUMN checksum TEXT');
+    }
+    if (_db.select('PRAGMA table_info(picture)').every((column) => column['name'] != 'without_faces')) {
+      _db.execute('ALTER TABLE picture ADD COLUMN without_faces INTEGER NOT NULL DEFAULT 0');
     }
     for (final row in _db.select('SELECT entry, vector FROM picture WHERE vector IS NOT NULL')) {
       _vectors[row['entry'] as int] = Int8List.sublistView(row['vector'] as Uint8List);
@@ -56,6 +60,30 @@ class SmartStore {
   }
 
   void close() => _db.close();
+
+  /// Whether faces may be looked for and put into groups (`FaceConsent` of the iPhone app). null: nobody has answered yet
+  bool? get mayFindPeople => switch (_db.select("SELECT value FROM choice WHERE name = 'people'").firstOrNull) {
+    final row? => row['value'] == 1,
+    null => null,
+  };
+
+  void setMayFindPeople(bool isAllowed) =>
+      _db.execute("INSERT OR REPLACE INTO choice (name, value) VALUES ('people', ?)", [if (isAllowed) 1 else 0]);
+
+  bool get hasPeople => _db.select('SELECT 1 FROM face UNION ALL SELECT 1 FROM person LIMIT 1').isNotEmpty;
+
+  /// Every face, group, name and correction, for good. What else is on the pictures stays.
+  void forgetPeople() {
+    _together(() {
+      for (final table in ['face', 'person', 'told_face', 'joined', 'unnamed']) {
+        _db.execute('DELETE FROM $table');
+      }
+      _db.execute('UPDATE picture SET without_faces = 1');
+    });
+    // (deleted rows stay readable in the file until then)
+    _db.execute('VACUUM');
+    _db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+  }
 
   void clear() {
     _db.execute(
@@ -155,18 +183,19 @@ class SmartStore {
 
   // Pictures
 
-  /// entry → its size then, and the longer side of the picture that was looked at
-  Map<int, ({int size, int edge})> done() => {
-    for (final row in _db.select('SELECT entry, size, edge FROM picture WHERE version = ?', [version]))
-      row['entry'] as int: (size: row['size'] as int, edge: row['edge'] as int),
+  /// entry → its size then, the longer side of the picture that was looked at, and whether faces were looked for
+  Map<int, ({int size, int edge, bool withFaces})> done() => {
+    for (final row in _db.select('SELECT entry, size, edge, without_faces FROM picture WHERE version = ?', [version]))
+      row['entry'] as int: (size: row['size'] as int, edge: row['edge'] as int, withFaces: row['without_faces'] == 0),
   };
 
-  void put(int entry, int size, int edge, SeenPicture seen, {String? checksum}) => _together(() {
+  /// [withFaces]: false if nobody looked for any; those known before stay
+  void put(int entry, int size, int edge, SeenPicture seen, {String? checksum, bool withFaces = true}) => _together(() {
     final vector = pack(seen.vector);
     final text = seen.lines.map((line) => line.text).join('\n');
     _db.execute(
-      'INSERT OR REPLACE INTO picture (entry, size, version, edge, vector, text, boxes, checksum) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT OR REPLACE INTO picture (entry, size, version, edge, vector, text, boxes, checksum, without_faces) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         entry,
         size,
@@ -178,6 +207,7 @@ class SmartStore {
           for (final line in seen.lines) [...line.corners, line.score].map((value) => (value * 10000).round()).toList(),
         ]),
         checksum,
+        if (withFaces) 0 else 1,
       ],
     );
     _vectors[entry] = vector;
@@ -185,6 +215,9 @@ class SmartStore {
       _texts?.remove(entry);
     } else {
       _texts?[entry] = fold(text);
+    }
+    if (!withFaces) {
+      return;
     }
     // a face that was there before keeps its person
     final before = faces(entry: entry);
@@ -596,7 +629,7 @@ class SmartStore {
   });
 
   /// Takes over what this app saw on a photo before, or on another phone, with the faces if [faces] is given. Without them
-  /// the photo is found at once and still looked at. false: this phone looked at it already
+  /// the photo is found at once, and still looked at if people are wanted. false: this phone looked at it already
   bool adoptPicture(
     int entry,
     int size,
@@ -609,6 +642,8 @@ class SmartStore {
     if (before.isNotEmpty && (before.first['edge'] as int > 0 || faces == null)) {
       return false;
     }
+    // nobody wants faces to be looked for
+    final isEnough = !(mayFindPeople ?? false);
     final text = '${item['text'] ?? ''}';
     final boxes = item['boxes'];
     final isWhole =
@@ -616,18 +651,19 @@ class SmartStore {
         (text.isEmpty ? boxes.isEmpty : boxes.length == text.split('\n').length) &&
         boxes.every((box) => box is List && box.length == 9 && box.every((value) => value is int));
     _db.execute(
-      'INSERT OR REPLACE INTO picture (entry, size, version, edge, vector, text, boxes, checksum) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT OR REPLACE INTO picture (entry, size, version, edge, vector, text, boxes, checksum, without_faces) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         entry,
         size,
         version,
         // (text without its place on the picture: looked at again as well)
-        if (faces == null || !isWhole) 0 else item['edge'] as int? ?? 1,
+        if (faces == null && !isEnough || !isWhole) 0 else item['edge'] as int? ?? 1,
         Uint8List.sublistView(vector),
         isWhole ? text : '',
         if (isWhole) jsonEncode(boxes) else '[]',
         checksum,
+        if (faces == null) 1 else 0,
       ],
     );
     _vectors[entry] = vector;

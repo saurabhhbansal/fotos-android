@@ -236,6 +236,62 @@ extension _Shared on DrimeServer {
     );
   }
 
+  static Map<String, Object?>? _who(int? id, String? name, String? email) =>
+      id == null && name == null && email == null ? null : {'id': id, 'name': name ?? email, 'email': email};
+
+  /// Whom and what the person hid in shared albums, the albums they are invited to, and who is behind something they want
+  /// to report. `hide` and `show`: a list of kind, id and name
+  Future<void> _sharedHidden(HttpRequest request) async {
+    final body = await DrimeServer._body(request);
+    final action = body['action'];
+    if (action == 'about') {
+      return DrimeServer._reply(request, _about('${body['album']}', body['asset'] as String?));
+    }
+    if (action == 'hide' || action == 'show') {
+      await shared.hide([
+        for (final entry in (body['entries'] as List).cast<Map>())
+          (kind: HiddenKind.values.byName('${entry['kind']}'), id: entry['id'] as int, name: entry['name'] as String?),
+      ], isHidden: action == 'hide');
+    }
+    return DrimeServer._reply(request, {
+      'invitations': [
+        for (final album in shared.invitations)
+          {
+            'folder': album.folder,
+            'album': album.name,
+            'person': _who(album.owner?.id, album.owner?.name, album.owner?.email),
+          },
+      ],
+      'hidden': [
+        for (final entry in shared.hidden) {'kind': entry.kind, 'id': entry.id, 'name': entry.name},
+      ],
+    });
+  }
+
+  /// Of a shared album: whose it is, and who is in it. With a photo of it: who added that. `isOwn`: this account did
+  Map<String, Object?> _about(String id, String? asset) {
+    final album = shared.require(_folderOf(id) ?? -1);
+    final names = {
+      for (final person in album.people) ?person.id: (name: person.name, email: person.email),
+      if (album.owner case (id: final int id, :final email, :final name)) id: (name: name, email: email),
+    };
+    final entry = asset == null ? null : DrimeServer._entryId(asset);
+    final photo = album.photos.where((photo) => photo.entry.id == entry).firstOrNull;
+    if (asset != null && photo == null) {
+      throw const DrimeException(404, 'This photo is no longer in the album.');
+    }
+    final person = photo?.writer ?? (album.isMine ? _account!.id : album.owner?.id);
+    return {
+      'folder': album.folder,
+      'album': album.name,
+      'photo': photo?.entry.id,
+      'isOwn': person == _account!.id,
+      'person': person == null && !album.isMine
+          ? _who(null, album.owner?.name, album.owner?.email)
+          : _who(person, names[person]?.name, names[person]?.email),
+    };
+  }
+
   /// What the page "Share album" asks and does. `album`: one of the library or a shared one
   Future<void> _share(HttpRequest request) async {
     final body = await DrimeServer._body(request);
@@ -299,6 +355,7 @@ extension _Shared on DrimeServer {
         for (final person in album?.people ?? const <SharedPerson>[])
           {
             'id': _personId(person.id, person.email),
+            'number': person.id,
             'email': person.email,
             'name': person.name ?? person.email,
             'canEdit': person.canEdit,

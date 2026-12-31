@@ -12,6 +12,7 @@ import 'package:immich_mobile/presentation/widgets/images/remote_image_provider.
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/image_url_builder.dart';
 import 'package:immich_mobile/utils/people.utils.dart';
+import 'package:immich_mobile/widgets/common/people_consent.dart';
 import 'package:immich_mobile/widgets/common/search_field.dart';
 
 @RoutePage()
@@ -85,6 +86,9 @@ class _PeopleCollectionPageState extends ConsumerState<PeopleCollectionPage> {
                   }).toList();
                 } else {
                   filtered = people;
+                }
+                if (people.isEmpty && !showsHidden && _search == null) {
+                  return const PeopleOffer();
                 }
                 return GridView.builder(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(

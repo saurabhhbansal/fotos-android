@@ -18,6 +18,7 @@ APP = 'dev.saurabhbansal.fotos'
 # 30 is Android 11, 31 Android 12, 35 Android 15
 ANDROID = int(os.environ.get('ANDROID', '35'))
 OUT = pathlib.Path('out')  # (run.sh empties it)
+IS_STORE = os.environ.get('FOTOS_STEPS') == 'store'
 failed = []
 hidden_names = []
 shots = 0
@@ -102,7 +103,9 @@ def back(times=1):
 
 
 def scroll():
-    shell('input swipe 540 1700 540 700 300')
+    # (not from the bar at the bottom, which lies higher for the store's pictures)
+    start = 1350 if IS_STORE else 1700
+    shell(f'input swipe 540 {start} 540 {start - 1000} 300')
     time.sleep(1)
 
 
@@ -168,6 +171,18 @@ def until(test, seconds):
     return test()
 
 
+def memory(when, limit):
+    """What Google Play counts since 2027: memory of the app's own, also the part that was packed away. In MB."""
+    pid = shell(f'pidof {APP}').split()
+    if not pid:
+        return
+    status = shell(f'su 0 cat /proc/{pid[0]}/status')
+    parts = {name: int(size) // 1024 for name, size in re.findall(r'(RssAnon|VmSwap|VmHWM):\s+(\d+) kB', status)}
+    used = parts.get('RssAnon', 0) + parts.get('VmSwap', 0)
+    (OUT / f'memory-{when.replace(" ", "-")}.txt').write_text(shell(f'dumpsys meminfo {APP}'))
+    check(f'memory {when}', 0 < used < limit, f'{used} MB, {parts}')
+
+
 # --- what a person does
 
 
@@ -182,6 +197,11 @@ def sign_in():
     shell('input text access-1')
     time.sleep(1)
     tap('^Connect$')
+    check('it says what it does with photos before Android asks', wait('^Fotos and your photos', 60) is not None)
+    shot('photos-asked')
+    tap('^Continue$')
+    # (Android 14 is the first that offers only some)
+    tap('^Allow all$' if ANDROID >= 34 else '^Allow$|^While using the app$')
     asked = lambda: wait('Add this phone to your library', 40) is not None
     check('it tells of the iPhone', asked() and find('Already in this library.*iPhone') is not None)
     time.sleep(3)
@@ -192,9 +212,13 @@ def sign_in():
 
 def without_backup():
     press(seek('^Use without backup$', 4))
+    check('it asks before it looks for faces', wait('^Group people in your photos', 60) is not None)
+    shot('people-asked')
+    press(seek('^Group people$', 4))
     check('the timeline opens', wait('^Photos', 60) is not None)
     time.sleep(12)
     shot('timeline')
+    memory('with the timeline open', 2000)
     check('nothing is sent without backup', not backed_up(), len(backed_up()))
     known = devices()
     check('the phone is in the list of devices, without a folder', len(known) == 1 and not known[0].get('folderPath'), len(known))
@@ -334,6 +358,7 @@ def leave_by_itself():
     count = later(1)
     fresh()
     leave('begun by itself', count)
+    memory('in the background', 1000)
     check('begun by itself: it goes on after the app was left', until(lambda: count() >= 14, 180) and not in_front(), count())
     check('begun by itself: nothing is sent twice', count() == 14, count())
     services = shell(f'dumpsys activity services {APP}')
@@ -379,6 +404,7 @@ def edit():
     time.sleep(1)
     tap('^Mono$', 10)
     shot('editor-looks')
+    memory('in the editor', 2000)
     shell('input tap 1010 200')
     notes = lambda: any('"look":"mono"' in f.get('text', '') for f in drime()['files'])
     check('the edit is kept in Drime, next to the photo', until(notes, 30))
@@ -434,6 +460,7 @@ def people_in_drime():
         shot('people-in-drime-on')
         parts = lambda: [f for f in drime()['files'] if '/analysis-v2-' in f['path'] and not f['trashed']]
         check('what is on the photos is kept in Drime', until(parts, 180), len(parts()))
+        memory('while photos are looked at', 2000)
         back()
     back(2)
 
@@ -808,6 +835,8 @@ def access():
     check('nothing is sent without access', count() == 0, count())
     check('nothing counts as deleted', trashed() == in_drime_trash and len(drime()['files']) >= files, trashed())
     tap('^Allow all photos$')
+    check('it says what it does with photos before Android asks again', wait('^Fotos and your photos', 20) is not None)
+    tap('^Continue$')
     time.sleep(3)
     shot('access-question')
     if ANDROID >= 34:
@@ -845,6 +874,94 @@ def some_photos(count):
     back(3)
 
 
+def store_bar():
+    """A quiet status bar"""
+    shell('settings put global sysui_demo_allowed 1')
+    for command in ('enter', 'clock -e hhmm 0941', 'notifications -e visible false', 'battery -e level 100 -e plugged false',
+                    'network -e wifi show -e level 4 -e fully true', 'network -e mobile hide'):
+        shell(f'am broadcast -a com.android.systemui.demo -e command {command}')
+    time.sleep(1)
+
+
+def store():
+    """The pictures for the entry in Google Play (docs/play-store/listing.md), with free photos"""
+    shell(f'monkey -p {APP} -c android.intent.category.LAUNCHER 1')
+    wait('Sign in with Drime', 90)
+    tap('Use an access token')
+    press(next(node for node in nodes() if node[2].get('class') == 'android.widget.EditText'))
+    shell('input text access-1')
+    time.sleep(1)
+    # (on this lower screen the keyboard covers the button)
+    back()
+    tap('^Connect$')
+    tap('^Continue$', 60)
+    tap('^Allow all$')
+    wait('Add this phone to your library', 60)
+    press(seek('^Back up this phone', 4))
+    wait('^Group people in your photos', 30)
+    if find('^Group people in your photos'):
+        press(seek('^Group people$', 4))
+    check('all are backed up', until(lambda: len(backed_up()) >= 21, 240), len(backed_up()))
+    # the timeline learns a while later that they are in Drime
+    time.sleep(45)
+    fresh()
+    time.sleep(20)
+    store_bar()
+
+
+def store_photos():
+    shot('store-photos')
+    scroll()
+    time.sleep(2)
+    shot('store-photos-more')
+    fresh()
+    # the second photo of the first day
+    shell('input tap 405 620')
+    time.sleep(4)
+    shot('store-photo')
+    tap('^Edit$', 10)
+    time.sleep(3)
+    tap('^Looks$', 10)
+    time.sleep(2)
+    shot('store-editor')
+    fresh()
+
+
+def store_backup():
+    tap('Backup|cloud|Back up')
+    time.sleep(3)
+    shot('store-backup')
+    fresh()
+
+
+def store_free_up():
+    account()
+    tap('^Free Up Space')
+    time.sleep(2)
+    press(seek('^Custom date', 4))
+    tap('^OK$', 10)
+    press(seek('^Continue', 5))
+    time.sleep(6)
+    shot('store-free-up')
+    fresh()
+
+
+def store_pages():
+    tap('^Library')
+    time.sleep(4)
+    shot('store-library')
+    tap('^Search')
+    time.sleep(2)
+    press(next(node for node in nodes() if node[2].get('class') == 'android.widget.EditText'))
+    shell('input text mountains')
+    shell('input keyevent ENTER')
+    time.sleep(12)
+    shot('store-search')
+
+
+if IS_STORE:
+    run(store, store_photos, store_backup, store_free_up, store_pages)
+    sys.exit(1 if failed else 0)
 if sys.argv[1:] == ['versions']:
     run(sign_in, without_backup, back_up, before_hiding, home, hide, hidden_from_phone, locked_in_recents, after_hiding, free_up, freed_is_in_trash, delete_one, access)
 else:

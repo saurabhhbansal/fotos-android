@@ -98,7 +98,7 @@ void main() {
         now: () => now,
       ),
       smart: (server, account) => SmartIndex(
-        store: SmartStore('${directory.path}/smart-$account.sqlite'),
+        store: SmartStore('${directory.path}/smart-$account.sqlite')..setMayFindPeople(true),
         looker: looker,
         phone: FakePhone(),
         api: api,

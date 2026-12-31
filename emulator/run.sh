@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# run.sh <apk> [versions]: starts the emulator, the small Drime and drive.py. ANDROID=30 takes Android 11. See README.md.
+# run.sh <apk> [versions | folder of free photos]: starts the emulator, the small Drime and drive.py. ANDROID=30 takes
+# Android 11. See README.md.
 set -euo pipefail
 apk=$(realpath "$1")
-what=${2:-}
+what=
+photos=
+if [ "${2:-}" = versions ]; then what=versions; elif [ -n "${2:-}" ]; then photos=$(realpath "$2"); fi
 export ANDROID=${ANDROID:-35}
 cd "$(dirname "$0")"
 sdk=${ANDROID_HOME:?}
@@ -12,7 +15,11 @@ export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PA
 export ANDROID_AVD_HOME="$HOME/.android/avd"
 rm -rf out && mkdir -p out "$ANDROID_AVD_HOME"
 
-python3 pictures.py pictures
+rm -rf pictures
+python3 pictures.py pictures ${photos:+"$photos"}
+if [ -n "$photos" ]; then
+  export FOTOS_STEPS=store PHOTOS_PER_DAY=7
+fi
 yes 2>/dev/null | sdkmanager --install platform-tools emulator "$image" >/dev/null || true
 echo no | avdmanager create avd --force -n fotos -k "$image" -d pixel_7 >/dev/null
 # enough room to bring photos back: the app leaves 10 GB free
@@ -52,6 +59,8 @@ start() {
 
   adb reverse tcp:18080 tcp:18080
   adb reverse tcp:18081 tcp:18081
+  # Google Play takes no picture that is more than twice as high as wide
+  [ -z "$photos" ] || adb shell wm size 1080x1920
   adb shell settings put global window_animation_scale 0
   adb shell settings put global transition_animation_scale 0
   adb shell settings put secure immersive_mode_confirmations confirmed
@@ -71,6 +80,10 @@ start() {
     adb shell svc wifi enable || true
     adb shell cmd wifi connect-network AndroidWifi open >/dev/null 2>&1 || true
     sleep 3
+  done
+  # the photos are asked for in the app (each version knows only some of these)
+  for right in READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_MEDIA_VISUAL_USER_SELECTED ACCESS_MEDIA_LOCATION; do
+    adb shell pm revoke dev.saurabhbansal.fotos "android.permission.$right" >/dev/null 2>&1 || true
   done
   adb shell appops set dev.saurabhbansal.fotos MANAGE_MEDIA allow || [ "$ANDROID" -lt 31 ] # (Android 11 has no such right)
   adb logcat -c

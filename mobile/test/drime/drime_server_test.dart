@@ -73,6 +73,7 @@ void main() {
   Future<Uint8List?> Function(Uri video)? videoPicture;
   Future<bool> Function(({String? localId, String? path}) original, EditRecipe recipe, String path)? edit;
   FakeLooker? looker;
+  bool? mayFindPeople = true;
   late FakePhone phone;
 
   /// The ID of this device; null: nothing is kept of the analysis
@@ -105,6 +106,9 @@ void main() {
           ? null
           : (server, account) {
               final store = SmartStore('${directory.path}/smart-$account.sqlite');
+              if (mayFindPeople case final isAllowed?) {
+                store.setMayFindPeople(isAllowed);
+              }
               return SmartIndex(
                 store: store,
                 looker: looker!,
@@ -146,6 +150,7 @@ void main() {
     videoPicture = null;
     edit = null;
     looker = null;
+    mayFindPeople = true;
     deviceId = null;
     phone = FakePhone();
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -686,9 +691,9 @@ void main() {
       expect(server.library.items, hasLength(1));
       drime.calls.clear();
       await syncNow();
-      // the shared albums are looked for, the photos are not listed again
+      // the shared albums and what is hidden in them are looked for (two short lists each), the photos are not listed again
       expect(drime.asked('users/me') + drime.asked('hash/check'), 0, reason: '$asked');
-      expect(drime.asked('GET drive/file-entries'), lessThan(4));
+      expect(drime.asked('GET drive/file-entries'), lessThan(6));
       expect(await appAssets(), hasLength(1));
     });
 
@@ -1847,6 +1852,25 @@ void main() {
       return made!.id;
     }
 
+    Future<Map<String, dynamic>> hidden([
+      String action = 'state',
+      List<(String, int, String?)> entries = const [],
+    ]) async =>
+        jsonDecode(
+              (await client.post(
+                uri('/api/drime/shared-hidden'),
+                body: jsonEncode({
+                  'action': action,
+                  'entries': [
+                    for (final (kind, id, name) in entries) {'kind': kind, 'id': id, 'name': name},
+                  ],
+                }),
+              )).body,
+            )
+            as Map<String, dynamic>;
+
+    Future<void> letIn(FakeFile folder) => hidden('show', [('album', folder.id, folder.name)]);
+
     Iterable<FakeFile> inFolder(FakeFile folder) =>
         drime.files.values.where((file) => file.parent == folder.id && !file.trashed);
 
@@ -2014,6 +2038,7 @@ void main() {
       final theirs = drime.file('theirs.jpg', folder, [5], taken: taken);
       await syncNow();
       await server.shared.refresh(force: true);
+      await letIn(folder);
       await syncNow();
       final id = '00000000-0000-4000-8005-${folder.id.toRadixString(16).padLeft(12, '0')}';
       expect(await appAlbum(id), [DrimeServer.assetId(theirs.id)]);
@@ -2059,6 +2084,7 @@ void main() {
       drime.file('theirs.jpg', folder, [5], taken: taken);
       await syncNow();
       await server.shared.refresh(force: true);
+      await letIn(folder);
       final id = '00000000-0000-4000-8005-${folder.id.toRadixString(16).padLeft(12, '0')}';
       final path = uri('/api/albums/$id/assets');
       final body = jsonEncode({
@@ -2066,6 +2092,104 @@ void main() {
       });
       expect((await client.put(path, body: body)).statusCode, 403);
       expect(inFolder(folder), hasLength(1));
+    });
+
+    test('an album of somebody else shows after a yes, and what is hidden stays hidden on every device', () async {
+      List<FakeFile> lists() => [
+        for (final file in drime.files.values)
+          if (file.name.startsWith('shared-hidden-') && !file.trashed) file,
+      ];
+      Map<String, dynamic> read(FakeFile file) => jsonDecode(utf8.decode(file.data)) as Map<String, dynamic>;
+
+      /// (sending does not hold up the answer)
+      Future<void> settled() async {
+        for (var i = 0; i < 100 && lists().every((file) => read(file)['entries'].isEmpty == true); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        await server.shared.refresh(force: true);
+      }
+
+      final folder = drime.folder('Party');
+      drime.sharedWithMe.add(folder.id);
+      final theirs = drime.file('theirs.jpg', folder, [5], taken: taken);
+      final second = drime.file('second.jpg', folder, [6], taken: taken);
+      final id = '00000000-0000-4000-8005-${folder.id.toRadixString(16).padLeft(12, '0')}';
+      await syncNow();
+      await server.shared.refresh(force: true);
+      await syncNow();
+      expect(await appAlbum(id), isEmpty);
+      final photo = uri('/api/assets/${DrimeServer.assetId(theirs.id)}/original');
+      expect((await client.get(photo)).statusCode, 404, reason: 'nothing of it before a yes');
+      expect((await hidden())['invitations'], [
+        {
+          'folder': folder.id,
+          'album': 'Party',
+          'person': {'id': 9, 'name': 'Other', 'email': 'other@example.invalid'},
+        },
+      ]);
+
+      await letIn(folder);
+      await syncNow();
+      expect(await appAlbum(id), hasLength(2));
+      expect((await hidden())['invitations'], isEmpty);
+
+      // who it is, before somebody is reported
+      final about = jsonDecode(
+        (await client.post(
+          uri('/api/drime/shared-hidden'),
+          body: jsonEncode({'action': 'about', 'album': id, 'asset': DrimeServer.assetId(theirs.id)}),
+        )).body,
+      );
+      expect([about['person']['id'], about['photo'], about['isOwn']], [9, theirs.id, false]);
+
+      await hidden('hide', [('photo', theirs.id, 'Party')]);
+      await syncNow();
+      expect(await appAlbum(id), [DrimeServer.assetId(second.id)]);
+      expect((await client.get(photo)).statusCode, 404);
+      await settled();
+      final list = lists().single;
+      expect(drime.path(list), startsWith('Fotos/Shared/shared-hidden-'));
+      expect(read(list)['version'], 1);
+      expect([
+        for (final entry in read(list)['entries'] as List) (entry['kind'], entry['id'], entry['hidden']),
+      ], unorderedEquals([('album', folder.id, false), ('photo', theirs.id, true)]));
+
+      // another device blocks the person, a newer app knows a kind this one does not
+      final later = now.millisecondsSinceEpoch / 1000 + 5;
+      drime.file(
+        'shared-hidden-other.json',
+        drime.files[list.parent],
+        utf8.encode(
+          jsonEncode({
+            'version': 1,
+            'entries': [
+              {'kind': 'person', 'id': 9, 'hidden': true, 'at': later, 'name': 'Other'},
+              {'kind': 'story', 'id': 1, 'hidden': true, 'at': later},
+            ],
+          }),
+        ),
+      );
+      await server.shared.refresh(force: true);
+      await syncNow();
+      expect(await appAlbum(id), isEmpty);
+      final state = await hidden();
+      expect(state['invitations'], isEmpty, reason: 'who is blocked does not invite');
+      expect([for (final entry in state['hidden'] as List) entry['kind']], unorderedEquals(['person', 'photo']));
+
+      // let in again here, although the clock of the other one is ahead
+      await hidden('show', [('person', 9, 'Other')]);
+      await syncNow();
+      expect(await appAlbum(id), [DrimeServer.assetId(second.id)]);
+      await settled();
+      final mine = lists().firstWhere((file) => file.name != 'shared-hidden-other.json');
+      expect([for (final entry in read(mine)['entries'] as List) entry['kind']], contains('story'));
+      expect(lists(), hasLength(2), reason: 'only the own file is replaced');
+
+      // it is still so after a restart
+      await server.stop();
+      await startServer();
+      expect(server.shared.albums.single.photos, hasLength(1));
+      expect(drime.files.values.where((file) => file.parent == folder.id && file.trashed), isEmpty);
     });
 
     test('two photos with the same motion keep their copies', () async {
@@ -2593,6 +2717,57 @@ void main() {
       expect(index.store.phonePhotos(), isEmpty);
     });
 
+    test('faces are looked for only with a yes, and everything about people can be deleted', () async {
+      Future<Map<String, dynamic>> people([String action = 'state', bool isKept = false]) async =>
+          jsonDecode(
+                (await client.post(
+                  uri('/api/drime/people-copy'),
+                  body: jsonEncode({'action': action, 'isKept': isKept}),
+                )).body,
+              )
+              as Map<String, dynamic>;
+      Future<int> known() async {
+        await syncNow();
+        return (await ctx.db.select(ctx.db.personEntity).get()).length;
+      }
+
+      await server.stop();
+      mayFindPeople = null;
+      await File('${directory.path}/smart-7.sqlite').delete().catchError((_) => File(''));
+      await startServer();
+      await look();
+      expect(await people(), containsPair('isAllowed', null));
+      expect(index.store.faces(), isEmpty);
+      expect(await known(), 0);
+      expect(await smart({'query': 'hotel'}), ['p5.jpg'], reason: 'everything else is found');
+      expect(index.progress.done, 6);
+
+      // a yes: they are looked at again, and nothing goes to Drime
+      eyes.looked.clear();
+      expect(await people('allow'), allOf(containsPair('isAllowed', true), containsPair('isKept', false)));
+      await index.run();
+      expect(eyes.looked, hasLength(6));
+      expect(await known(), 1);
+
+      // a no: who is known stays, and new photos are looked at without faces
+      expect(await people('refuse'), allOf(containsPair('isAllowed', false), containsPair('isAnyoneKnown', true)));
+      await index.run();
+      expect(eyes.looked, hasLength(6));
+      expect(await known(), 1);
+
+      expect(await people('forget'), allOf(containsPair('isAllowed', false), containsPair('isAnyoneKnown', false)));
+      await index.run();
+      expect(await known(), 0);
+      expect(index.store.faces(), isEmpty);
+      expect(await smart({'query': 'hotel'}), ['p5.jpg']);
+      expect(eyes.looked, hasLength(6));
+
+      // and from the start once more
+      await people('allow');
+      await index.run();
+      expect(await known(), 1);
+    });
+
     test('hidden photos are not looked at, and leave no people or text behind', () async {
       await look();
       final ids = [
@@ -2878,6 +3053,9 @@ void main() {
         final older = drime.file('analysis-v1.lzfse', folder, [1, 2, 3]);
         final state = await people('erase');
         expect(state, {
+          'isAllowed': true,
+          'canFind': true,
+          'isAnyoneKnown': true,
           'isPossible': true,
           'isKept': false,
           'isErasing': false,

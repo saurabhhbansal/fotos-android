@@ -6,6 +6,8 @@ import 'fake_drime.dart';
 
 Future<void> main(List<String> args) async {
   final drime = FakeDrime();
+  // for the pictures in Google Play: several photos on one day
+  final perDay = int.parse(Platform.environment['PHOTOS_PER_DAY'] ?? '1');
   final uploads = drime.folder('Camera uploads');
   for (final phone in Directory(args[0]).listSync().whereType<Directory>()) {
     final folder = drime.folder(phone.uri.pathSegments.lastWhere((part) => part.isNotEmpty), uploads);
@@ -17,7 +19,7 @@ Future<void> main(List<String> args) async {
             picture.uri.pathSegments.last,
             folder,
             picture.readAsBytesSync(),
-            taken: DateTime.utc(2026, 11, 20).subtract(Duration(days: index * 9)),
+            taken: DateTime.utc(2026, 11, 20).subtract(Duration(days: index ~/ perDay * 9, minutes: index % perDay * 20)),
             pictured: true,
           )
           .picture = File(

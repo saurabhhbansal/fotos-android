@@ -12,7 +12,8 @@ import 'package:immich_mobile/drime/smart/smart_reader.dart';
 
 /// Looks at pictures and reads sentences; null if it can't
 abstract interface class SmartLooker {
-  Future<SeenPicture?> look(Pixels picture);
+  /// [withFaces]: also looks for faces, which needs a yes of the person
+  Future<SeenPicture?> look(Pixels picture, {required bool withFaces});
   Future<Float32List?> sentence(String text);
   Future<void> close();
 }
@@ -40,7 +41,8 @@ class SmartBrain implements SmartLooker {
       models.containsKey('clip.merges') && smartModels.keys.every(models.containsKey);
 
   @override
-  Future<SeenPicture?> look(Pixels picture) async => await _ask(picture) as SeenPicture?;
+  Future<SeenPicture?> look(Pixels picture, {required bool withFaces}) async =>
+      await _ask((picture: picture, withFaces: withFaces)) as SeenPicture?;
 
   @override
   Future<Float32List?> sentence(String text) async => await _ask(text) as Float32List?;
@@ -111,8 +113,8 @@ class SmartBrain implements SmartLooker {
       Object? result;
       try {
         switch (what) {
-          case final Pixels picture:
-            result = (reader ??= open()).look(picture);
+          case (:final Pixels picture, :final bool withFaces):
+            result = (reader ??= open()).look(picture, withFaces: withFaces);
           case final String text:
             result = (reader ??= open()).vectorOfText(text);
           case null:

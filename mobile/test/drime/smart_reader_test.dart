@@ -127,7 +127,7 @@ void main() {
     test('are quick enough', () async {
       final large = await picture('two-people');
       final watch = Stopwatch()..start();
-      reader.look(large);
+      reader.look(large, withFaces: true);
       printOnFailure('${watch.elapsedMilliseconds} ms');
       expect(watch.elapsed, lessThan(const Duration(seconds: 20)));
     });
