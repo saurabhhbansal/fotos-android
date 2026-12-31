@@ -1309,6 +1309,33 @@ void main() {
       expect(await taken('chat.jpg'), DateTime.utc(2020, 1, 2, 3, 4, 5));
     });
 
+    test('another form of a photo of this phone is no second photo', () async {
+      final taken = DateTime.utc(2024, 7, 1, 13);
+      final other = drime.folder('Google Photos', root);
+      final photo = drime.file('IMG_1.HEIC', iPhone, [1], taken: taken);
+      final form = drime.file('IMG_E1 (1).JPG', other, [2], taken: taken.add(const Duration(hours: 2)));
+      drime.file('IMG_1.JPG', other, [3], taken: taken.add(const Duration(minutes: 5)));
+      final second = drime.file('IMG_1 (2).HEIC', iPhone, [5], taken: taken);
+      await syncNow();
+      expect(await appAssets(), hasLength(4), reason: 'photos of nobody here are left alone');
+
+      phoneDates = {DrimeItem.toBase64(photo.sha): taken, DrimeItem.toBase64(second.sha): taken};
+      addTearDown(() => phoneDates = {});
+      await syncNow();
+      expect(
+        (await appAssets()).keys,
+        unorderedEquals(['IMG_1.HEIC', 'IMG_1 (2).HEIC', 'IMG_1.JPG']),
+        reason: 'what was taken at another time and both files of the phone stay',
+      );
+
+      await api.assetsApi.deleteAssets(AssetBulkDeleteDto(ids: [id(photo)]));
+      expect((photo.trashed, form.trashed, second.trashed), (true, true, false));
+      phoneDates.remove(DrimeItem.toBase64(photo.sha));
+      await syncNow();
+      await api.trashApi.restoreAssets(BulkIdsDto(ids: [id(photo)]));
+      expect((photo.trashed, form.trashed), (false, false));
+    });
+
     test('several photos keep their distance and their time zone when their dates move', () async {
       final first = DateTime.utc(2024, 5, 5, 10, 0, 7);
       final photos = [

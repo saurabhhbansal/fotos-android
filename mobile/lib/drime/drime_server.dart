@@ -1055,7 +1055,7 @@ class DrimeServer {
       line('UserV1', stranger, 'UserV1|');
     }
 
-    library.forgetPhoneDates();
+    library.readPhoneDates();
     final now = <String, String>{};
     final changed = <(bool, Map<String, Object?>, Map<String, Object?>)>[];
     final stackOf = _stackOf();

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:immich_mobile/drime/catalog_rules.dart';
 import 'package:immich_mobile/drime/device_list.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
@@ -71,7 +72,7 @@ class DrimeItem {
   /// Base64 of the SHA-256, the form in which the app compares it with the files on this phone. Unique in the library.
   final String checksum;
 
-  /// Other files with the same content. The library shows them as this one photo.
+  /// Other files with the same content, and other forms of a photo of this phone. The library shows them as this one.
   final List<DrimeItem> copies;
 
   /// The photo that stands for this file
@@ -361,14 +362,22 @@ class DrimeLibrary {
   final Map<String, DateTime> Function()? _readPhoneDates;
   Map<String, DateTime>? _phoneDates;
 
+  Map<String, DateTime> get _hereDates => _phoneDates ??= _readPhoneDates?.call() ?? const {};
+
   /// Something may be new or gone on the phone.
-  void forgetPhoneDates() => _phoneDates = null;
+  void readPhoneDates() {
+    final before = _phoneDates;
+    _phoneDates = null;
+    if (before != null && !mapEquals(before, _hereDates)) {
+      _stale();
+    }
+  }
 
   /// The phone's own date counts, also after the photo left it: another app may have sent the file without the time it was
   /// taken, or with the local time as if it were UTC, and the photo would jump to another day.
   DateTime takenOf(DrimeItem item) {
     final said = item.taken;
-    final here = (_phoneDates ??= _readPhoneDates?.call() ?? const {})[_hashOf(item.entry)];
+    final here = _hereDates[_hashOf(item.entry)];
     // (the gallery knows whole seconds only)
     return here == null || here.difference(said).inMilliseconds.abs() < 2000 ? said : here;
   }
@@ -382,8 +391,64 @@ class DrimeLibrary {
       for (final (:now, :old) in _editedFiles.values) ...[?now?.id, for (final entry in old) entry.id],
     };
     bool isPhoto((DrimeEntry, String?) file) => !edited.contains(file.$1.id);
-    return DrimeItem.build(_files.values.where(isPhoto), _trash.values.where(isPhoto), hidden);
+    return _withForms(DrimeItem.build(_files.values.where(isPhoto), _trash.values.where(isPhoto), hidden));
   }();
+
+  /// A file with the name and the moment of a photo that is or was on this phone is another form of it: a JPEG beside the
+  /// HEIC, or the version another app edited ("IMG_E1234"). They are one photo, as on the iPhone. Only when Drime has the
+  /// photo itself too, and never what this phone had as a file of its own.
+  List<DrimeItem> _withForms(List<DrimeItem> files) {
+    final here = _hereDates;
+    if (here.isEmpty) {
+      return files;
+    }
+    bool isLoose(DrimeItem file) => !file.isTrashed && !file.isMotion && file.copyOf == null;
+    final own = <String, List<(DrimeItem, DateTime)>>{};
+    String key(DrimeItem file) => '${CatalogRules.stem(file.entry.name)}|${file.isVideo}';
+    for (final file in files.where(isLoose)) {
+      if (here[_hashOf(file.entry)] case final taken?) {
+        (own[key(file)] ??= []).add((file, taken));
+      }
+    }
+    // in another device's folder only beside the photo itself: two phones can use the same name at the same moment
+    final folders = devices.folders;
+    String? stranger(DrimeItem file) => switch (folders.place(file.folder ?? '')) {
+      (:final device, folder: _, isMine: false) => device,
+      _ => null,
+    };
+    final forms = <int, List<DrimeItem>>{};
+    for (final file in files.where(isLoose)) {
+      final taken = file.entry.capturedAt ?? file.entry.lastModified;
+      if (taken == null || here.containsKey(_hashOf(file.entry))) {
+        continue;
+      }
+      final device = stranger(file);
+      for (final (photo, moment) in own[key(file)] ?? const <(DrimeItem, DateTime)>[]) {
+        if (CatalogRules.sameMoment(moment, taken) && (device == null || device == stranger(photo))) {
+          (forms[photo.entry.id] ??= []).add(file);
+          break;
+        }
+      }
+    }
+    if (forms.isEmpty) {
+      return files;
+    }
+    final byId = {for (final file in files) file.entry.id: file};
+    for (final MapEntry(key: id, value: others) in forms.entries) {
+      final photo = byId[id]!;
+      final all = [
+        ...photo.copies,
+        for (final other in others) ...[other, ...other.copies],
+      ];
+      final isHidden = photo.isHidden || all.any((file) => file.isHidden);
+      final copies = [for (final file in all) file._with(isHidden: isHidden, copyOf: id)];
+      byId[id] = photo._with(isHidden: isHidden, copies: copies);
+      for (final copy in copies) {
+        byId[copy.entry.id] = copy;
+      }
+    }
+    return byId.values.toList();
+  }
 
   /// Photo → its edited picture, and those of earlier edits that are still there. They are not photos of their own, as
   /// long as the photo itself is in Drime.
@@ -977,7 +1042,9 @@ class DrimeLibrary {
 
   /// Whether a picture that belongs to no photo here is certain not to be a hidden one
   bool get knowsAll =>
-      _listed != null && !hiddenBroken && hidden.entries.every((id) => _files.containsKey(id) || _trash.containsKey(id));
+      _listed != null &&
+      !hiddenBroken &&
+      hidden.entries.every((id) => _files.containsKey(id) || _trash.containsKey(id));
 
   /// The person knows about them.
   void forgetLost() {
@@ -1065,6 +1132,13 @@ class DrimeLibrary {
   Future<void> trash(Iterable<int> ids, {bool withCopies = true}) async {
     final files = _whole(ids, _files, withCopies: withCopies);
     await api.trash(files.map((file) => file.$1.id));
+    if (withCopies) {
+      for (final id in ids) {
+        if (file(id)?.copies case final copies? when copies.isNotEmpty) {
+          _wentAlong[id] = [for (final copy in copies) copy.entry.id];
+        }
+      }
+    }
     final time = _now().toUtc().toIso8601String();
     for (final (entry, folder) in files) {
       final gone = entry.copyWith({'deleted_at': time});
@@ -1080,8 +1154,13 @@ class DrimeLibrary {
     _saveSoon();
   }
 
+  /// Photo → its copies and other forms that went to the trash with it
+  final Map<int, List<int>> _wentAlong = {};
+
   Future<void> restore(Iterable<int> ids) async {
-    final files = _whole(ids, _trash);
+    final files = _whole([
+      for (final id in ids) ...[id, ...?_wentAlong[id]],
+    ], _trash);
     await api.restore(files.map((file) => file.$1.id));
     for (final (entry, folder) in files) {
       final back = entry.copyWith(const {'deleted_at': null});
