@@ -10,9 +10,9 @@ const isFromPlay = String.fromEnvironment('FOTOS_STORE') == 'play';
 
 const fotosSource = 'https://github.com/saurabhhbansal/fotos-android';
 const fotosWebsite = 'https://fotos.saurabhbansal.dev/';
-const fotosPrivacy = '${fotosWebsite}app/privacy/';
-const fotosTerms = '${fotosWebsite}app/terms/';
-const fotosSupport = '${fotosWebsite}app/support/';
+const fotosPrivacy = '${fotosWebsite}android/privacy/';
+const fotosTerms = '${fotosWebsite}android/terms/';
+const fotosSupport = '${fotosWebsite}android/support/';
 
 const fotosSourcePage = isFromPlay ? '$fotosSource/tree/main/mobile' : fotosSource;
 const fotosReportPage = isFromPlay ? fotosSupport : '$fotosSource/issues';

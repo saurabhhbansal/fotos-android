@@ -62,6 +62,10 @@ start() {
   done
   adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null
   adb install -g "$apk" >/dev/null
+  # the photos are asked for in the app
+  for right in READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_MEDIA_VISUAL_USER_SELECTED ACCESS_MEDIA_LOCATION; do
+    adb shell pm revoke dev.saurabhbansal.fotos "android.permission.$right"
+  done
   adb shell appops set dev.saurabhbansal.fotos MANAGE_MEDIA allow
   adb logcat -c
   adb logcat -v time >out/logcat.txt &

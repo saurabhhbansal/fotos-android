@@ -136,6 +136,18 @@ def until(test, seconds):
     return test()
 
 
+def memory(when, limit):
+    """What Google Play counts since 2027: memory of the app's own, also the part that was packed away. In MB."""
+    pid = shell(f'pidof {APP}').split()
+    if not pid:
+        return
+    status = shell(f'su 0 cat /proc/{pid[0]}/status')
+    parts = {name: int(size) // 1024 for name, size in re.findall(r'(RssAnon|VmSwap|VmHWM):\s+(\d+) kB', status)}
+    used = parts.get('RssAnon', 0) + parts.get('VmSwap', 0)
+    (OUT / f'memory-{when.replace(" ", "-")}.txt').write_text(shell(f'dumpsys meminfo {APP}'))
+    check(f'memory {when}', 0 < used < limit, f'{used} MB, {parts}')
+
+
 # --- what a person does
 
 
@@ -150,6 +162,10 @@ def sign_in():
     shell('input text access-1')
     time.sleep(1)
     tap('^Connect$')
+    check('it says what it does with photos before Android asks', wait('^Fotos and your photos', 60) is not None)
+    shot('photos-asked')
+    tap('^Continue$')
+    tap('^Allow all$')
     asked = lambda: wait('Add this phone to your library', 40) is not None
     check('it tells of the iPhone', asked() and find('Already in this library.*iPhone') is not None)
     time.sleep(3)
@@ -160,9 +176,13 @@ def sign_in():
 
 def without_backup():
     press(seek('^Use without backup$', 4))
+    check('it asks before it looks for faces', wait('^Group people in your photos', 60) is not None)
+    shot('people-asked')
+    press(seek('^Group people$', 4))
     check('the timeline opens', wait('^Photos', 60) is not None)
     time.sleep(12)
     shot('timeline')
+    memory('with the timeline open', 2000)
     check('nothing is sent without backup', not backed_up(), len(backed_up()))
     known = devices()
     check('the phone is in the list of devices, without a folder', len(known) == 1 and not known[0].get('folderPath'), len(known))
@@ -302,6 +322,7 @@ def leave_by_itself():
     count = later(1)
     fresh()
     leave('begun by itself', count)
+    memory('in the background', 1000)
     check('begun by itself: it goes on after the app was left', until(lambda: count() >= 14, 180) and not in_front(), count())
     check('begun by itself: nothing is sent twice', count() == 14, count())
     services = shell(f'dumpsys activity services {APP}')
@@ -347,6 +368,7 @@ def edit():
     time.sleep(1)
     tap('^Mono$', 10)
     shot('editor-looks')
+    memory('in the editor', 2000)
     shell('input tap 1010 200')
     notes = lambda: any('"look":"mono"' in f.get('text', '') for f in drime()['files'])
     check('the edit is kept in Drime, next to the photo', until(notes, 30))
@@ -401,6 +423,7 @@ def people_in_drime():
         shot('people-in-drime-on')
         parts = lambda: [f for f in drime()['files'] if '/analysis-v2-' in f['path'] and not f['trashed']]
         check('what is on the photos is kept in Drime', until(parts, 180), len(parts()))
+        memory('while photos are looked at', 2000)
         back()
     back(2)
 
