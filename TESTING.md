@@ -11,7 +11,7 @@ Fotos backs up your photos and videos to your own [Drime](https://drime.cloud) a
 
 - An **Android 11 or newer** phone with an **arm64** processor (almost every Android phone made in the last 8 years).
 - A **Drime** account.
-- **Note for iPhone users:** if you already use Fotos on an iPhone with the same Drime account, Fotos for Android detects it when you sign in and lets you browse in **view-only** mode so the two phones do not conflict.
+- **Note for iPhone users:** use the same Drime account as on the iPhone. Both show one library, and each device backs up to its own folder.
 
 ## 1. Download and install
 
@@ -34,22 +34,19 @@ On the welcome screen you will see:
 
 At the bottom of the welcome screen, **Logs** is available even before signing in (useful if sign-in fails).
 
-### If another phone already uses this Drime
+### If other devices already use this Drime
 
-You will see **Another phone uses this Drime** with two choices:
-
-- **Only view photos here** *(safest if you still use the other phone)* — lets you browse your Drime library without backing up or changing anything from this phone.
-- **I no longer use the other phones** — takes over backup and editing on this phone. No photo is removed either way.
-
-If you chose **Only view photos here**, you can switch later by tapping your profile circle (top right) and tapping **Back up from here** → **Confirm**.
-
-*(If you signed in with an access token and are retiring an older phone, delete that phone's token on Drime's website to disconnect it.)*
+- If your Drime has workspaces, **Which library?** comes first. Photos, hidden photos and the trash of a library lie in one workspace.
+- **Add this phone to your library?** then names the devices that are there. **Use without backup** shows the whole library and sends nothing by
+  itself. **Back up this phone too** backs up to a new folder of this phone. What you hide, delete, edit or like changes for all your devices.
+- Under **Its folder** you can go on in a folder that is there already. Choose this only if no other device backs up to it any more.
+- **Backup** later shows the name of this phone and its folder in Drime; tap them to change them. **Library → Devices** shows the photos of one device.
 
 ### Signing out, another account, and an ended sign-in
 
 - **Sign Out** signs out this phone only. Your other devices stay signed in, and your files stay in Drime.
 - Signing in with a different Drime account while this phone still has the library of the old one is refused; use **Sign out of the old account** first.
-- If Drime ends the sign-in (for example after **Disconnect the other phones** on another phone), the library stays visible, **Reconnect Drime** appears on the **Backup** page and in the account sheet, and one notification comes if notifications are allowed. After signing in again with the same account the backup goes on by itself.
+- If Drime ends the sign-in (for example after signing out all devices on Drime's website), the library stays visible, **Reconnect Drime** appears on the **Backup** page and in the account sheet, and one notification comes if notifications are allowed. After signing in again with the same account the backup goes on by itself.
 
 ## 3. Navigation overview
 
@@ -161,7 +158,6 @@ Top bar on **Photos**:
 
 ## Known notes in `0.1.0-beta.1`
 
-- Changing the same Drime library from two phones at the same time is not supported yet (use **Only view photos here** on the second phone).
 - After **Restore originals** has finished, its page can still list the photos as missing, with **Start** to press again. They are back in `DCIM/Fotos` and don't come twice. (Fixed for the next file.)
 - In logs, `refreshSupportedFileExtensions` returning HTTP `501` and an initial `401` logout check before sign-in are expected and harmless in this beta.
 - Official release builds are arm64 only (`app-arm64-v8a-release.apk`). For testing in an Android emulator on a Windows laptop, use the native `x86_64` build from the **Android x86_64 APK** workflow (`.github/workflows/x64-apk.yml`), which runs much faster without arm64 translation.

@@ -71,7 +71,7 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
         }
       });
       final setup = state['setup'] as Map?;
-      if (resumes && setup?['step'] == 'address' && state['isViewOnly'] != true) {
+      if (resumes && setup?['step'] == 'address') {
         await DrimeService.instance.agents('resume');
       }
       final host = '${(state['link'] as Map?)?['host'] ?? (setup?['step'] == 'drime' ? setup!['host'] : '')}';
@@ -186,9 +186,6 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
       return Center(child: _problem == null ? const CircularProgressIndicator() : Text(_problem!));
     }
     final t = context.t;
-    if (state['isViewOnly'] == true) {
-      return ListView(padding: const EdgeInsets.all(16), children: [Text(t.agents_view_only)]);
-    }
     final requests = (state['requests'] as List).cast<Map<String, dynamic>>();
     final link = state['link'] as Map<String, dynamic>?;
     final said = _problem ?? state['said'] as String?;

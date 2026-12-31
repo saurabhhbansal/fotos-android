@@ -19,9 +19,6 @@ abstract interface class AgentVault {
 
 /// What the assistants' side needs from the library
 abstract interface class AgentHost implements AgentLibrary {
-  /// This phone only looks
-  bool get isReadOnly;
-
   /// null: the library is not known yet
   /// [chosen]: IDs assistants gave to people they made → those of the library
   Future<AgentCatalog?> catalog(AgentSharing sharing, Map<String, String> chosen);
@@ -257,7 +254,6 @@ class AgentCenter {
   // For the page
 
   Map<String, Object?> get state => {
-    'isViewOnly': host.isReadOnly,
     'sharing': _sharing.toJson(),
     'link': switch ((_link, _keys)) {
       (final link?, final keys?) => {
@@ -301,12 +297,6 @@ class AgentCenter {
 
   /// `action` as the page asks for it. Long work goes on after the answer; the page looks at [state] meanwhile.
   Future<Map<String, Object?>> act(String action, Map<String, dynamic> how) async {
-    if (host.isReadOnly && !const {'state', 'cancel'}.contains(action)) {
-      throw const DrimeException(
-        403,
-        'This phone only shows your Drime photos. Set this up on the phone that backs up.',
-      );
-    }
     final purpose = _Purpose.values.where((purpose) => purpose.name == how['purpose']).firstOrNull ?? _Purpose.setUp;
     switch (action) {
       case 'state':
@@ -988,7 +978,7 @@ class AgentCenter {
 
   Future<void> _sync() async {
     final link = _link;
-    if (link == null || host.isReadOnly || host.visible.isEmpty) {
+    if (link == null || host.visible.isEmpty) {
       return;
     }
     unawaited(_keepSignIn(link));

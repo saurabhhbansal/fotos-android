@@ -38,6 +38,8 @@ extension _Duplicates on DrimeServer {
   /// Everything there is, for "Restore Originals". Hidden photos are only counted: they would be seen on the phone.
   Future<void> _originals(HttpRequest request) async {
     await library.refresh();
+    // (told apart by their folders: a name can change while the photos come back)
+    final devices = library.devices.choices;
     var hidden = 0;
     final originals = <Map<String, Object?>>[];
     for (final item in library.items) {
@@ -51,14 +53,15 @@ extension _Duplicates on DrimeServer {
       originals.add({
         'id': DrimeServer.assetId(item.entry.id),
         'name': item.entry.name,
-        'device': (item.folder ?? '').split('/').first,
+        'device': DrimeDevices.choiceOf(item.folder ?? '', devices)?.folder ?? (item.folder ?? '').split('/').first,
         'size': item.entry.size,
         'taken': item.taken.millisecondsSinceEpoch,
         'sha256': item.entry.fileHash,
       });
     }
     return DrimeServer._reply(request, {
-      'own': DrimeLibrary.folderName(library.device),
+      'own': library.devices.ownFolder ?? '',
+      'names': {for (final device in devices) device.folder: device.name},
       'hidden': hidden,
       'items': originals,
     });
@@ -94,9 +97,6 @@ extension _Duplicates on DrimeServer {
   ].join(' ');
 
   Future<void> _merge(DrimeItem? keep, List<DrimeItem> others) async {
-    if (_viewOnly) {
-      throw const DrimeException(403, 'This phone only shows your Drime photos. It changes nothing.');
-    }
     if (keep == null ||
         others.isEmpty ||
         keep.entry.fileHash == null ||

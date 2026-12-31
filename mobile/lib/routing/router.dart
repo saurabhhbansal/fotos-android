@@ -19,6 +19,7 @@ import 'package:immich_mobile/pages/backup/backup.page.dart';
 import 'package:immich_mobile/pages/backup/backup_album_selection.page.dart';
 import 'package:immich_mobile/pages/backup/backup_asset_detail.page.dart';
 import 'package:immich_mobile/pages/backup/backup_consent.page.dart';
+import 'package:immich_mobile/pages/backup/backup_folder.page.dart';
 import 'package:immich_mobile/pages/backup/backup_options.page.dart';
 import 'package:immich_mobile/pages/backup/deleted_in_drime.page.dart';
 import 'package:immich_mobile/pages/backup/upload_detail.page.dart';
@@ -50,6 +51,7 @@ import 'package:immich_mobile/presentation/pages/cleanup_preview.page.dart';
 import 'package:immich_mobile/presentation/pages/create_album.page.dart';
 import 'package:immich_mobile/presentation/pages/dev/main_timeline.page.dart';
 import 'package:immich_mobile/presentation/pages/dev/media_stat.page.dart';
+import 'package:immich_mobile/presentation/pages/device_photos.page.dart';
 import 'package:immich_mobile/presentation/pages/download_info.page.dart';
 import 'package:immich_mobile/presentation/pages/duplicates.page.dart';
 import 'package:immich_mobile/presentation/pages/edit/edit.page.dart';
@@ -154,6 +156,7 @@ class AppRouter extends RootStackRouter {
     AutoRoute(page: BackupRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: BackupConsentRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: BackupAlbumSelectionRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: BackupFolderRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: LocalTimelineRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: MainTimelineRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: RemoteAlbumRoute.page, guards: [_authGuard]),
@@ -188,6 +191,7 @@ class AppRouter extends RootStackRouter {
     AutoRoute(page: DuplicatesRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: FeaturedRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: CategoryRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: DevicePhotosRoute.page, guards: [_authGuard]),
     AutoRoute(page: TripsRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: TripRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: PartnerRoute.page, guards: [_authGuard, _duplicateGuard]),

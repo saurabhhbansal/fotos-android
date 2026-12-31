@@ -12,7 +12,6 @@ class _Drime extends DrimeService {
   final asked = <(String, Map<String, Object?>)>[];
   Exception? problem;
   final state = <String, dynamic>{
-    'isViewOnly': false,
     'sharing': {'changes': false, 'people': false, 'locations': false, 'originals': false, 'pictures': 0},
     'requests': <Map<String, dynamic>>[],
     'history': <Map<String, dynamic>>[],
@@ -103,13 +102,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(drime.asked.last.$1, 'disconnect');
     expect(tester.takeException(), null);
-    await tester.pumpWidget(const SizedBox());
-  });
-
-  testWidgets('a phone that only looks can’t set anything up', (tester) async {
-    drime.state['isViewOnly'] = true;
-    await show(tester, const Scaffold(body: AgentSettings()));
-    expect(find.byType(FilledButton), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

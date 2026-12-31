@@ -86,7 +86,14 @@ void main() {
     final drimeApi = DrimeApi(store, ending: ending, site: drime.site, backoff: (_) => Duration.zero);
     server = DrimeServer(
       api: drimeApi,
-      library: DrimeLibrary(drimeApi, device: 'Galaxy S25', directory: directory, now: () => now),
+      library: DrimeLibrary(
+        drimeApi,
+        device: 'Galaxy S25',
+        model: 'samsung SM-S931B',
+        deviceId: () async => deviceId ?? 'this-phone',
+        directory: directory,
+        now: () => now,
+      ),
       secret: 'secret',
       directory: directory,
       heartbeat: heartbeat,
@@ -114,10 +121,9 @@ void main() {
                     : (photos) => AnalysisCopy(
                         store: store,
                         api: server.api,
-                        folder: server.shared.ownFolder,
+                        folder: ({required bool create}) => SharedAlbums.folderIn(server.api, create: create),
                         device: () async => deviceId,
                         isFree: () async => isFree,
-                        isReadOnly: () => server.library.isReadOnly,
                         photos: photos,
                         directory: directory,
                         account: account,
@@ -226,6 +232,13 @@ void main() {
         .map((line) => jsonDecode(line) as Map<String, dynamic>)
         .where((line) => line.isNotEmpty)
         .toList();
+  }
+
+  /// Asks for this phone among the devices of the library, or changes something about it.
+  Future<Map<String, dynamic>> device(String action, [Map<String, Object?> how = const {}]) async {
+    final answer = await client.post(uri('/api/drime/device'), body: jsonEncode({...how, 'action': action}));
+    expect(answer.statusCode, 200, reason: answer.body);
+    return jsonDecode(answer.body) as Map<String, dynamic>;
   }
 
   File phoneFile(String name, List<int> data) => File('${directory.path}/$name')..writeAsBytesSync(data);
@@ -399,7 +412,6 @@ void main() {
       });
 
       test('goes on with the same account as if nothing had happened', () async {
-        await client.post(uri('/api/drime/mode'), body: jsonEncode({'viewOnly': true}));
         drime
           ..access = 'access-new'
           ..authorizationEnded = false;
@@ -407,7 +419,7 @@ void main() {
         expect(jsonDecode(answer.body), {'accessToken': 'secret', 'isSame': true});
         expect(server.library.items, hasLength(1));
         final state = jsonDecode((await client.post(uri('/api/drime/state'))).body) as Map;
-        expect((state['needsReconnect'], state['viewOnly']), (false, true));
+        expect(state['needsReconnect'], false);
         // what the app has is still right: it does not get all of it again
         expect(await syncNow(), isTrue);
         expect(await appAssets(), hasLength(1));
@@ -1455,28 +1467,6 @@ void main() {
       expect(await api.viewApi.getUniqueOriginalPaths(), ['Mine/Backup', 'iPhone/Paris']);
       expect((await api.viewApi.getAssetsByOriginalPath('Mine/Backup'))!.single.originalFileName, 'b.jpg');
     });
-
-    test('view only: nothing can be changed, and nothing is written to Drime', () async {
-      final photo = drime.file('a.jpg', iPhone, [1]);
-      await syncNow();
-      await client.post(uri('/api/drime/mode'), body: '{"viewOnly":true}');
-      expect(
-        await call('PATCH', '/assets', {
-          'ids': [id(photo)],
-          'isFavorite': true,
-        }),
-        403,
-      );
-      expect(
-        await call('DELETE', '/assets', {
-          'ids': [id(photo)],
-        }),
-        403,
-      );
-      expect(await call('POST', '/trash/restore/assets'), 403);
-      expect(await call('POST', '/albums', {'albumName': 'x'}), 403);
-      expect(drime.calls.where((call) => call.startsWith('POST')), isEmpty);
-    });
   });
 
   test('what can be restored: everything but the trash and hidden photos', () async {
@@ -1492,7 +1482,8 @@ void main() {
       ),
     );
     final reply = jsonDecode((await client.post(uri('/api/drime/originals'), body: '{}')).body) as Map;
-    expect((reply['own'], reply['hidden']), ('Galaxy S25', 1));
+    expect((reply['own'], reply['hidden']), ('', 1));
+    expect(reply['names'], {'iPhone': 'iPhone'});
     final item = (reply['items'] as List).single as Map;
     expect((item['id'], item['device'], item['sha256']), (DrimeServer.assetId(photo.id), 'iPhone', photo.sha));
   });
@@ -1817,7 +1808,7 @@ void main() {
       expect((await appAssets()).keys, ['mine.jpg']);
     });
 
-    test('nothing can be added where the owner does not allow it, or on a phone that only shows', () async {
+    test('nothing can be added where the owner does not allow it', () async {
       final own = drime.file('mine.jpg', phone, [1], taken: taken);
       final folder = drime.folder('Party');
       drime.sharedWithMe.add(folder.id);
@@ -1832,11 +1823,6 @@ void main() {
       });
       expect((await client.put(path, body: body)).statusCode, 403);
       expect(inFolder(folder), hasLength(1));
-
-      await client.post(uri('/api/drime/mode'), body: '{"viewOnly":true}');
-      expect((await client.delete(uri('/api/albums/$id'))).statusCode, 403);
-      expect((await share(id, 'invite', {'email': 'a@b.de'}))['status'], 403);
-      expect(drime.sharedWithMe, isNotEmpty);
     });
 
     test('two photos with the same motion keep their copies', () async {
@@ -1861,66 +1847,6 @@ void main() {
       final copies = inFolder(mine).where((file) => !file.trashed && !file.name.endsWith('.json'));
       expect(copies.map((file) => file.name), unorderedEquals(['IMG_1.HEIC', 'IMG_1.JPG', 'IMG_1.MOV']));
       expect(drime.files.values.where((file) => file.trashed), isEmpty);
-    });
-
-    test('a phone that only shows changes nothing in Drime, whatever is asked', () async {
-      final photo = drime.file('a.jpg', phone, [1], taken: taken);
-      final id = await album([photo]);
-      await server.library.share();
-      await client.post(uri('/api/drime/mode'), body: '{"viewOnly":true}');
-      final before = drime.files.length;
-      final asset = DrimeServer.assetId(photo.id);
-      for (final (method, path, body) in [
-        (
-          'PUT',
-          'assets',
-          {
-            'ids': [asset],
-            'isFavorite': true,
-          },
-        ),
-        ('PUT', 'assets/$asset', {'description': 'x'}),
-        (
-          'DELETE',
-          'assets',
-          {
-            'ids': [asset],
-          },
-        ),
-        ('POST', 'trash/restore/assets', null),
-        ('POST', 'albums', {'albumName': 'x'}),
-        ('PATCH', 'albums/$id', {'albumName': 'x'}),
-        (
-          'PUT',
-          'albums/$id/assets',
-          {
-            'ids': [asset],
-          },
-        ),
-        ('DELETE', 'albums/$id', null),
-        (
-          'POST',
-          'stacks',
-          {
-            'assetIds': [asset],
-          },
-        ),
-        (
-          'POST',
-          'drime/duplicates',
-          {
-            'keep': asset,
-            'remove': [asset],
-          },
-        ),
-        ('POST', 'drime/edits', {'id': asset, 'recipe': const EditRecipe(rotation: 90).toJson()}),
-        ('POST', 'drime/backup', const <String, Object?>{}),
-      ]) {
-        final request = http.Request(method, uri('/api/$path'))..body = body == null ? '' : jsonEncode(body);
-        expect((await client.send(request)).statusCode, 403, reason: '$method $path');
-      }
-      expect(photo.trashed, isFalse);
-      expect(drime.files, hasLength(before));
     });
 
     test('copies that Drime puts elsewhere are taken away again', () async {
@@ -1988,8 +1914,8 @@ void main() {
       expect(photo.trashed, isFalse);
       expect(
         drime.files.values.where((file) => !file.trashed),
-        hasLength(before + 3),
-        reason: 'the notes, the edited picture and the folder of this phone',
+        hasLength(before + 4),
+        reason: 'the notes, the list of devices, the edited picture and the folder of this phone',
       );
       final notes = drime.named('fotos-android.json').singleWhere((file) => !file.trashed);
       expect(utf8.decode(notes.data), contains('"look":"mono"'));
@@ -2009,6 +1935,8 @@ void main() {
 
     test('the edited picture is a file in Drime, but no second photo', () async {
       photo = drime.file('IMG_1.HEIC', drime.folder('Galaxy S25', root), bytes(300, 2));
+      await device('look');
+      await device('answer', {'folder': '/Galaxy S25'});
       await server.library.refresh(force: true);
       await call({'id': id(), 'recipe': recipe.toJson()});
       await sent(1);
@@ -2727,12 +2655,9 @@ void main() {
         expect(index.store.people(), isNotEmpty, reason: 'those on this phone stay');
       });
 
-      test('nothing is sent without Wi-Fi, or from a phone that only looks', () async {
+      test('nothing is sent without Wi-Fi', () async {
         await look();
         isFree = false;
-        expect(await index.copy!.write(), false);
-        isFree = true;
-        server.library.isReadOnly = true;
         expect(await index.copy!.write(), false);
         expect(parts().where((file) => AnalysisParts.unpack(file.data)!['part'] != 1), isEmpty);
       });
@@ -2955,12 +2880,6 @@ void main() {
         expect(word(photo), true);
       });
 
-      test('a phone that only looks changes nothing', () async {
-        await client.post(uri('/api/drime/mode'), body: jsonEncode({'viewOnly': true}));
-        expect(await look({'1': true}, photo), isEmpty);
-        expect(word(photo), null);
-      });
-
       test('signing out forgets them', () async {
         await look({'1': true}, photo);
         await api.authenticationApi.logout();
@@ -2971,6 +2890,8 @@ void main() {
     test('a taken name gets a number instead of replacing the other file', () async {
       final folder = drime.folder('Galaxy S25', drime.folder('Camera uploads'));
       final other = drime.file('IMG_1.jpg', folder, [1]);
+      await device('look');
+      await device('answer', {'folder': '/Galaxy S25'});
       await backUp(phoneFile('IMG_1.jpg', [2]));
       expect(other.data, [1]);
       expect(drime.named('IMG_1 (1).jpg').single.data, [2]);
@@ -3008,10 +2929,6 @@ void main() {
 
       // a phone whose folder is older than the file
       drime.files.remove(drime.named('fotos-android.json').single.id);
-      await client.post(uri('/api/drime/mode'), body: jsonEncode({'viewOnly': true}));
-      await server.library.refresh(force: true);
-      expect(drime.named('fotos-android.json'), isEmpty);
-      await client.post(uri('/api/drime/mode'), body: jsonEncode({'viewOnly': false}));
       await server.library.refresh(force: true);
       expect(drime.named('fotos-android.json'), hasLength(1));
     });
@@ -3034,36 +2951,6 @@ void main() {
     test('a full Drive is said', () async {
       drime.failures['s3/simple/presign'] = [507, 507, 507, 507, 507];
       expect((await backUp(phoneFile('a.jpg', [1]))).last['status'], 507);
-    });
-  });
-
-  group('other phones', () {
-    test('are named, and disconnecting ends the sign-in everywhere but touches no photo', () async {
-      final root = drime.folder('Camera uploads');
-      final iphone = drime.folder('iPhone', root);
-      drime.folder('Galaxy S25', root);
-      drime.file('IMG_1.HEIC', iphone, bytes(10));
-      final answer = jsonDecode((await client.post(uri('/api/drime/devices'))).body) as Map;
-      expect(answer, {
-        'others': ['iPhone'],
-        'canDisconnect': true,
-      });
-      expect((await client.post(uri('/api/drime/disconnect'))).statusCode, 200);
-      expect(drime.authorizationEnded, isTrue);
-      expect(store.tokens, isNull);
-      expect(drime.named('IMG_1.HEIC').single.trashed, isFalse);
-    });
-
-    test('view only backs nothing up, also after a restart', () async {
-      await client.post(uri('/api/drime/mode'), body: jsonEncode({'viewOnly': true}));
-      final file = phoneFile('a.jpg', bytes(10));
-      Future<int> attempt() async =>
-          (await client.post(uri('/api/drime/backup'), body: jsonEncode({'path': file.path}))).statusCode;
-      expect(await attempt(), 403);
-      await server.stop();
-      await startServer();
-      expect(await attempt(), 403);
-      expect(drime.named('a.jpg'), isEmpty);
     });
   });
 
