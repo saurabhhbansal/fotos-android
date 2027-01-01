@@ -843,13 +843,24 @@ def access():
     if ANDROID >= 34:
         some_photos(count)
     else:
-        tap('^Allow$|^While using the app$', 20)
+        allow_storage()
     check('with access the backup goes on by itself', until(lambda: count() >= 14, 120), count())
     time.sleep(3)
     shot('access-all')
     check('and the page says nothing of access any more', find('No access to your photos|Access to some photos') is None)
     check('nothing counts as deleted after that', trashed() == in_drime_trash, trashed())
     fresh()
+
+
+def allow_storage():
+    """Android 11 and 12 ask in a dialog. Once they ask no more, the app opens its own page in the settings instead."""
+    node = wait('^Allow$|^While using the app$|^App info$', 20)
+    if node and node[0] == 'App info':
+        for permission in ('READ_EXTERNAL_STORAGE', 'ACCESS_MEDIA_LOCATION'):
+            shell(f'pm grant {APP} android.permission.{permission}')
+        back()
+    else:
+        tap('^Allow$|^While using the app$', 5)
 
 
 def some_photos(count):
