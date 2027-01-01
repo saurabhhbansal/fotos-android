@@ -392,7 +392,7 @@ void main() {
       0,
     );
     final livePhotoRecord = TaskRecord(
-      DownloadTask(taskId: 'remote-2', url: 'https://example.com', filename: 'IMG.mov', group: kDownloadGroupLivePhoto),
+      DownloadTask(taskId: 'remote-2', url: 'https://example.com', filename: 'IMG.mov', group: 'another_group'),
       TaskStatus.complete,
       1,
       0,

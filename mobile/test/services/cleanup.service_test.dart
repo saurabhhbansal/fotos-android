@@ -57,6 +57,7 @@ void main() {
       smallCopies,
       freed,
       keepPicture: (id, _) async => keptPictures.add(id),
+      isReachable: () async => true,
     );
   });
 
@@ -86,9 +87,67 @@ void main() {
         ],
       );
       when(() => freed.add(any(), hidden: any(named: 'hidden'))).thenAnswer((_) async {});
+      when(() => freed.addAhead(any(), hidden: any(named: 'hidden'))).thenAnswer((_) async => const {});
+      when(() => freed.remove(any())).thenAnswer((_) async {});
+      when(() => freed.get(any())).thenAnswer((_) async => const []);
+      when(smallCopies.partSize).thenAnswer((_) async => 500);
       when(() => localAssetRepository.getHidden(any())).thenAnswer((_) async => const {});
       when(() => freed.setCopy(any(), any())).thenAnswer((_) async {});
       when(() => freed.getEdited(any())).thenAnswer((_) async => const {});
+    });
+
+    test('nothing leaves while originals are being restored, and Hide waits without a word', () async {
+      final restoring = CleanupService(
+        localAssetRepository,
+        assetMediaRepository,
+        proof,
+        smallCopies,
+        freed,
+        isRestoring: () async => true,
+      );
+
+      await expectLater(restoring.removeStoredInDrime(['a']), throwsA(isA<DrimeException>()));
+      expect(await restoring.removeStoredInDrime(['a'], trash: false), (deleted: 0, kept: 1));
+      await restoring.makeMissingCopies();
+      verifyZeroInteractions(proof);
+      verifyZeroInteractions(assetMediaRepository);
+      verifyZeroInteractions(freed);
+    });
+
+    test('says that Drime is out of reach, not that the photos were not confirmed', () async {
+      answer([]);
+      final offline = CleanupService(
+        localAssetRepository,
+        assetMediaRepository,
+        proof,
+        smallCopies,
+        freed,
+        isReachable: () async => false,
+      );
+
+      await expectLater(offline.removeStoredInDrime(['a']), throwsA(isA<DrimeException>()));
+    });
+
+    test('after a "No" nothing more is asked', () async {
+      final ids = [for (var i = 0; i <= 10000; i++) '$i'];
+      answer(ids);
+      when(() => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash'))).thenAnswer((_) async => const []);
+
+      expect((await sut.removeStoredInDrime(ids)).deleted, 0);
+      verify(() => assetMediaRepository.deleteAll(any(), trash: true)).called(1);
+    });
+
+    test('what is noted ahead of a removal goes again when the photo stays', () async {
+      answer(['a', 'b']);
+      when(() => freed.addAhead(any(), hidden: any(named: 'hidden'))).thenAnswer((_) async => {'a', 'b'});
+      when(() => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash'))).thenAnswer((_) async => ['a']);
+
+      await sut.removeStoredInDrime(['a', 'b']);
+      verifyInOrder([
+        () => freed.addAhead(any(), hidden: null),
+        () => assetMediaRepository.deleteAll(['a', 'b'], trash: true),
+        () => freed.remove({'b'}),
+      ]);
     });
 
     test('removes only what Drime confirmed', () async {
@@ -121,6 +180,10 @@ void main() {
       verifyInOrder([
         () => smallCopies.make(assets['b']!),
         () => freed.describe({'a': 'ra', 'b': 'rb'}),
+        () => freed.addAhead(
+          any(that: predicate<Iterable<FreedAsset>>((noted) => noted.every((asset) => asset.copyDue))),
+          hidden: null,
+        ),
         () => assetMediaRepository.deleteAll(['a', 'b'], trash: true),
         () => freed.add(any(that: predicate<Iterable<FreedAsset>>((added) => added.single.remoteId == 'ra'))),
         () => localAssetRepository.deleteAssets(['a']),
@@ -426,7 +489,7 @@ void main() {
           taken: any(named: 'taken'),
           album: any(named: 'album'),
         ),
-      ).thenAnswer((_) async => true);
+      ).thenAnswer((_) async => 'saved');
     });
 
     tearDown(() => directory.deleteSync(recursive: true));
@@ -454,6 +517,22 @@ void main() {
       expect(await sut.returnUnhidden(), 0);
       verifyZeroInteractions(smallCopies);
       verify(() => freed.forget(['ra'])).called(1);
+    });
+
+    test('makes the small copies that are missing, and gives up when it keeps failing', () async {
+      final due = [
+        for (final id in ['a', 'offline', 'offline', 'offline', 'b']) taken(id, .smallCopy),
+      ];
+      final copy = (file: File('/nowhere/copy'), name: 'a (Drime preview).jpg', taken: DateTime(2026));
+      when(freed.getCopyDue).thenAnswer((_) async => due);
+      when(
+        () => smallCopies.ofEdited(any(), name: 'a.jpg', taken: DateTime(2026), edge: SmallCopies.edge),
+      ).thenAnswer((_) async => copy);
+      when(() => smallCopies.keep(copy)).thenAnswer((_) async => (id: '70', size: 1));
+
+      await sut.makeMissingCopies();
+      verify(() => freed.setCopy('a', (id: '70', size: 1))).called(1);
+      verifyNever(() => smallCopies.ofEdited(any(), name: 'b.jpg', taken: DateTime(2026), edge: SmallCopies.edge));
     });
 
     test('a photo that was freed before gets its small copy', () async {
@@ -586,6 +665,8 @@ void main() {
       when(() => localAssetRepository.deleteAssets(any())).thenAnswer((_) async {});
       when(() => freed.describe(any())).thenAnswer((_) async => const []);
       when(() => freed.add(any(), hidden: any(named: 'hidden'))).thenAnswer((_) async {});
+      when(() => freed.addAhead(any(), hidden: any(named: 'hidden'))).thenAnswer((_) async => const {});
+      when(() => freed.remove(any())).thenAnswer((_) async {});
       when(() => freed.setCopy(any(), any())).thenAnswer((_) async {});
       when(() => freed.forgetCopies(any())).thenAnswer((_) async {});
       when(() => smallCopies.ofEdited(any(), name: asset.name, taken: asset.createdAt)).thenAnswer((_) async => copy);
@@ -656,7 +737,7 @@ void main() {
       onPhone(const [], [held('old', SmallCopyState.foreign)]);
       when(
         () => smallCopies.saveOriginal(any(), name: asset.name, taken: asset.createdAt),
-      ).thenAnswer((_) async => true);
+      ).thenAnswer((_) async => 'saved');
       when(() => smallCopies.replaced([asset.id])).thenAnswer((_) async {});
       expect(await sut.showOriginal(asset), isTrue);
       verify(() => assetMediaRepository.deleteAll(['old'], trash: true)).called(1);
@@ -667,7 +748,7 @@ void main() {
       onPhone(const [], [held('old', SmallCopyState.own)]);
       when(
         () => smallCopies.saveOriginal(any(), name: asset.name, taken: asset.createdAt),
-      ).thenAnswer((_) async => true);
+      ).thenAnswer((_) async => 'saved');
       when(() => smallCopies.replaced([asset.id])).thenAnswer((_) async {});
       expect(await sut.showOriginal(asset), isFalse);
       verifyNever(() => smallCopies.replaced(any()));

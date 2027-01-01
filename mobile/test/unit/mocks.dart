@@ -39,7 +39,6 @@ class RepositoryMocks {
   final nativeApi = NativeSyncApiStub(MockNativeSyncApi());
   final assetApi = AssetApiRepositoryStub(MockAssetApiRepository());
   final assetMedia = AssetMediaRepositoryStub(MockAssetMediaRepository());
-  final download = DownloadRepositoryStub(MockDownloadRepository());
 
   RepositoryMocks() {
     resetAll();
@@ -57,7 +56,6 @@ class RepositoryMocks {
     nativeApi.reset();
     assetApi.reset();
     assetMedia.reset();
-    download.reset();
     permission.reset();
     _stubLocalAlbumRepository();
     _stubLocalAssetRepository();
@@ -66,7 +64,6 @@ class RepositoryMocks {
     _stubNativeSyncApi();
     _stubAssetApiRepository();
     _stubAssetMediaRepository();
-    _stubDownloadRepository();
     _stubTrashedAssetRepository();
     _stubPermissionRepository();
   }
@@ -108,10 +105,6 @@ class RepositoryMocks {
     when(assetMedia.deleteAll).thenAnswer((inv) async => inv.positionalArguments.first as List<String>);
     when(assetMedia.shareAssets).thenAnswer((_) async => (shared: 1, missing: 0));
     when(assetMedia.getOriginalFilename).thenAnswer((_) async => null);
-  }
-
-  void _stubDownloadRepository() {
-    when(download.downloadAllAssets).thenAnswer((_) async => const []);
   }
 
   void _stubTrashedAssetRepository() {
@@ -484,11 +477,6 @@ extension type const AssetMediaRepositoryStub(MockAssetMediaRepository api) impl
 
   Future<String?> Function() get getOriginalFilename =>
       () => api.getOriginalFilename(any());
-}
-
-extension type const DownloadRepositoryStub(MockDownloadRepository repo) implements Stub<MockDownloadRepository> {
-  Future<List<bool>> Function() get downloadAllAssets =>
-      () => repo.downloadAllAssets(any());
 }
 
 extension type const PermissionRepositoryStub(MockPermissionRepository repo) implements Stub<MockPermissionRepository> {

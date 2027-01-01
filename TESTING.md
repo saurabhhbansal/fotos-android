@@ -133,11 +133,13 @@ Top bar on **Photos**:
 ### E. Free Up Space
 1. Open your profile circle (top right) → **Free Up Space** (also available under **Settings** → **Free Up Space**).
 2. Review **Keep on device** (keeps **Favorites** by default).
-3. Under **1 Select cutoff date**, choose a preset (`30 days`, `60 days`, `90 days`, `1 year`, `2 years`, `3 years`) or **Custom date**, then tap **Continue**.
+3. Under **1 Select cutoff date**, choose how old a photo has to be (`7 days`, `30 days`, `90 days`, `1 year`, `2 years`, `All`) or a **Custom date**, then tap **Continue**. It starts at 30 days and keeps the choice.
 4. Wait for **2 Scan** to finish. It lists what the backup has already put in Drime.
 5. Review **Preview**, then tap **Move to device trash** → **Confirm** in **Remove from this device?**. Only now each photo is compared with its copy in Drime, so fewer may move than were found.
-6. On the **Success** dialog, verify the count moved and tap **Done**. To actually reclaim storage on Android, empty the system gallery's trash.
+6. On the **Success** dialog, verify the count moved and the size it names, and tap **Done**. To actually reclaim storage on Android, empty the system gallery's trash.
 7. **Check:** any photo that could not be verified byte-for-byte against Drime stays on the phone.
+8. Turn on flight mode and try again. **Check:** it says that Drime can't be reached and that nothing was removed.
+9. While **Restore originals** is running or paused, **Check:** Free Up Space and **Delete from device** remove nothing and say why.
 
 ### Favorites
 1. Mark a photo as a favorite in the phone's gallery, then open Fotos and wait for the backup.
@@ -146,9 +148,12 @@ Top bar on **Photos**:
 
 ### F. Restore originals
 1. Open your profile circle → **Settings** → **Restore originals**.
-2. Check the item counts listed per device. Notice the toggles: **Only on Wi-Fi**, **Only while charging**, and **Space to leave free 10 GB**.
+2. **Removed by Free Up Space or Hide** is switched on. Photos you deleted in the gallery yourself, and those of other devices, are listed by device and switched off. Notice the toggles: **Only on Wi-Fi**, **Only while charging**, and **Space to leave free 10 GB**.
 3. Tap **Start**, then confirm **Start** in the dialog.
-4. **Check:** backed-up photos that were only in Drime download into **`DCIM/Fotos`**. Hidden photos intentionally stay in Drime (take a photo out of **Locked Folder** to have it with the others again).
+4. **Check:** the photos download into the folder they came from, or into **`DCIM/Fotos`**. An edited photo comes back as the original with the edited picture beside it. Hidden photos intentionally stay in Drime (take a photo out of **Locked Folder** to have it with the others again).
+5. **Check:** what could not be restored is still named after the restore ended, with **Retry**.
+6. On a photo that is only in Drime, use **Download**. **Check:** the unchanged original arrives, and the message says so.
+7. Sign out after freeing photos. **Check:** the question says how many originals are only in Drime and offers **Restore originals**.
 
 ### G. Duplicates
 1. Open **Library** → **Duplicates**.

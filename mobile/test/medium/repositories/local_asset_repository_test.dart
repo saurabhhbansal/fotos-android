@@ -158,6 +158,21 @@ void main() {
       expect(result.assets.first.id, includedAsset.id);
     });
 
+    test('what came back from Drime a short while ago is left alone', () async {
+      await ctx.newAuthUser(id: userId);
+      for (final (id, daysAgo) in [('recent', 1), ('long ago', 8)]) {
+        final remote = await ctx.newRemoteAsset(ownerId: userId);
+        await ctx.newLocalAsset(id: id, checksum: remote.checksum, createdAt: beforeCutoff, updatedAt: beforeCutoff);
+        await ctx.db.freedAssetRepository.addKept([
+          remote.checksum,
+        ], at: DateTime.now().subtract(Duration(days: daysAgo)));
+      }
+
+      final result = await sut.getRemovalCandidates(userId, cutoffDate);
+
+      expect(result.assets.map((asset) => asset.id), ['long ago']);
+    });
+
     test('hidden photos are left out, also the motion part of one', () async {
       final open = await ctx.newRemoteAsset(ownerId: userId);
       final locked = await ctx.newRemoteAsset(ownerId: userId, visibility: .locked);

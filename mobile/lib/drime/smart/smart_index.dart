@@ -44,7 +44,7 @@ typedef PhonePhoto = ({
 typedef PhoneMoment = ({bool isCharging, bool isSaving, bool isHot, bool isOpen});
 
 /// Why pictures wait to be looked at
-enum SmartWait { saving, heat, charger, wifi, connection }
+enum SmartWait { saving, heat, charger, wifi, connection, restore }
 
 /// How far it is. `perPicture`: how long one takes, if known
 typedef SmartProgress = ({int all, int done, int failed, bool isWorking, SmartWait? wait, Duration? perPicture});
@@ -95,6 +95,9 @@ class SmartIndex {
   /// Whether the app knows what is in Drime. Before that, a hidden photo would look like one that is only on the phone.
   final bool Function() isSettled;
 
+  /// Originals are coming back to the phone, which has enough to do then
+  final bool Function() isResting;
+
   /// The photos that are only on this phone, by their number in the [store]
   Map<int, ({DrimeItem item, PhonePhoto photo})> _onlyHere = const {};
   bool _isAsked = false;
@@ -127,6 +130,7 @@ class SmartIndex {
     required Directory directory,
     this.now = DateTime.now,
     this.isSettled = _always,
+    this.isResting = _never,
     AnalysisCopy Function(Iterable<DrimeItem> Function() photos)? copy,
   }) : _budget = File('${directory.path}/smart-day.json') {
     this.copy = copy?.call(() => library.items.where((item) => !item.isMotion).followedBy(phoneItems))
@@ -141,6 +145,7 @@ class SmartIndex {
   }
 
   static bool _always() => true;
+  static bool _never() => false;
 
   Future<void> close() async {
     _isClosed = true;
@@ -466,6 +471,9 @@ class SmartIndex {
 
   /// Why this one has to wait; null: it is a good moment.
   Future<SmartWait?> _whyNot(DrimeItem item) async {
+    if (isResting()) {
+      return SmartWait.restore;
+    }
     final state = await phone.state();
     if (state.isSaving) {
       return SmartWait.saving;

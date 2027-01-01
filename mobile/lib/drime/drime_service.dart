@@ -467,6 +467,7 @@ class DrimeService {
                   library: server.library,
                   isFree: isFree,
                   isSettled: () => server.isSettled,
+                  isResting: () => server.isResting,
                   original: server.originalOf,
                   directory: directory,
                   copy: (photos) => AnalysisCopy(
@@ -758,6 +759,8 @@ class DrimeService {
             size: item['size'] as int,
             taken: DateTime.fromMillisecondsSinceEpoch(item['taken'] as int),
             sha256: item['sha256'] as String?,
+            isEdited: item['edited'] == true,
+            album: item['album'] as String?,
           ),
       ],
     );
@@ -845,6 +848,9 @@ class DrimeService {
     return (json['wrong'] as Map).cast<String, bool>();
   }
 
+  /// Originals are coming back to the phone, or no longer. Nothing waits for it, and nothing fails without it.
+  Future<void> rest(bool isOn) => call('rest', {'on': isOn}).then<void>((_) {}, onError: (_) {});
+
   /// The gallery has these now.
   Future<void> wroteHearts(Map<String, bool> hearts) => call('hearts', {'wrote': hearts});
 
@@ -874,18 +880,32 @@ class DrimeService {
   Future<void> keepPicture(String asset, File picture) => call('hidden-picture', {'id': asset, 'path': picture.path});
 
   /// The file as it is in Drime, or a small picture of it, or the photo as the editor left it
-  Future<void> download(String asset, File file, {bool isSmall = false, bool isEdited = false}) async {
+  /// With [resume] it goes on after what is in the file already, which an interrupted download left there.
+  Future<void> download(
+    String asset,
+    File file, {
+    bool isSmall = false,
+    bool isEdited = false,
+    bool resume = false,
+  }) async {
     final client = HttpClient();
     try {
       final request = await client.getUrl(
         site.resolve('/api/assets/$asset/${isSmall ? 'thumbnail?size=thumbnail' : 'original?edited=$isEdited'}'),
       );
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $secret');
+      final before = resume && file.existsSync() ? await file.length() : 0;
+      if (before > 0) {
+        request.headers.set(HttpHeaders.rangeHeader, 'bytes=$before-');
+      }
       final response = await request.close();
-      if (response.statusCode != HttpStatus.ok) {
+      final isRest = response.statusCode == HttpStatus.partialContent;
+      if (!isRest && response.statusCode != HttpStatus.ok) {
         throw DrimeException(response.statusCode, 'Not downloaded.');
       }
-      await response.timeout(const Duration(minutes: 2)).pipe(file.openWrite());
+      await response
+          .timeout(const Duration(minutes: 2))
+          .pipe(file.openWrite(mode: isRest ? FileMode.append : FileMode.write));
     } finally {
       client.close(force: true);
     }

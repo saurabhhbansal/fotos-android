@@ -158,6 +158,9 @@ class DrimeServer {
   /// The app has read the whole library at least once.
   bool get isSettled => _synced?.isNotEmpty ?? false;
 
+  /// Originals are being restored to the phone
+  bool isResting = false;
+
   File get _stateFile => File('${directory.path}/state.json');
 
   /// Throws a [SocketException] when [port] is taken.
@@ -391,6 +394,13 @@ class DrimeServer {
               library.hidden.setHash(hash, isHidden, now);
             }
           });
+        }
+        return _reply(request, const <String, Object?>{});
+      case 'POST /api/drime/rest':
+        // originals are coming back to the phone: looking at the photos rests meanwhile
+        isResting = (await _body(request))['on'] == true;
+        if (!isResting) {
+          unawaited(_smart?.run());
         }
         return _reply(request, const <String, Object?>{});
       case 'POST /api/drime/hidden-picture':

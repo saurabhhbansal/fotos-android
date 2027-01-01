@@ -22,6 +22,9 @@ class FreedAsset {
   final int? copySize;
   final HiddenForm? hidden;
 
+  /// A small copy is still to take its place
+  final bool copyDue;
+
   const FreedAsset({
     required this.id,
     required this.remoteId,
@@ -34,7 +37,24 @@ class FreedAsset {
     this.copyId,
     this.copySize,
     this.hidden,
+    this.copyDue = false,
   });
+
+  /// The same, with a small copy still to take its place
+  FreedAsset withCopyDue() => FreedAsset(
+    id: id,
+    remoteId: remoteId,
+    checksum: checksum,
+    name: name,
+    albumId: albumId,
+    albumName: albumName,
+    takenAt: takenAt,
+    freedAt: freedAt,
+    copyId: copyId,
+    copySize: copySize,
+    hidden: hidden,
+    copyDue: true,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -49,9 +69,22 @@ class FreedAsset {
       other.freedAt == freedAt &&
       other.copyId == copyId &&
       other.copySize == copySize &&
-      other.hidden == hidden;
+      other.hidden == hidden &&
+      other.copyDue == copyDue;
 
   @override
-  int get hashCode =>
-      Object.hash(id, remoteId, checksum, name, albumId, albumName, takenAt, freedAt, copyId, copySize, hidden);
+  int get hashCode => Object.hash(
+    id,
+    remoteId,
+    checksum,
+    name,
+    albumId,
+    albumName,
+    takenAt,
+    freedAt,
+    copyId,
+    copySize,
+    hidden,
+    copyDue,
+  );
 }

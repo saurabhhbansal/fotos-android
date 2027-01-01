@@ -7,6 +7,7 @@ import 'package:immich_mobile/providers/backup/backup_album.provider.dart';
 import 'package:immich_mobile/providers/backup/phone_watch.provider.dart';
 import 'package:immich_mobile/providers/backup/photo_access.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/restore.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/services/backup_gate.dart';
 
@@ -43,6 +44,9 @@ final backupStatusProvider = FutureProvider.autoDispose<BackupStatus>((ref) asyn
   final scope = ref.watch(backupScopeProvider);
   final needsSignIn = ref.watch(reconnectProvider);
   final gate = ref.watch(backupGateProvider);
+  if (ref.exists(restoreProvider)) {
+    ref.watch(isRestoreBusyProvider);
+  }
   final phone = ref.watch(connectivityApiProvider);
   final (isRunning, stopped, left) = ref.watch(
     backupProvider.select((state) => (state.isRunning, state.stopped, state.remainderCount)),

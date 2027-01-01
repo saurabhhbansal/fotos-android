@@ -92,6 +92,7 @@ class _PeopleSettingsState extends State<PeopleSettings> {
       SmartWait.charger => t.looking_wait_charger,
       SmartWait.wifi => t.looking_wait_wifi,
       SmartWait.connection => t.looking_wait_connection,
+      SmartWait.restore => t.backup_wait_restore,
       null => t.looking_later,
     };
   }

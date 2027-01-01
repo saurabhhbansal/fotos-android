@@ -13,8 +13,11 @@ part 'cleanup.provider.freezed.dart';
 
 @freezed
 abstract class CleanupState with _$CleanupState {
+  const CleanupState._();
+
   const factory CleanupState({
-    DateTime? selectedDate,
+    /// How old a photo has to be, in days; 0: all of them
+    @Default(30) int cutoffDays,
     @Default([]) List<LocalAsset> assetsToDelete,
     @Default(0) int totalBytes,
     @Default(false) bool isScanning,
@@ -27,6 +30,9 @@ abstract class CleanupState with _$CleanupState {
     @Default(true) bool smallCopies,
     @Default({}) Set<String> keepAlbumIds,
   }) = _CleanupState;
+
+  /// What is older than this may leave the phone
+  DateTime get cutoffDate => DateTime.now().subtract(Duration(days: cutoffDays));
 }
 
 final cleanupProvider = StateNotifierProvider<CleanupNotifier, CleanupState>((ref) {
@@ -51,24 +57,19 @@ class CleanupNotifier extends StateNotifier<CleanupState> {
     final keepFavorites = cleanup.keepFavorites;
     final keepMediaType = cleanup.keepMediaType;
     final keepAlbumIds = cleanup.keepAlbumIds.toSet();
-    final cutoffDaysAgo = cleanup.cutoffDaysAgo;
-    final selectedDate = cutoffDaysAgo >= 0 ? DateTime.now().subtract(Duration(days: cutoffDaysAgo)) : null;
 
     state = state.copyWith(
       keepFavorites: keepFavorites,
       smallCopies: cleanup.smallCopies,
       keepMediaType: keepMediaType,
       keepAlbumIds: keepAlbumIds,
-      selectedDate: selectedDate,
+      cutoffDays: cleanup.cutoffDaysAgo,
     );
   }
 
-  void setSelectedDate(DateTime? date) {
-    state = state.copyWith(selectedDate: date, assetsToDelete: []);
-    if (date != null) {
-      final daysAgo = DateTime.now().difference(date).inDays;
-      unawaited(_settingsRepository.write(.cleanupCutoffDaysAgo, daysAgo));
-    }
+  void setCutoffDays(int days) {
+    state = state.copyWith(cutoffDays: days, assetsToDelete: []);
+    unawaited(_settingsRepository.write(.cleanupCutoffDaysAgo, days));
   }
 
   void setKeepMediaType(AssetKeepType keepMediaType) {
@@ -128,7 +129,7 @@ class CleanupNotifier extends StateNotifier<CleanupState> {
   }
 
   Future<void> scanAssets() async {
-    if (_userId == null || state.selectedDate == null) {
+    if (_userId == null) {
       return;
     }
 
@@ -136,7 +137,7 @@ class CleanupNotifier extends StateNotifier<CleanupState> {
     try {
       final result = await _cleanupService.getRemovalCandidates(
         _userId,
-        state.selectedDate!,
+        state.cutoffDate,
         keepMediaType: state.keepMediaType,
         keepFavorites: state.keepFavorites,
         keepAlbumIds: state.keepAlbumIds,
@@ -149,16 +150,19 @@ class CleanupNotifier extends StateNotifier<CleanupState> {
     }
   }
 
-  Future<({int deleted, int kept})> deleteAssets() async {
+  /// `bytes`: the room that what left took
+  Future<({int deleted, int kept, int bytes})> deleteAssets() async {
     if (state.assetsToDelete.isEmpty) {
-      return (deleted: 0, kept: 0);
+      return (deleted: 0, kept: 0, bytes: 0);
     }
 
     state = state.copyWith(isDeleting: true, checked: 0);
+    var bytes = 0;
     try {
-      final result = await _cleanupService.removeStoredInDrime(
+      final (:deleted, :kept) = await _cleanupService.removeStoredInDrime(
         state.assetsToDelete.map((a) => a.id).toList(),
         smallCopies: state.smallCopies,
+        onFreed: (size) => bytes += size,
         progress: (done, _) {
           if (mounted) {
             state = state.copyWith(checked: done);
@@ -168,7 +172,7 @@ class CleanupNotifier extends StateNotifier<CleanupState> {
 
       state = state.copyWith(assetsToDelete: [], isDeleting: false);
 
-      return result;
+      return (deleted: deleted, kept: kept, bytes: bytes);
     } catch (e) {
       state = state.copyWith(isDeleting: false);
       rethrow;
@@ -177,6 +181,6 @@ class CleanupNotifier extends StateNotifier<CleanupState> {
 
   void reset() {
     // Only reset transient state, keep the persisted filter settings
-    state = state.copyWith(selectedDate: null, assetsToDelete: [], isScanning: false, isDeleting: false);
+    state = state.copyWith(assetsToDelete: [], isScanning: false, isDeleting: false);
   }
 }

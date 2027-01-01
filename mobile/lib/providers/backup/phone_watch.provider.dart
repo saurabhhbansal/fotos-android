@@ -8,6 +8,7 @@ import 'package:immich_mobile/providers/app_life_cycle.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/restore.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/backup_gate.dart';
@@ -54,6 +55,12 @@ class PhoneWatch implements PhoneEvents {
     );
     _ref.listen(currentUserProvider.select((user) => user?.id), (_, _) => _plan());
     _ref.listen(reconnectProvider, (_, _) => _sendShared());
+    // what rested while originals came back goes on
+    _ref.listen(isRestoreBusyProvider, (wasBusy, isBusy) {
+      if (wasBusy == true && !isBusy) {
+        goOn(isAtOnce: true);
+      }
+    });
     _ref.listen(appConfigProvider.select((config) => config.backup), (before, now) {
       if (before?.enabled != now.enabled) {
         _plan();

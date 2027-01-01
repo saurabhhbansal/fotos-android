@@ -54,6 +54,7 @@ class BackupStatusCard extends ConsumerWidget {
       .waiting => (
         t.backup_left(count: left),
         switch (status.wait) {
+          .restore => t.backup_wait_restore,
           .connection => t.backup_wait_connection,
           .charger => t.backup_wait_charger,
           .wifi => status.isSavingData ? t.backup_wait_data_saver : t.backup_wait_wifi,

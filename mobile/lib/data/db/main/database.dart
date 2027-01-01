@@ -25,6 +25,7 @@ import 'package:immich_mobile/data/db/main/table/local/backup_issue.dart';
 import 'package:immich_mobile/data/db/main/table/local/former_album_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/freed_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/hidden_here.dart';
+import 'package:immich_mobile/data/db/main/table/local/kept_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/likely_same_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/linked_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/phone_detail.dart';
@@ -103,6 +104,7 @@ import 'package:sqlite_async/sqlite_async.dart';
     BackupIssueEntity,
     LikelySameAssetEntity,
     HiddenHereEntity,
+    KeptAssetEntity,
     AlbumWishEntity,
     WaitingCaptionEntity,
     LinkedAssetEntity,
@@ -191,7 +193,7 @@ class Drift extends $Drift {
   }
 
   @override
-  int get schemaVersion => 46;
+  int get schemaVersion => 47;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -477,6 +479,10 @@ class Drift extends $Drift {
                   await m.drop(view);
                   await m.create(view);
                 }
+              },
+              from46To47: (m, v47) async {
+                await m.create(v47.keptAssetEntity);
+                await m.addColumn(v47.freedAssetEntity, v47.freedAssetEntity.copyDue);
               },
             ),
           );

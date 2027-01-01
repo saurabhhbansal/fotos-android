@@ -18,8 +18,11 @@ class RestoreSettings extends ConsumerStatefulWidget {
 }
 
 class _RestoreSettingsState extends ConsumerState<RestoreSettings> {
-  /// null: this phone only
-  Set<String>? _devices;
+  /// Whether what this app took off the phone comes back
+  bool _withFreed = true;
+
+  /// Folders of devices whose other photos come back as well
+  Set<String> _devices = const {};
 
   @override
   void dispose() {
@@ -27,15 +30,25 @@ class _RestoreSettingsState extends ConsumerState<RestoreSettings> {
     super.dispose();
   }
 
-  Future<void> _start(RestoreOriginals restore, RestoreOverview overview, Set<String> devices) async {
-    final chosen = overview.devices.entries.where((device) => devices.contains(device.key));
-    final count = chosen.fold(0, (sum, device) => sum + device.value.count);
-    final bytes = chosen.fold(0, (sum, device) => sum + device.value.bytes);
+  /// How much the choice brings back
+  RestoreAmount _chosen(RestoreOverview overview) {
+    final amounts = [
+      if (_withFreed) overview.freed,
+      for (final MapEntry(:key, :value) in overview.devices.entries)
+        if (_devices.contains(key)) value,
+    ];
+    return (
+      count: amounts.fold(0, (sum, amount) => sum + amount.count),
+      bytes: amounts.fold(0, (sum, amount) => sum + amount.bytes),
+    );
+  }
+
+  Future<void> _start(RestoreOriginals restore, RestoreAmount chosen) async {
     final isSure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(context.t.restore_originals),
-        content: Text(context.t.restore_confirm(count: count, space: formatBytes(bytes))),
+        content: Text(context.t.restore_confirm(count: chosen.count, space: formatBytes(chosen.bytes))),
         actions: [
           TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(context.t.cancel)),
           TextButton(onPressed: () => Navigator.of(context).pop(true), child: Text(context.t.restore_start)),
@@ -43,7 +56,7 @@ class _RestoreSettingsState extends ConsumerState<RestoreSettings> {
       ),
     );
     if (isSure == true) {
-      unawaited(restore.start(devices));
+      unawaited(restore.start(_devices, withFreed: _withFreed));
     }
   }
 
@@ -104,36 +117,67 @@ class _RestoreSettingsState extends ConsumerState<RestoreSettings> {
           ),
       ];
     }
-    final devices = _devices ?? {if (overview.own.isNotEmpty) overview.own};
-    final count = overview.devices.entries
-        .where((device) => devices.contains(device.key))
-        .fold(0, (sum, device) => sum + device.value.count);
+    final chosen = _chosen(overview);
+    final isAnythingMissing = overview.freed.count > 0 || overview.devices.values.any((amount) => amount.count > 0);
+
+    String nameOf(String device) => device.isEmpty ? context.t.restore_no_folder : overview.names[device] ?? device;
 
     return [
       if (restore.state.finished != null && restore.state.done > 0)
         _Text(context.t.restore_finished(count: restore.state.done)),
-      for (final MapEntry(key: name, :value) in overview.devices.entries)
-        CheckboxListTile(
-          title: Text(
-            name == overview.own && name.isNotEmpty
-                ? context.t.restore_this_phone(name: overview.names[name] ?? name)
-                : (name.isEmpty ? context.t.restore_no_folder : overview.names[name] ?? name),
-          ),
-          subtitle: Text('${context.t.items_count(count: value.count)} • ${formatBytes(value.bytes)}'),
-          value: devices.contains(name),
-          onChanged: (isIn) =>
-              setState(() => _devices = isIn == true ? {...devices, name} : ({...devices}..remove(name))),
+      if (overview.problems > 0) ...[
+        _Text(context.t.restore_problems(count: overview.problems)),
+        Center(
+          child: TextButton(onPressed: () => unawaited(restore.retry()), child: Text(context.t.retry)),
         ),
+      ],
+      if (overview.freed.count > 0)
+        _Choice(
+          title: context.t.restore_freed,
+          amount: overview.freed,
+          isChosen: _withFreed,
+          onChanged: (isIn) => setState(() => _withFreed = isIn),
+        ),
+      if (!overview.knowsFreed && overview.devices.values.any((amount) => amount.count > 0))
+        _Text(context.t.restore_unknown_freed),
+      for (final MapEntry(key: device, :value) in overview.devices.entries)
+        if (value.count > 0)
+          _Choice(
+            title: device == overview.own && device.isNotEmpty
+                ? context.t.restore_deleted_here(name: nameOf(device))
+                : nameOf(device),
+            amount: value,
+            isChosen: _devices.contains(device),
+            onChanged: (isIn) =>
+                setState(() => _devices = isIn ? {..._devices, device} : ({..._devices}..remove(device))),
+          ),
       if (overview.hidden > 0) _Text(context.t.restore_hidden(count: overview.hidden)),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
         child: FilledButton(
-          onPressed: count == 0 ? null : () => _start(restore, overview, devices),
-          child: Text(count == 0 ? context.t.restore_nothing : context.t.restore_start),
+          onPressed: chosen.count == 0 ? null : () => _start(restore, chosen),
+          child: Text(isAnythingMissing ? context.t.restore_start : context.t.restore_nothing),
         ),
       ),
     ];
   }
+}
+
+class _Choice extends StatelessWidget {
+  final String title;
+  final RestoreAmount amount;
+  final bool isChosen;
+  final ValueChanged<bool> onChanged;
+
+  const _Choice({required this.title, required this.amount, required this.isChosen, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => CheckboxListTile(
+    title: Text(title),
+    subtitle: Text('${context.t.items_count(count: amount.count)} • ${formatBytes(amount.bytes)}'),
+    value: isChosen,
+    onChanged: (value) => onChanged(value ?? false),
+  );
 }
 
 class _Text extends StatelessWidget {

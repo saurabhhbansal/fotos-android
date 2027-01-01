@@ -15,6 +15,7 @@ import 'package:immich_mobile/data/db/main/table/local/phone_detail.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/utils/same_photo.dart';
+import 'package:immich_mobile/infrastructure/repositories/freed_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.drift.dart';
 import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 
@@ -662,6 +663,21 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
           whereClause & _db.localAssetEntity.isFavorite.equals(false) & _db.remoteAssetEntity.isFavorite.equals(false);
     }
 
+    // what came back from Drime, or was changed since, just now
+    final (kept, local) = (_db.keptAssetEntity, _db.localAssetEntity);
+    final since = DateTime.now().subtract(FreedAssetRepository.rest);
+    whereClause =
+        whereClause &
+        notExistsQuery(
+          kept.selectOnly()
+            ..addColumns([kept.checksum])
+            ..where(
+              kept.accountId.equals(userId) &
+                  (kept.checksum.equalsExp(local.checksum) | kept.checksum.equalsExp(local.previousChecksum)) &
+                  (kept.keptAt.isBiggerThanValue(since) | local.updatedAt.isBiggerThanValue(since)),
+            ),
+        );
+
     query.where(whereClause);
 
     final rows = await query.get();
@@ -716,9 +732,7 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     final other = _db.alias(local, 'other');
     final query = local.selectOnly()
       ..addColumns([local.id])
-      ..join([
-        innerJoin(other, other.checksum.equalsExp(local.previousChecksum) & other.id.equalsExp(local.id).not()),
-      ])
+      ..join([innerJoin(other, other.checksum.equalsExp(local.previousChecksum) & other.id.equalsExp(local.id).not())])
       ..where(local.id.equals(id))
       ..limit(1);
     return await query.getSingleOrNull() != null;

@@ -13,6 +13,7 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/cleanup.provider.dart';
 import 'package:immich_mobile/providers/haptic_feedback.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/restore.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/bytes_units.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
@@ -62,11 +63,7 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
       return CleanupStep.delete;
     }
 
-    if (state.selectedDate != null) {
-      return CleanupStep.scan;
-    }
-
-    return CleanupStep.selectDate;
+    return CleanupStep.scan;
   }
 
   void _goToScanStep() {
@@ -75,41 +72,24 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
     unawaited(_scanAssets());
   }
 
-  void _setPresetDate(int daysAgo) {
+  void _setCutoffDays(int days) {
     ref.read(hapticFeedbackProvider.notifier).mediumImpact();
-    final date = DateTime.now().subtract(Duration(days: daysAgo));
-    ref.read(cleanupProvider.notifier).setSelectedDate(date);
+    ref.read(cleanupProvider.notifier).setCutoffDays(days);
     setState(() => _hasScanned = false);
   }
 
-  bool _isPresetSelected(int? daysAgo) {
-    final state = ref.read(cleanupProvider);
-    if (state.selectedDate == null) {
-      return false;
-    }
-
-    final expectedDate = daysAgo != null ? DateTime.now().subtract(Duration(days: daysAgo)) : DateTime(2000);
-
-    // Check if dates match (ignoring time component)
-    return state.selectedDate!.year == expectedDate.year &&
-        state.selectedDate!.month == expectedDate.month &&
-        state.selectedDate!.day == expectedDate.day;
-  }
-
   Future<void> _selectDate() async {
-    final state = ref.read(cleanupProvider);
     ref.read(hapticFeedbackProvider.notifier).mediumImpact();
 
     final DateTime? picked = await showDatePicker(
       context: context,
-      initialDate: state.selectedDate ?? DateTime.now(),
+      initialDate: ref.read(cleanupProvider).cutoffDate,
       firstDate: DateTime(2000),
       lastDate: DateTime.now(),
     );
 
     if (picked != null && context.mounted) {
-      ref.read(cleanupProvider.notifier).setSelectedDate(picked);
-      setState(() => _hasScanned = false);
+      _setCutoffDays(DateTime.now().difference(picked).inDays);
     }
   }
 
@@ -141,7 +121,7 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
   Future<void> _deleteAssets() async {
     final state = ref.read(cleanupProvider);
 
-    if (state.assetsToDelete.isEmpty || state.selectedDate == null) {
+    if (state.assetsToDelete.isEmpty) {
       return;
     }
 
@@ -149,7 +129,7 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) =>
-          _DeleteConfirmationDialog(assetCount: state.assetsToDelete.length, cutoffDate: state.selectedDate!),
+          _DeleteConfirmationDialog(assetCount: state.assetsToDelete.length, cutoffDate: state.cutoffDate),
     );
 
     if (confirmed != true || !context.mounted) {
@@ -158,8 +138,9 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
 
     final int deleted;
     final int kept;
+    final int bytes;
     try {
-      (:deleted, :kept) = await ref.read(cleanupProvider.notifier).deleteAssets();
+      (:deleted, :kept, :bytes) = await ref.read(cleanupProvider.notifier).deleteAssets();
     } catch (error, stack) {
       handleError(error, stack: stack, description: "Failed to free up space");
       return;
@@ -170,7 +151,7 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
 
       await showDialog<void>(
         context: context,
-        builder: (ctx) => _DeleteSuccessDialog(deletedCount: deleted, keptCount: kept),
+        builder: (ctx) => _DeleteSuccessDialog(deletedCount: deleted, keptCount: kept, freedBytes: bytes),
       );
 
       if (mounted) {
@@ -196,7 +177,8 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(cleanupProvider);
-    final hasDate = state.selectedDate != null;
+    // (nothing leaves the phone while originals are on their way back to it)
+    final isRestoring = ref.watch(restoreProvider).valueOrNull?.state.isActive ?? false;
     final hasAssets = _hasScanned && state.assetsToDelete.isNotEmpty;
     final subtitleStyle = context.textTheme.bodyMedium!.copyWith(
       color: context.textTheme.bodyMedium!.color!.withAlpha(215),
@@ -230,12 +212,8 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
       }
     }
 
-    final step1State = hasDate ? StepState.complete : StepState.indexed;
-    final step2State = hasAssets
-        ? StepState.complete
-        : hasDate
-        ? StepState.indexed
-        : StepState.disabled;
+    const step1State = StepState.complete;
+    final step2State = hasAssets ? StepState.complete : StepState.indexed;
     final step3State = hasAssets ? StepState.indexed : StepState.disabled;
 
     final hasKeepSettings =
@@ -415,6 +393,14 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
                 ),
               ),
             ),
+            if (isRestoring)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Text(
+                  context.t.cleanup_restoring,
+                  style: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.error),
+                ),
+              ),
             const SizedBox(height: 8),
 
             Stepper(
@@ -440,15 +426,15 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
                           : context.colorScheme.onSurface,
                     ),
                   ),
-                  subtitle: hasDate
-                      ? Text(
-                          DateFormat.yMMMd(resolvedDateTimeLocale()).format(state.selectedDate!),
-                          style: context.textTheme.bodyMedium?.copyWith(
-                            color: context.colorScheme.primary,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        )
-                      : null,
+                  subtitle: Text(
+                    state.cutoffDays == 0
+                        ? context.t.all
+                        : DateFormat.yMMMd(resolvedDateTimeLocale()).format(state.cutoffDate),
+                    style: context.textTheme.bodyMedium?.copyWith(
+                      color: context.colorScheme.primary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                   content: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -462,44 +448,20 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
                         crossAxisSpacing: 8,
                         childAspectRatio: 1.4,
                         children: [
-                          _DatePresetCard(
-                            value: '30',
-                            unit: context.t.cutoff_day(count: 30),
-                            onTap: () => _setPresetDate(30),
-                            isSelected: _isPresetSelected(30),
-                          ),
-                          _DatePresetCard(
-                            value: '60',
-                            unit: context.t.cutoff_day(count: 60),
-
-                            onTap: () => _setPresetDate(60),
-                            isSelected: _isPresetSelected(60),
-                          ),
-                          _DatePresetCard(
-                            value: '90',
-                            unit: context.t.cutoff_day(count: 90),
-
-                            onTap: () => _setPresetDate(90),
-                            isSelected: _isPresetSelected(90),
-                          ),
-                          _DatePresetCard(
-                            value: '1',
-                            unit: context.t.cutoff_year(count: 1),
-                            onTap: () => _setPresetDate(365),
-                            isSelected: _isPresetSelected(365),
-                          ),
-                          _DatePresetCard(
-                            value: '2',
-                            unit: context.t.cutoff_year(count: 2),
-                            onTap: () => _setPresetDate(730),
-                            isSelected: _isPresetSelected(730),
-                          ),
-                          _DatePresetCard(
-                            value: '3',
-                            unit: context.t.cutoff_year(count: 3),
-                            onTap: () => _setPresetDate(1095),
-                            isSelected: _isPresetSelected(1095),
-                          ),
+                          for (final (days, value, unit) in [
+                            (7, '7', context.t.cutoff_day(count: 7)),
+                            (30, '30', context.t.cutoff_day(count: 30)),
+                            (90, '90', context.t.cutoff_day(count: 90)),
+                            (365, '1', context.t.cutoff_year(count: 1)),
+                            (730, '2', context.t.cutoff_year(count: 2)),
+                            (0, '∞', context.t.all),
+                          ])
+                            _DatePresetCard(
+                              value: value,
+                              unit: unit,
+                              onTap: () => _setCutoffDays(days),
+                              isSelected: state.cutoffDays == days,
+                            ),
                         ],
                       ),
                       const SizedBox(height: 16),
@@ -511,7 +473,7 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
                       ),
                       const SizedBox(height: 16),
                       ElevatedButton.icon(
-                        onPressed: hasDate ? _goToScanStep : null,
+                        onPressed: _goToScanStep,
                         icon: const Icon(Icons.arrow_forward),
                         label: Text(context.t.continue$),
                         style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 48)),
@@ -614,7 +576,7 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
                       ],
                     ],
                   ),
-                  isActive: hasDate,
+                  isActive: true,
                   state: step2State,
                 ),
 
@@ -647,7 +609,7 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
                               Text(
                                 context.t.cleanup_step4_summary(
                                   count: state.assetsToDelete.length,
-                                  date: DateFormat.yMMMd(resolvedDateTimeLocale()).format(state.selectedDate!),
+                                  date: DateFormat.yMMMd(resolvedDateTimeLocale()).format(state.cutoffDate),
                                 ),
                                 style: context.textTheme.labelLarge?.copyWith(fontSize: 15),
                               ),
@@ -663,7 +625,7 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
                       ),
                       const SizedBox(height: 12),
                       ElevatedButton.icon(
-                        onPressed: state.isDeleting ? null : _deleteAssets,
+                        onPressed: state.isDeleting || isRestoring ? null : _deleteAssets,
                         icon: state.isDeleting
                             ? const SizedBox(
                                 width: 20,
@@ -735,8 +697,9 @@ class _DeleteConfirmationDialog extends StatelessWidget {
 class _DeleteSuccessDialog extends StatelessWidget {
   final int deletedCount;
   final int keptCount;
+  final int freedBytes;
 
-  const _DeleteSuccessDialog({required this.deletedCount, required this.keptCount});
+  const _DeleteSuccessDialog({required this.deletedCount, required this.keptCount, required this.freedBytes});
 
   @override
   Widget build(BuildContext context) {
@@ -751,6 +714,8 @@ class _DeleteSuccessDialog extends StatelessWidget {
             style: context.textTheme.labelLarge?.copyWith(fontSize: 16),
             textAlign: TextAlign.center,
           ),
+          if (freedBytes > 0)
+            Text(context.t.cleanup_freed(space: formatBytes(freedBytes)), textAlign: TextAlign.center),
           if (keptCount > 0) ...[
             const SizedBox(height: 16),
             Text(

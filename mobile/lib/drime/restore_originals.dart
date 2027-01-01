@@ -6,8 +6,18 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
 
-/// A file in Drime. `sha256` is null when Drime was sent none.
-typedef RestoreItem = ({String id, String name, String device, int size, DateTime taken, String? sha256});
+/// A file in Drime. `sha256` is null when Drime was sent none. `isEdited`: it was edited in the app. `album`: the folder
+/// it lies in below that of its device, if any
+typedef RestoreItem = ({
+  String id,
+  String name,
+  String device,
+  int size,
+  DateTime taken,
+  String? sha256,
+  bool isEdited,
+  String? album,
+});
 
 /// What waits for something else before the restore goes on
 enum RestoreWait { charger, wifi, connection, permission }
@@ -26,14 +36,18 @@ abstract interface class RestorePlace {
 
   Future<String?> hash(String localId);
 
-  /// Writes the original to [file].
-  Future<void> download(String id, File file);
+  /// The items whose original this app took off the phone
+  Future<Set<String>> originalsTaken();
 
-  /// Into the phone's photos. Returns its ID there.
-  Future<String?> save(File file, String name, DateTime taken);
+  /// Writes the original to [file]. With [resume] it goes on after what is in the file already.
+  Future<void> download(String id, File file, {required bool resume});
 
-  /// The original of this item is back: its small copy goes, unless it was edited since.
-  Future<void> dropSmallCopy(String id);
+  /// Into the phone's photos, in the folder it came from. Returns its ID there.
+  Future<String?> save(File file, RestoreItem item);
+
+  /// The original of [item] is on the phone again, as the photo [localId]: its small copy goes, unless it was edited
+  /// since, and the edit made in the app is put beside it. [checksum]: of the original, as the app keeps it
+  Future<void> cameBack(RestoreItem item, String localId, String checksum);
 
   /// Is this photo still there?
   Future<bool> has(String localId);
@@ -52,6 +66,12 @@ class RestoreState {
 
   /// Folders in "Camera uploads" whose photos come back
   final Set<String> devices;
+
+  /// Whether the photos this app took off the phone come back
+  final bool withFreed;
+
+  /// The items that could not be brought back in the last run that got to the end
+  final Set<String> problems;
   final int done;
   final int doneBytes;
   final int keepGB;
@@ -70,6 +90,8 @@ class RestoreState {
     this.isActive = false,
     this.isPaused = false,
     this.devices = const {},
+    this.withFreed = true,
+    this.problems = const {},
     this.done = 0,
     this.doneBytes = 0,
     this.keepGB = 10,
@@ -84,6 +106,8 @@ class RestoreState {
     bool? isActive,
     bool? isPaused,
     Set<String>? devices,
+    bool? withFreed,
+    Set<String>? problems,
     int? done,
     int? doneBytes,
     int? keepGB,
@@ -96,6 +120,8 @@ class RestoreState {
     isActive: isActive ?? this.isActive,
     isPaused: isPaused ?? this.isPaused,
     devices: devices ?? this.devices,
+    withFreed: withFreed ?? this.withFreed,
+    problems: problems ?? this.problems,
     done: done ?? this.done,
     doneBytes: doneBytes ?? this.doneBytes,
     keepGB: keepGB ?? this.keepGB,
@@ -110,6 +136,8 @@ class RestoreState {
     isActive: json['active'] == true,
     isPaused: json['paused'] == true,
     devices: {...?(json['devices'] as List?)?.cast<String>()},
+    withFreed: json['freed'] != false,
+    problems: {...?(json['problems'] as List?)?.cast<String>()},
     done: json['done'] as int? ?? 0,
     doneBytes: json['doneBytes'] as int? ?? 0,
     keepGB: max(RestoreRules.keepChoices.first, json['keepGB'] as int? ?? 10),
@@ -124,6 +152,8 @@ class RestoreState {
     'active': isActive,
     'paused': isPaused,
     'devices': devices.toList(),
+    'freed': withFreed,
+    'problems': problems.toList(),
     'done': done,
     'doneBytes': doneBytes,
     'keepGB': keepGB,
@@ -141,9 +171,18 @@ abstract final class RestoreRules {
   /// Space to leave free, in GB: the first is the least there is
   static const keepChoices = [5, 10, 20, 50];
 
+  /// What "Download" leaves free
+  static const downloadMargin = gigabyte ~/ 2;
+
+  /// A file of this size goes on after an interruption, instead of starting again
+  static const resumeFrom = 64 * 1000 * 1000;
+
   /// A photo is on the phone twice for a moment: the file from Drime, and what goes into the photos.
   static bool fits(int size, {required int free, required int onTheWay, required int keepGB}) =>
       free - 2 * onTheWay - 2 * size >= keepGB * gigabyte;
+
+  /// The same for photos that somebody asks for one by one
+  static bool fitsDownload(int size, {required int free}) => free - 2 * size >= downloadMargin;
 
   /// What is not on this phone, newest first; the same content only once
   static List<RestoreItem> missing(Iterable<RestoreItem> items, Set<String> onPhone) {
@@ -157,16 +196,29 @@ abstract final class RestoreRules {
   }
 }
 
+typedef RestoreAmount = ({int count, int bytes});
+
+/// What is to bring back. `freed`: the photos this app took off the phone. `devices`: everything else, by the folder of
+/// the device: deleted on the phone by hand, or taken on another one. `knowsFreed`: whether anything is known of what
+/// left this phone (nothing after the app was installed again). `problems`: how many of the last run are still missing
 typedef RestoreOverview = ({
   String own,
   Map<String, String> names,
   int hidden,
-  Map<String, ({int count, int bytes})> devices,
+  RestoreAmount freed,
+  Map<String, RestoreAmount> devices,
+  bool knowsFreed,
+  int problems,
 });
+
+/// [saved] are on the phone now. `isShort`: nothing was loaded, as it doesn't all fit.
+typedef BringResult = ({int saved, int failed, bool isShort});
 
 /// "Restore Originals": brings back what is only in Drime, for somebody who stops using the app or changes phones.
 ///
 /// - Nothing is deleted, neither in Drime nor on the phone.
+/// - What this app took off the phone comes back unless somebody says no. What was deleted by hand or is from another
+///   device comes only if its folder is chosen.
 /// - A photo counts once the file from Drime had the right bytes, Android took it, and hands out the same bytes.
 /// - Hidden photos stay in Drime: on the phone every app could see them.
 /// - It goes on while the app is open; what is left to do is looked up anew each time, so it can stop at any moment.
@@ -185,6 +237,9 @@ class RestoreOriginals {
   bool _isStopping = false;
   Timer? _again;
   Future<void>? _run;
+
+  /// Single photos are being brought back ([bring]); the restore waits for them
+  Future<void>? _bringing;
 
   /// This run
   int left = 0;
@@ -206,6 +261,9 @@ class RestoreOriginals {
   RestoreState get state => _state;
   bool get isRunning => _isRunning;
 
+  /// Photos are coming in now: the phone is busy with that, and nothing leaves it
+  bool get isBusy => _isRunning && waitsFor == null;
+
   DateTime _written = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// [isStep]: one of thousands, which need not all be written
@@ -223,21 +281,90 @@ class RestoreOriginals {
 
   Future<RestoreOverview> overview() async {
     final (:own, :names, :hidden, :items) = await _place.inDrime();
-    final devices = <String, ({int count, int bytes})>{if (own.isNotEmpty) own: (count: 0, bytes: 0)};
+    final taken = await _place.originalsTaken();
+    var freed = (count: 0, bytes: 0);
+    var problems = 0;
+    final devices = <String, RestoreAmount>{if (own.isNotEmpty) own: (count: 0, bytes: 0)};
     for (final item in RestoreRules.missing(items, await _place.onPhone())) {
       // back already, only not read by the app so far
       if (_state.saved[item.id] case final id? when await _place.has(id)) {
         continue;
       }
-      final before = devices[item.device] ?? (count: 0, bytes: 0);
-      devices[item.device] = (count: before.count + 1, bytes: before.bytes + item.size);
+      if (_state.problems.contains(item.id)) {
+        problems++;
+      }
+      if (taken.contains(item.id)) {
+        freed = (count: freed.count + 1, bytes: freed.bytes + item.size);
+      } else {
+        final before = devices[item.device] ?? (count: 0, bytes: 0);
+        devices[item.device] = (count: before.count + 1, bytes: before.bytes + item.size);
+      }
     }
-    return (own: own, names: names, hidden: hidden, devices: devices);
+    return (
+      own: own,
+      names: names,
+      hidden: hidden,
+      freed: freed,
+      devices: devices,
+      knowsFreed: taken.isNotEmpty,
+      problems: problems,
+    );
   }
 
-  Future<void> start(Set<String> devices) {
-    _set(_state.copyWith(isActive: true, isPaused: false, devices: devices, done: 0, doneBytes: 0));
+  Future<void> start(Set<String> devices, {bool withFreed = true}) {
+    _set(
+      _state.copyWith(
+        isActive: true,
+        isPaused: false,
+        devices: devices,
+        withFreed: withFreed,
+        problems: const {},
+        done: 0,
+        doneBytes: 0,
+      ),
+    );
     return kick();
+  }
+
+  /// The same choice once more, for what failed
+  Future<void> retry() => start(_state.devices, withFreed: _state.withFreed);
+
+  /// Brings back just these items, as "Download" asks for, whatever the restore is set to. A restore under way waits.
+  Future<BringResult> bring(
+    Set<String> ids, {
+    void Function(int done, int total)? progress,
+    bool Function()? isCancelled,
+  }) async {
+    final before = _bringing;
+    final done = Completer<void>();
+    _bringing = done.future;
+    try {
+      await before;
+      await stop();
+      await _parts.create(recursive: true);
+      final items = (await _place.inDrime()).items.where((item) => ids.contains(item.id)).toList();
+      final size = items.fold(0, (sum, item) => sum + item.size);
+      if (!RestoreRules.fitsDownload(size, free: await _place.freeSpace())) {
+        return (saved: 0, failed: 0, isShort: true);
+      }
+      var saved = 0;
+      var failed = ids.length - items.length;
+      for (final item in items) {
+        if (isCancelled?.call() ?? false) {
+          break;
+        }
+        await _restore(item).onError((_, _) => false) ? saved++ : failed++;
+        progress?.call(saved + failed, ids.length);
+      }
+      _set(_state);
+      return (saved: saved, failed: failed, isShort: false);
+    } finally {
+      done.complete();
+      if (identical(_bringing, done.future)) {
+        _bringing = null;
+        unawaited(kick());
+      }
+    }
   }
 
   Future<void> pause() async {
@@ -253,7 +380,20 @@ class RestoreOriginals {
   /// For good. What is back stays.
   Future<void> end() async {
     await stop();
+    await _removeParts();
     _set(_state.copyWith(isActive: false, isPaused: false));
+  }
+
+  /// Removes what is left of interrupted downloads, but that of [keep] items.
+  Future<void> _removeParts({Set<String> keep = const {}}) async {
+    if (!_parts.existsSync()) {
+      return;
+    }
+    await for (final part in _parts.list()) {
+      if (!keep.contains(part.uri.pathSegments.last)) {
+        await part.delete(recursive: true);
+      }
+    }
   }
 
   Future<void> options({int? keepGB, bool? wifiOnly, bool? chargingOnly}) {
@@ -284,7 +424,7 @@ class RestoreOriginals {
 
   /// Goes on if there is something to go on with.
   Future<void> kick() {
-    if (!_state.isActive || _state.isPaused || _isStopping) {
+    if (!_state.isActive || _state.isPaused || _isStopping || _bringing != null) {
       return Future.value();
     }
     return _run ??= _work().whenComplete(() {
@@ -306,14 +446,13 @@ class RestoreOriginals {
     }
     _isRunning = true;
     changed?.call();
-    if (_parts.existsSync()) {
-      await _parts.delete(recursive: true);
-    }
     await _parts.create(recursive: true);
 
     final List<RestoreItem> items;
+    final Set<String> taken;
     try {
       items = (await _place.inDrime()).items;
+      taken = await _place.originalsTaken();
     } catch (_) {
       waitsFor = RestoreWait.connection;
       return;
@@ -323,16 +462,23 @@ class RestoreOriginals {
     for (final item in RestoreRules.missing(items, await _place.onPhone())) {
       if (_state.saved[item.id] case final id? when await _place.has(id)) {
         saved[item.id] = id;
-      } else if (_state.devices.contains(item.device)) {
+      } else if (taken.contains(item.id) ? _state.withFreed : _state.devices.contains(item.device)) {
         list.add(item);
       }
     }
+    await _removeParts(
+      keep: {
+        for (final item in list)
+          if (item.size >= RestoreRules.resumeFrom) item.id,
+      },
+    );
     _set(_state.copyWith(saved: saved));
     left = list.length;
     leftBytes = list.fold(0, (sum, item) => sum + item.size);
     tooLarge = failed = 0;
     changed?.call();
 
+    final problems = <String>{};
     var next = 0;
     var onTheWay = 0;
     var failedInRow = 0;
@@ -355,6 +501,7 @@ class RestoreOriginals {
           _set(_state.copyWith(done: _state.done + 1, doneBytes: _state.doneBytes + item.size), isStep: true);
         } else {
           failed++;
+          problems.add(item.id);
           // several in a row: is it them, or is Drime out of reach?
           if (++failedInRow % 5 == 0 && !await _place.isReachable()) {
             waitsFor ??= RestoreWait.connection;
@@ -377,27 +524,34 @@ class RestoreOriginals {
       return;
     }
     if (tooLarge == 0) {
-      _set(_state.copyWith(isActive: false, finished: DateTime.now()));
+      _set(_state.copyWith(isActive: false, finished: DateTime.now(), problems: problems));
+      await _removeParts();
     }
   }
 
   /// true: it is on the phone, and its bytes are those Drime has.
   Future<bool> _restore(RestoreItem item) async {
     final file = File('${_parts.path}/${item.id}');
+    final isLarge = item.size >= RestoreRules.resumeFrom;
+    var isHalf = false;
     try {
       final expected = item.sha256 == null ? null : DrimeItem.toBase64(item.sha256!);
       if (expected != null && await _isThere(item, expected)) {
         return true;
       }
-      await _place.download(item.id, file);
+      // from here, what arrived of a large file is kept for the next try
+      isHalf = isLarge;
+      await _place.download(item.id, file, resume: isLarge);
+      final length = await file.length();
+      isHalf = isLarge && length < item.size;
       final hash = base64Encode((await sha256.bind(file.openRead()).first).bytes);
-      if (await file.length() != item.size || expected != null && hash != expected) {
+      if (length != item.size || expected != null && hash != expected) {
         return false;
       }
       if (expected == null && await _isThere(item, hash)) {
         return true;
       }
-      final id = await _place.save(file, item.name, item.taken);
+      final id = await _place.save(file, item);
       if (id == null) {
         return false;
       }
@@ -405,9 +559,9 @@ class RestoreOriginals {
       if (await _place.hash(id) != hash) {
         return false;
       }
-      return await _count(item, id);
+      return await _count(item, id, hash);
     } finally {
-      if (file.existsSync()) {
+      if (!isHalf && file.existsSync()) {
         await file.delete();
       }
     }
@@ -417,16 +571,16 @@ class RestoreOriginals {
   Future<bool> _isThere(RestoreItem item, String hash) async {
     for (final id in {?_state.unproven[item.id], ...await _place.unread(item.name)}) {
       if (await _place.hash(id) == hash) {
-        return _count(item, id);
+        return _count(item, id, hash);
       }
     }
     return false;
   }
 
-  Future<bool> _count(RestoreItem item, String id) async {
+  Future<bool> _count(RestoreItem item, String id, String hash) async {
     // whatever comes next: not a second time
     _state = _state.copyWith(saved: {..._state.saved, item.id: id}, unproven: {..._state.unproven}..remove(item.id));
-    await _place.dropSmallCopy(item.id);
+    await _place.cameBack(item, id, hash);
     return true;
   }
 }

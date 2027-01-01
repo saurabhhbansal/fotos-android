@@ -4,7 +4,6 @@ import 'dart:ui';
 import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/data_controller.dart';
 import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/models/backup_rules.dart';
@@ -142,7 +141,6 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
               (Config.holdingQueue, (6, 6, 3)),
             ],
           ),
-          FileDownloader().trackTasksInGroup(kDownloadGroupLivePhoto, markDownloadedComplete: false),
           FileDownloader().trackTasks(),
         ].nonNulls,
       );
