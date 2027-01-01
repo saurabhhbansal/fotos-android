@@ -31,6 +31,8 @@ enum StoreKey<T> {
   backupNotices<String>._(2007),
   // up to when Android's notes on how earlier runs ended are in the log
   exitsNotedAt<int>._(2008),
+  // the newer version of the app that was found last
+  newerApp<String>._(2009),
   // Read-only Mode settings
   readonlyModeEnabled<bool>._(138),
 
