@@ -1,11 +1,9 @@
-import 'dart:math';
-
 import 'package:async/async.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:immich_mobile/constants/colors.dart';
 import 'package:immich_mobile/extensions/duration_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/presentation/widgets/asset_viewer/scrub_bar.widget.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/video_player_provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/viewer_sound.provider.dart';
@@ -24,6 +22,9 @@ class VideoControls extends ConsumerStatefulWidget {
 
 class _VideoControlsState extends ConsumerState<VideoControls> {
   late final RestartableTimer _hideTimer;
+
+  /// A finger is on the time bar: how fine it moves
+  double? _scrubSpeed;
 
   AutoDisposeStateNotifierProvider<VideoPlayerNotifier, VideoPlayerState> get _provider =>
       videoPlayerProvider(widget.videoPlayerName);
@@ -59,7 +60,20 @@ class _VideoControlsState extends ConsumerState<VideoControls> {
 
   void _toggle() => ref.read(_provider.notifier).toggle();
 
-  void _onSeek(double value) => ref.read(_provider.notifier).seekTo(Duration(microseconds: value.toInt()));
+  void _onScrub(double? speed) {
+    if (_scrubSpeed == speed) {
+      return;
+    }
+    final notifier = ref.read(_provider.notifier);
+    if (_scrubSpeed == null) {
+      notifier.hold();
+    }
+    if (speed == null) {
+      notifier.release();
+    }
+    setState(() => _scrubSpeed = speed);
+    _hideTimer.reset();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -79,6 +93,7 @@ class _VideoControlsState extends ConsumerState<VideoControls> {
     final notifier = ref.watch(_provider.notifier);
     final isMuted = ref.watch(viewerMutedProvider);
     final isLoaded = duration != Duration.zero;
+    final speed = _scrubSpeed;
 
     return Padding(
       padding: const EdgeInsets.only(left: 16, right: 16, bottom: 12),
@@ -102,9 +117,19 @@ class _VideoControlsState extends ConsumerState<VideoControls> {
                 onPressed: _toggle,
               ),
               const Spacer(),
+              if (speed != null && speed < 1)
+                Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: Text(switch (speed) {
+                    0.5 => '½×',
+                    0.25 => '¼×',
+                    _ => '$speed×',
+                  }, style: const TextStyle(color: Colors.white, shadows: VideoControls._controlShadows)),
+                ),
               IgnorePointer(
                 child: Text(
-                  "${position.format()} / ${duration.format()}",
+                  // to the hundredth while an exact moment is looked for
+                  "${speed == null ? position.format() : position.formatExact()} / ${duration.format()}",
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w500,
@@ -127,17 +152,10 @@ class _VideoControlsState extends ConsumerState<VideoControls> {
               ),
             ],
           ),
-          Slider(
-            value: min(position.inMicroseconds.toDouble(), duration.inMicroseconds.toDouble()),
-            min: 0,
-            max: max(duration.inMicroseconds.toDouble(), 1),
-            thumbColor: Colors.white,
-            activeColor: Colors.white,
-            inactiveColor: whiteOpacity75,
-            padding: EdgeInsets.zero,
-            onChangeStart: (_) => notifier.hold(),
-            onChangeEnd: (_) => notifier.release(),
-            onChanged: isLoaded ? _onSeek : null,
+          ScrubBar(
+            value: isLoaded ? position.inMicroseconds / duration.inMicroseconds : 0,
+            onChanged: isLoaded ? (to) => notifier.seekTo(duration * to) : null,
+            onScrub: _onScrub,
           ),
         ],
       ),
