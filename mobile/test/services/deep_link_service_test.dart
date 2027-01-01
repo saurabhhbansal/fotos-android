@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/config/app_config.dart';
 import 'package:immich_mobile/domain/models/memory.model.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
@@ -12,6 +13,8 @@ import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/drime/memory_rules.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/services/deep_link.service.dart';
 import 'package:mocktail/mocktail.dart';
@@ -149,6 +152,32 @@ void main() {
     expect(route, isA<AssetViewerRoute>());
     expect((route!.args! as AssetViewerRouteArgs).currentAlbum, isNull);
     verifyNever(() => remoteAlbumService.get(any()));
+  });
+
+  test('a photo from the widget opens in its place in All Photos', () async {
+    final library = [for (var i = 0; i < 5; i++) _asset.copyWith(id: 'photo-$i', createdAt: DateTime(2026, 6, 10 - i))];
+    when(() => assetService.getRemoteAsset('photo-3')).thenAnswer((_) async => library[3]);
+    when(() => ref.read(timelineUsersProvider.future)).thenAnswer((_) async => [_userId]);
+    when(() => ref.read(appConfigProvider)).thenReturn(const AppConfig());
+    when(() => timelineFactory.main(any(), showScreenshots: any(named: 'showScreenshots'))).thenAnswer((_) {
+      final timelineService = TimelineService((
+        assetSource: (index, count) async => library.skip(index).take(count).toList(),
+        bucketSource: () =>
+            Stream.value([for (final asset in library) TimeBucket(date: asset.createdAt, assetCount: 1)]),
+        origin: TimelineOrigin.main,
+      ));
+      createdTimelineServices.add(timelineService);
+      return timelineService;
+    });
+    final deepLink = MockPlatformDeepLink();
+    when(() => deepLink.uri).thenReturn(Uri.parse('fotos://asset?id=photo-3'));
+
+    final route = await sut.handleScheme(deepLink, ref);
+
+    final args = route!.args! as AssetViewerRouteArgs;
+    expect(args.initialIndex, 3);
+    expect(args.timelineService.origin, TimelineOrigin.main);
+    expect(args.timelineService.totalAssets, 5);
   });
 
   test('memory scheme link without an id opens the memories', () async {

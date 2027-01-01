@@ -1,6 +1,7 @@
 import 'package:auto_route/auto_route.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/store.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart' as beta_asset_service;
 import 'package:immich_mobile/domain/services/remote_album.service.dart';
@@ -12,6 +13,7 @@ import 'package:immich_mobile/providers/album_talk.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart' as beta_asset_provider;
 import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
@@ -32,12 +34,10 @@ class DeepLinkService {
 
   final UserDto? _currentUser;
 
-  const DeepLinkService(
-    this._betaTimelineFactory,
-    this._betaAssetService,
-    this._betaRemoteAlbumService,
-    this._currentUser,
-  );
+  /// All Photos as the last link opened it
+  TimelineService? _library;
+
+  DeepLinkService(this._betaTimelineFactory, this._betaAssetService, this._betaRemoteAlbumService, this._currentUser);
 
   Future<PageRouteInfo?> handleScheme(PlatformDeepLink link, WidgetRef ref) async {
     // get everything after the scheme, since Uri cannot parse path
@@ -48,7 +48,7 @@ class DeepLinkService {
       "search" => _currentUser == null ? null : _buildSearchDeepLink(queryParams['q'] ?? '', ref),
       "backup" => _currentUser == null ? null : const BackupRoute(),
       "memory" => await _buildMemoryDeepLink(queryParams['id'], ref),
-      "asset" => await _buildAssetDeepLink(queryParams['id'] ?? '', ref),
+      "asset" => await _buildAssetDeepLink(queryParams['id'] ?? '', ref, inLibrary: true),
       "album" => await _buildAlbumDeepLink(queryParams['id'] ?? ''),
       "people" => await _buildPeopleDeepLink(queryParams['id'] ?? '', ref),
       "activity" => await _buildActivityDeepLink(queryParams['albumId'] ?? ''),
@@ -112,10 +112,23 @@ class DeepLinkService {
     return memories.isEmpty ? null : MemoryRoute(memories: memories, memoryIndex: 0);
   }
 
-  Future<PageRouteInfo?> _buildAssetDeepLink(String assetId, WidgetRef ref, {String? albumId}) async {
+  /// [inLibrary]: in its place in All Photos, so that the ones before and after it can be swiped to. One that is not
+  /// there opens alone.
+  Future<PageRouteInfo?> _buildAssetDeepLink(
+    String assetId,
+    WidgetRef ref, {
+    String? albumId,
+    bool inLibrary = false,
+  }) async {
     final asset = await _betaAssetService.getRemoteAsset(assetId);
     if (asset == null || asset.isLocked) {
       return null;
+    }
+
+    if (inLibrary && !asset.isTrashed) {
+      if (await _buildLibraryDeepLink(asset, ref) case final route?) {
+        return route;
+      }
     }
 
     final album = albumId != null ? await _betaRemoteAlbumService.get(albumId) : null;
@@ -126,6 +139,21 @@ class DeepLinkService {
       timelineService: _betaTimelineFactory.fromAssets([asset], asset.isTrashed ? .trash : .deepLink),
       currentAlbum: album,
     );
+  }
+
+  Future<PageRouteInfo?> _buildLibraryDeepLink(BaseAsset asset, WidgetRef ref) async {
+    final users = await ref.read(timelineUsersProvider.future);
+    await _library?.dispose();
+    final library = _library = _betaTimelineFactory.main(
+      users,
+      showScreenshots: ref.read(appConfigProvider).timeline.showScreenshots,
+    );
+    final found = await library.find(asset);
+    if (found == null) {
+      return null;
+    }
+    AssetViewer.setAsset(ref, found.asset);
+    return AssetViewerRoute(initialIndex: found.index, timelineService: library);
   }
 
   Future<PageRouteInfo?> _buildAlbumDeepLink(String albumId) async {
