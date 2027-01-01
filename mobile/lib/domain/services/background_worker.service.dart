@@ -171,6 +171,9 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
   @override
   Future<BackgroundRun> onAndroidLook(int maxMinutes) async {
     try {
+      if (DrimeService.isRunning) {
+        await DrimeService.instance.wakeAgents().timeout(const Duration(minutes: 1), onTimeout: () {});
+      }
       final isMore = DrimeService.isRunning && await DrimeService.instance.look(maxMinutes - 1);
       return isMore ? .more : .done;
     } catch (error, stack) {
@@ -276,6 +279,10 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       }
       if (!_isCleanedUp && DrimeService.isRunning) {
         await _ref?.read(widgetServiceProvider).update(age: const Duration(hours: 12));
+      }
+      // what assistants changed waits for the app to come: a minute for it
+      if (!_isCleanedUp && DrimeService.isRunning) {
+        await DrimeService.instance.wakeAgents().timeout(const Duration(minutes: 1), onTimeout: () {});
       }
       // what is left of the time is for finding people and text in the pictures
       final left = (backupTimeout ?? Duration.zero) - sw.elapsed;

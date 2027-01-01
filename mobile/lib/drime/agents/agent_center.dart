@@ -92,6 +92,7 @@ class AgentCenter {
   static const _every = Duration(hours: 3);
   static const _poll = Duration(minutes: 4);
   static const _linkLife = Duration(minutes: 16);
+  static const _staleOnLeaving = Duration(minutes: 30);
 
   /// The Drime app of the server, not the one of this app: a fault there must not end the sign-in of this phone.
   static const drimeClient = 'foto_86a06ef1c60a99d5';
@@ -101,7 +102,15 @@ class AgentCenter {
   final AgentHost host;
   final AgentVault vault;
   final Directory directory;
-  final Future<bool> Function() isFree;
+
+  /// A network the backup may use: what can wait goes over no other
+  final Future<bool> Function() mayUseNetwork;
+
+  /// Battery saver is on
+  final Future<bool> Function() isSaving;
+
+  /// Told how many proposals wait for the person, whenever that number changes
+  final void Function(int)? onWaiting;
   final AgentServerCode? code;
   final AgentSend send;
   final Future<void> Function(Duration) pause;
@@ -148,13 +157,17 @@ class AgentCenter {
     required this.host,
     required this.vault,
     required this.directory,
-    required this.isFree,
+    required this.mayUseNetwork,
+    this.isSaving = _never,
+    this.onWaiting,
     required this.app,
     this.code,
     this.send = agentSend,
     this.pause = Future.delayed,
     this.now = DateTime.now,
   });
+
+  static Future<bool> _never() async => false;
 
   File get _file => File('${directory.path}/agents.json');
   File get _exportedFile => File('${directory.path}/agents-exported.json');
@@ -209,31 +222,45 @@ class AgentCenter {
     _keys = keys('keys');
     _newKeys = keys('newKeys');
     _setupSecret = secrets['setupSecret'] as String?;
+    _tellWaiting();
     _start();
+  }
+
+  int _toldWaiting = 0;
+
+  void _tellWaiting() {
+    final waiting = _state.requests.length;
+    if (waiting != _toldWaiting) {
+      _toldWaiting = waiting;
+      onWaiting?.call(waiting);
+    }
   }
 
   Future<void> _saving = Future.value();
 
-  Future<void> _save() => _saving = _saving.then((_) async {
-    final partial = File('${_file.path}.new');
-    await partial.writeAsString(
-      jsonEncode({
-        'sharing': _sharing.toJson(),
-        'state': _state.toJson(),
-        'link': _link?.toJson(),
-        'setup': _setup?.toJson(),
-        'fingerprint': _fingerprint,
-        'lastExport': _lastExport?.millisecondsSinceEpoch,
-        'renewed': _renewed?.millisecondsSinceEpoch,
-        'linksEnd': _linksEnd?.millisecondsSinceEpoch,
-        'due': _isDue,
-        'urgent': _isUrgent,
-        'signedOut': _isSignedOut,
-      }),
-      flush: true,
-    );
-    await partial.rename(_file.path);
-  });
+  Future<void> _save() {
+    _tellWaiting();
+    return _saving = _saving.then((_) async {
+      final partial = File('${_file.path}.new');
+      await partial.writeAsString(
+        jsonEncode({
+          'sharing': _sharing.toJson(),
+          'state': _state.toJson(),
+          'link': _link?.toJson(),
+          'setup': _setup?.toJson(),
+          'fingerprint': _fingerprint,
+          'lastExport': _lastExport?.millisecondsSinceEpoch,
+          'renewed': _renewed?.millisecondsSinceEpoch,
+          'linksEnd': _linksEnd?.millisecondsSinceEpoch,
+          'due': _isDue,
+          'urgent': _isUrgent,
+          'signedOut': _isSignedOut,
+        }),
+        flush: true,
+      );
+      await partial.rename(_file.path);
+    });
+  }
 
   Future<void> _keepSecrets() {
     Map<String, String>? json(AgentKeys? keys) =>
@@ -369,6 +396,8 @@ class AgentCenter {
       case 'sync':
         _isDue = true;
         await sync();
+      case 'wake':
+        await _wake(isLeaving: how['isLeaving'] == true);
       case 'undo':
         final count = await _exclusive(() => _applier.undo('${how['id']}'));
         _soon(isDue: true);
@@ -976,6 +1005,20 @@ class AgentCenter {
 
   Future<void> sync() => _syncing ??= _sync().whenComplete(() => _syncing = null);
 
+  /// From the work in the background, and when the app is left: takes what assistants changed, and waits for that. A list
+  /// that is not fresh is written anew when the app is left, if it says something else by now. Nothing with battery saver
+  /// on.
+  Future<void> _wake({required bool isLeaving}) async {
+    if (_link == null || await isSaving()) {
+      return;
+    }
+    final age = _lastExport == null ? _every : now().difference(_lastExport!);
+    if (isLeaving && age >= _staleOnLeaving) {
+      _isDue = true;
+    }
+    await sync();
+  }
+
   Future<void> _sync() async {
     final link = _link;
     if (link == null || host.visible.isEmpty) {
@@ -997,13 +1040,15 @@ class AgentCenter {
       }
       final age = _lastExport == null ? _every : now().difference(_lastExport!);
       final (isUrgent, isDue) = (_isUrgent, _isDue);
-      final isCheap = await isFree();
-      // an assistant at work makes many small changes: the list follows every few minutes, not after each
-      if (_link == link && (isUrgent || isDue && age >= const Duration(minutes: 2) || isCheap && age >= _every)) {
+      final isAllowed = await mayUseNetwork();
+      // an assistant at work makes many small changes: the list follows every few minutes, not after each. What must no
+      // longer be named leaves the list on any network.
+      final isWanted = isDue && age >= const Duration(minutes: 2) || age >= _every;
+      if (_link == link && (isUrgent || isAllowed && isWanted)) {
         _isDue = false;
         _isUrgent = false;
         try {
-          await _export(drive, withPictures: isCheap);
+          await _export(drive, withPictures: isAllowed, isUrgent: isUrgent);
         } catch (_) {
           _isDue |= isDue;
           _isUrgent |= isUrgent;
@@ -1061,7 +1106,7 @@ class AgentCenter {
     ];
   }
 
-  Future<void> _export(AgentDrive drive, {required bool withPictures}) async {
+  Future<void> _export(AgentDrive drive, {required bool withPictures, required bool isUrgent}) async {
     // Taken before reading: whatever is applied from now on gets a higher number, so no list claims to have it.
     final seconds = now().millisecondsSinceEpoch ~/ 1000;
     final generation = _state.generation = seconds > _state.generation ? seconds : _state.generation + 1;
@@ -1074,15 +1119,19 @@ class AgentCenter {
     // From here on these may be in Drime. Noted first, so that an export that breaks off is not forgotten.
     final exported = _exported = {for (final row in catalog.rows) row.id};
     await _exportedFile.writeAsString(jsonEncode(exported.toList()), flush: true);
-    _fingerprint = await drive.export(
+    final (:print, :isComplete) = await drive.export(
       catalog,
+      isUrgent: isUrgent,
       generation: generation,
       now: now(),
       app: app,
       last: _fingerprint,
       picture: withPictures ? (item) async => host.exists(item) ? await host.picture(item) : null : null,
     );
+    _fingerprint = print;
     _lastExport = now();
+    // what is missing is tried again with one of the next rounds
+    _isDue |= !isComplete;
   }
 
   /// An unused sign-in of the server ends after 90 days: once a day it gets to look after it.

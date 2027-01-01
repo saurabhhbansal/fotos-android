@@ -33,6 +33,7 @@ import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_phone.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
+import 'package:immich_mobile/extensions/network_capability_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/services/api.service.dart';
@@ -222,6 +223,7 @@ typedef _LogLine = ({int level, String logger, String message, String? error, St
 
 typedef _Start = ({
   SendPort log,
+  SendPort waiting,
   SendPort ready,
   RootIsolateToken token,
   String directory,
@@ -374,6 +376,10 @@ class DrimeService {
 
   String get endpoint => '$site/api';
 
+  /// How many proposals of AI assistants wait for the person, as the server tells it
+  static final waitingProposals = ValueNotifier<int>(0);
+  static final _waiting = ReceivePort()..listen((count) => waitingProposals.value = count as int);
+
   /// Lines of the server wait here until the app's log takes them
   static final _logLines = ReceivePort();
   static bool _isForwardingLogs = false;
@@ -431,6 +437,7 @@ class DrimeService {
       _serve,
       (
         log: _logLines.sendPort,
+        waiting: _waiting.sendPort,
         ready: ready.sendPort,
         token: RootIsolateToken.instance!,
         directory: directory.path,
@@ -500,7 +507,12 @@ class DrimeService {
           host: host,
           vault: const AgentSecureVault(),
           directory: directory,
-          isFree: isFree,
+          mayUseNetwork: () async {
+            final network = await connectivity.getCapabilities();
+            return network.isUnmetered || server.usesMobileData && !network.isSavingData;
+          },
+          isSaving: () async => (await connectivity.getLimits()).isPowerSaving,
+          onWaiting: start.waiting.send,
           code: agentServer,
           app: start.app,
         ),
@@ -888,6 +900,15 @@ class DrimeService {
       photoBytes: json['photoBytes'] as int?,
     );
   }
+
+  /// Whether the backup may send over mobile data: what else goes to Drime by itself keeps to the same
+  Future<void> useMobileData(bool isAllowed) =>
+      call('network', {'mobileData': isAllowed}).then<void>((_) {}, onError: (_) {});
+
+  /// From the work in the background, and when the app is left: the assistants' changes are taken, and their list is
+  /// written if it is due
+  Future<void> wakeAgents({bool isLeaving = false}) =>
+      agents('wake', {'isLeaving': isLeaving}).then<void>((_) {}, onError: (_) {});
 
   /// Changes that are not in Drime yet, after one more try to send them
   Future<bool> hasUnsent() async => (await call('unsent'))['unsent'] == true;

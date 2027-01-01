@@ -23,6 +23,7 @@ import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/codegen_loader.g.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
+import 'package:immich_mobile/pages/common/settings.page.dart';
 import 'package:immich_mobile/pages/common/splash_screen.page.dart';
 import 'package:immich_mobile/platform/background_worker_api.g.dart';
 import 'package:immich_mobile/platform/background_worker_lock_api.g.dart';
@@ -32,6 +33,7 @@ import 'package:immich_mobile/platform/permission_api.g.dart';
 import 'package:immich_mobile/providers/app_life_cycle.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/share_intent_upload.provider.dart';
 import 'package:immich_mobile/providers/backup/phone_watch.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/agents.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/locale_provider.dart';
@@ -292,6 +294,19 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
     super.dispose();
   }
 
+  /// An assistant says that it waits for the owner, so the app points there
+  void _tellProposal(AppRouter router) {
+    final t = StaticTranslations.instance;
+    snackbar.info(
+      t.agents_is_waiting,
+      duration: const Duration(seconds: 8),
+      action: SnackbarAction(
+        label: t.view,
+        onPressed: () => unawaited(router.push(SettingsSubRoute(section: SettingSection.agents))),
+      ),
+    );
+  }
+
   @override
   void reassemble() {
     if (kDebugMode) {
@@ -304,6 +319,11 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
   Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
     final immichTheme = ref.watch(immichThemeProvider);
+    ref.listen(waitingProposalsProvider, (before, waiting) {
+      if (waiting > (before ?? 0)) {
+        _tellProposal(router);
+      }
+    });
 
     return ProviderScope(
       overrides: [localeProvider.overrideWithValue(context.locale)],

@@ -2,12 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:immich_ui/extensions/build_context_extensions.dart';
 
 class SettingsCard extends StatelessWidget {
-  const SettingsCard({super.key, required this.icon, required this.title, required this.subtitle, required this.onTap});
+  const SettingsCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.badge = 0,
+  });
 
   final IconData icon;
   final String title;
   final String subtitle;
   final Function() onTap;
+
+  /// How many things wait for the person there; 0 shows nothing
+  final int badge;
 
   @override
   Widget build(BuildContext context) {
@@ -31,6 +41,7 @@ class SettingsCard extends StatelessWidget {
           ),
           title: Text(title, style: context.textTheme.titleMedium!.copyWith(color: context.primaryColor)),
           subtitle: Text(subtitle, style: context.textTheme.bodyMedium),
+          trailing: badge > 0 ? Badge.count(count: badge) : null,
           onTap: onTap,
         ),
       ),
