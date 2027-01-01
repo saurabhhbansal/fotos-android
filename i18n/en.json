@@ -1185,6 +1185,8 @@
   "delete_stays": "{count, plural, one {# item stays} other {# items stay}} in Drime, because a file is still on this phone, in {folders}",
   "delete_tag": "Delete tag",
   "delete_tag_confirmation_prompt": "Are you sure you want to delete {tagName} tag?",
+  "delete_trash_alert_local": "These items will be moved to your phone's trash.",
+  "delete_trash_alert_local_non_backed_up": "Some of these items aren't backed up to Drime. They will be moved to your phone's trash.",
   "delete_user": "Delete user",
   "delete_without_asking_subtitle": "Android asks before every removal from this phone. With this permission only Fotos asks.",
   "delete_without_asking_title": "Delete without Android asking",

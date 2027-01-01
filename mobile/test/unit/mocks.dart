@@ -115,6 +115,7 @@ class RepositoryMocks {
     when(permission.getStatus).thenAnswer((_) async => DevicePermissionStatus.denied);
     when(permission.request).thenAnswer((_) async => DevicePermissionStatus.denied);
     when(permission.getAndroidSdkVersion).thenAnswer((_) async => 34);
+    when(permission.hasManageMediaPermission).thenAnswer((_) async => false);
   }
 }
 
@@ -488,6 +489,9 @@ extension type const PermissionRepositoryStub(MockPermissionRepository repo) imp
 
   Future<int> Function() get getAndroidSdkVersion =>
       () => repo.getAndroidSdkVersion();
+
+  Future<bool> Function() get hasManageMediaPermission =>
+      () => repo.hasManageMediaPermission();
 }
 
 extension type const TagApiRepositoryStub(MockTagApiRepository repo) implements Stub<MockTagApiRepository> {
