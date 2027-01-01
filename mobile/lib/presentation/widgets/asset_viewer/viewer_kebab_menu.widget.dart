@@ -3,6 +3,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
+import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/current_album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/remote_album.provider.dart';
@@ -77,6 +78,7 @@ class ViewerKebabMenu extends ConsumerWidget {
       ],
       builder: (context, controller, child) {
         return IconButton(
+          tooltip: context.t.more,
           icon: const Icon(Icons.more_vert_rounded),
           onPressed: () => controller.isOpen ? controller.close() : controller.open(),
         );

@@ -62,6 +62,7 @@ class ShareIntentPage extends ConsumerWidget {
           ],
         ),
         leading: IconButton(
+          tooltip: context.t.back,
           onPressed: () {
             unawaited(context.navigateTo(const TabShellRoute()));
           },

@@ -343,6 +343,8 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
             submit: context.t.submit,
             password: context.t.password,
             undo: context.t.undo,
+            showPassword: context.t.show_password,
+            hidePassword: context.t.hide_password,
           ),
           child: ImmichThemeProvider(colorScheme: context.colorScheme, child: child!),
         ),

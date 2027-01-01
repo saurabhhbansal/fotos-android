@@ -41,6 +41,7 @@ class ActionIconButton extends ActionWidget {
   @override
   Widget builder(BuildContext context, WidgetRef ref, ActionItem action) => ImmichIconButton(
     icon: action.icon,
+    semanticLabel: action.label,
     onPressed: action.onAction,
     onLongPress: action.onSecondaryAction,
     variant: variant,

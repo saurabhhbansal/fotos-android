@@ -86,7 +86,7 @@ class FolderPage extends HookConsumerWidget {
         title: Text(currentFolder.value?.name ?? context.t.folders),
         elevation: 0,
         centerTitle: false,
-        actions: [IconButton(icon: const Icon(Icons.swap_vert), onPressed: onToggleSortOrder)],
+        actions: [IconButton(tooltip: context.t.sort, icon: const Icon(Icons.swap_vert), onPressed: onToggleSortOrder)],
       ),
       body: folderState.when(
         data: (rootFolder) {

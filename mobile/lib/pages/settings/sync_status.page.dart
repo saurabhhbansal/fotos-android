@@ -14,6 +14,7 @@ class SyncStatusPage extends StatelessWidget {
         elevation: 0,
         title: Text(context.t.sync_status),
         leading: IconButton(
+          tooltip: context.t.back,
           onPressed: () => context.maybePop(true),
           splashRadius: 24,
           icon: const Icon(Icons.arrow_back_ios_rounded),

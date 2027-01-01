@@ -304,6 +304,7 @@ class _AspectRatioButton extends StatelessWidget {
       children: [
         IconButton(
           iconSize: 36,
+          tooltip: context.t.aspect_ratio,
           icon: ratio.ratio != null
               ? _AspectRatioRect(ratio: ratio.ratio!, color: color)
               : Icon(ratio.icon, color: color),
@@ -390,6 +391,7 @@ class _TransformControls extends ConsumerWidget {
                 children: [
                   ImmichIconButton(
                     icon: Icons.rotate_left,
+                    semanticLabel: context.t.rotate_left,
                     variant: ImmichVariant.ghost,
                     color: ImmichColor.secondary,
                     onPressed: editorNotifier.rotateCCW,
@@ -397,6 +399,7 @@ class _TransformControls extends ConsumerWidget {
                   const SizedBox(width: 8),
                   ImmichIconButton(
                     icon: Icons.rotate_right,
+                    semanticLabel: context.t.rotate_right,
                     variant: ImmichVariant.ghost,
                     color: ImmichColor.secondary,
                     onPressed: editorNotifier.rotateCW,
@@ -409,6 +412,7 @@ class _TransformControls extends ConsumerWidget {
                     icon: Icons.flip,
                     variant: ImmichVariant.ghost,
                     color: ImmichColor.secondary,
+                    semanticLabel: context.t.flip_horizontally,
                     onPressed: editorNotifier.flipHorizontally,
                   ),
                   const SizedBox(width: 8),
@@ -418,6 +422,7 @@ class _TransformControls extends ConsumerWidget {
                       icon: Icons.flip,
                       variant: ImmichVariant.ghost,
                       color: ImmichColor.secondary,
+                      semanticLabel: context.t.flip_vertically,
                       onPressed: editorNotifier.flipVertically,
                     ),
                   ),
@@ -450,6 +455,7 @@ class _SaveEditsButton extends ConsumerWidget {
           )
         : ImmichIconButton(
             icon: Icons.done_rounded,
+            semanticLabel: context.t.save,
             color: ImmichColor.primary,
             variant: ImmichVariant.ghost,
             disabled: !hasUnsavedEdits,

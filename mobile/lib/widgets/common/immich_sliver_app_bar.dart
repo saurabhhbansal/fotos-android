@@ -196,6 +196,7 @@ class _BackupIndicator extends ConsumerWidget {
     );
 
     return IconButton(
+      tooltip: context.t.backup,
       onPressed: () => context.pushRoute(const BackupRoute()),
       icon: Badge(
         label: indicatorIcon,

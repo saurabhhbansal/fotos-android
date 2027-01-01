@@ -268,6 +268,7 @@ class _RuleCard extends StatelessWidget {
               .days => Row(
                 children: [
                   IconButton(
+                    tooltip: context.t.fewer_days,
                     onPressed: rule.days <= 1
                         ? null
                         : () => onChanged(rule.copyWith(days: rule.days - (rule.days > 30 ? 30 : 1))),
@@ -275,6 +276,7 @@ class _RuleCard extends StatelessWidget {
                   ),
                   Text(context.t.rule_days(count: rule.days)),
                   IconButton(
+                    tooltip: context.t.more_days,
                     onPressed: rule.days >= 3630
                         ? null
                         : () => onChanged(rule.copyWith(days: rule.days + (rule.days >= 30 ? 30 : 1))),

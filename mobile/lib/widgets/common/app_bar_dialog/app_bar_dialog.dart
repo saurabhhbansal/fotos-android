@@ -57,6 +57,7 @@ class ImmichAppBarDialog extends HookConsumerWidget {
           alignment: Alignment.centerLeft,
           children: [
             IconButton(
+              tooltip: context.t.close,
               onPressed: () => ContextHelper(context).pop(),
               icon: Icon(Icons.close, size: 20, color: context.colorScheme.onSurfaceVariant),
             ),

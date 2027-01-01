@@ -309,7 +309,11 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
       ListTile(
         title: Text(t.agents_updated),
         subtitle: Text(time(state['lastExport'])),
-        trailing: IconButton(icon: const Icon(Icons.sync), onPressed: _isBusy ? null : () => _do('sync')),
+        trailing: IconButton(
+          tooltip: t.refresh,
+          icon: const Icon(Icons.sync),
+          onPressed: _isBusy ? null : () => _do('sync'),
+        ),
       ),
       if (_server['lastUsed'] case final used?) ListTile(title: Text(t.agents_last_used), subtitle: Text(time(used))),
       if (state['syncProblem'] case final String problem) _About(problem),

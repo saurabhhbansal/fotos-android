@@ -88,6 +88,7 @@ class _VideoControlsState extends ConsumerState<VideoControls> {
           Row(
             children: [
               IconButton(
+                tooltip: isFinished ? context.t.replay : (isPlaying ? context.t.pause : context.t.play),
                 iconSize: 32,
                 padding: const EdgeInsets.all(12),
                 constraints: const BoxConstraints(),

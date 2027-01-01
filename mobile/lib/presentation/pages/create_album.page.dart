@@ -296,7 +296,11 @@ class _CreateAlbumPageState extends ConsumerState<CreateAlbumPage> {
         elevation: 0,
         centerTitle: false,
         backgroundColor: context.scaffoldBackgroundColor,
-        leading: IconButton(onPressed: () => context.maybePop(), icon: const Icon(Icons.close_rounded)),
+        leading: IconButton(
+          tooltip: context.t.close,
+          onPressed: () => context.maybePop(),
+          icon: const Icon(Icons.close_rounded),
+        ),
         title: Text(widget.isShared ? context.t.new_shared_album : context.t.create_album),
         actions: [
           TextButton(
@@ -368,6 +372,7 @@ class _AlbumTitleTextFieldState extends State<_AlbumTitleTextField> {
         contentPadding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 16.0),
         suffixIcon: widget.textController.text.isNotEmpty && widget.isFocus
             ? IconButton(
+                tooltip: context.t.clear,
                 onPressed: () {
                   widget.textController.clear();
                 },
@@ -448,6 +453,7 @@ class _AlbumViewerEditableDescriptionState extends State<_AlbumViewerEditableDes
           contentPadding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 16.0),
           suffixIcon: widget.focusNode.hasFocus && widget.textController.text.isNotEmpty
               ? IconButton(
+                  tooltip: context.t.clear,
                   onPressed: () {
                     widget.textController.clear();
                   },

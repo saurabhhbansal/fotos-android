@@ -133,6 +133,7 @@ class _AlbumSyncActionButtonState extends ConsumerState<_AlbumSyncActionButton> 
                                   child: CircularProgressIndicator.adaptive(strokeWidth: 2),
                                 )
                               : IconButton(
+                                  tooltip: context.t.refresh,
                                   onPressed: _manualSyncAlbums,
                                   icon: const Icon(Icons.sync_rounded),
                                   color: context.colorScheme.onSurface.withValues(alpha: 0.7),

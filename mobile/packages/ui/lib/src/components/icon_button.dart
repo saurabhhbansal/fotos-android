@@ -13,6 +13,9 @@ class ImmichIconButton extends StatefulWidget {
   final bool disabled;
   final bool? loading;
 
+  /// What the button is called, for TalkBack
+  final String? semanticLabel;
+
   const ImmichIconButton({
     super.key,
     required this.icon,
@@ -22,6 +25,7 @@ class ImmichIconButton extends StatefulWidget {
     this.variant = .filled,
     this.disabled = false,
     this.loading,
+    this.semanticLabel,
   });
 
   @override
@@ -84,7 +88,7 @@ class _ImmichIconButtonState extends State<ImmichIconButton> {
               dimension: ImmichIconSize.sm,
               child: CircularProgressIndicator(strokeWidth: ImmichBorderWidth.md),
             )
-          : Icon(widget.icon),
+          : Icon(widget.icon, semanticLabel: widget.semanticLabel),
       onPressed: _onPressed,
       onLongPress: _onLongPress,
       style: IconButton.styleFrom(backgroundColor: background, foregroundColor: foreground),

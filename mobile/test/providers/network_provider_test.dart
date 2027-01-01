@@ -6,7 +6,6 @@ import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/providers/backup/phone_watch.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/network.provider.dart';
-import 'package:mocktail/mocktail.dart';
 
 class _Connectivity extends Fake implements ConnectivityApi {
   var network = [NetworkCapability.wifi];
@@ -20,12 +19,15 @@ class _Watch extends Fake implements PhoneWatch {
 
   @override
   Stream<PhoneChange> get changes => told.stream;
+
+  Future<void> close() => told.close();
 }
 
 void main() {
   test('follows the network as Android tells it', () async {
     final connectivity = _Connectivity();
     final watch = _Watch();
+    addTearDown(watch.close);
     final container = ProviderContainer(
       overrides: [connectivityApiProvider.overrideWithValue(connectivity), phoneWatchProvider.overrideWithValue(watch)],
     );
