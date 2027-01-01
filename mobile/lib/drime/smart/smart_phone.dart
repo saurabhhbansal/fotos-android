@@ -77,7 +77,7 @@ class AndroidSmartPhone implements SmartPhone {
         PictureSource(localId: original.localId, isVideo: false, path: original.path),
         PictureEdit(
           crop: [recipe.left, recipe.top, recipe.right, recipe.bottom],
-          colors: EditRecipe.colors(recipe.look, recipe.tones) ?? const [],
+          colors: EditRecipe.colors(recipe.look, recipe.tones, filterAmount: recipe.filterAmount) ?? const [],
           mirrored: recipe.isMirrored,
           rotation: recipe.rotation,
         ),

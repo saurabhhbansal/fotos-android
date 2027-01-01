@@ -3,20 +3,38 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 
-/// A finished mix of colours to choose from
+/// A finished mix of colours to choose from, in the order of the picker: those of the iPhone app (`PhotoFilter`), then
+/// those only Android has
 enum EditLook {
   none,
   vivid,
+  vividWarm(since: 2),
+  vividCool(since: 2),
+  dramatic(since: 2),
+  dramaticWarm(since: 2),
+  dramaticCool(since: 2),
+  mono,
+  silver,
+  noir(since: 2),
   warm,
   cool,
   soft,
-  mono,
-  silver,
   sepia;
+
+  /// The [EditRecipe.version] an app has to know to make it
+  final int since;
+
+  const EditLook({this.since = 1});
 
   EditTones get tones => switch (this) {
     none || sepia => const EditTones(),
     vivid => const EditTones(contrast: 0.15, saturation: 0.35),
+    vividWarm => const EditTones(contrast: 0.08, saturation: 0.2, warmth: 0.35),
+    vividCool => const EditTones(contrast: 0.08, saturation: 0.2, warmth: -0.35),
+    dramatic => const EditTones(contrast: 0.3, saturation: -0.15),
+    dramaticWarm => const EditTones(contrast: 0.3, saturation: -0.1, warmth: 0.4),
+    dramaticCool => const EditTones(contrast: 0.3, saturation: -0.1, warmth: -0.4),
+    noir => const EditTones(brightness: -0.08, contrast: 0.55, saturation: -1),
     warm => const EditTones(contrast: 0.05, saturation: 0.1, warmth: 0.35),
     cool => const EditTones(contrast: 0.05, warmth: -0.35),
     soft => const EditTones(brightness: 0.12, contrast: -0.2, saturation: -0.15),
@@ -69,17 +87,19 @@ class EditTones {
 /// 1. crop: `left`, `top`, `right`, `bottom` from 0 to 1, measured in the original as it is seen, from its top left
 /// 2. mirror: left and right change places
 /// 3. turn: `rotation` in degrees, clockwise
-/// 4. colours: first the look, then the tones
+/// 4. colours: first the look, as strong as `filterAmount` says (from 0 to 1, all of it if not said), then the tones
 ///
 /// The iPhone app (`EditState`) crops first as well, but turns before it mirrors: there the same picture has the
 /// rotation `360 - rotation` when it is mirrored. `brightness`, `contrast`, `saturation` and `warmth` have the names and the
 /// range (−1 to 1) they have there; a tool that both apps get is called and measured as on the iPhone.
 ///
 /// `version` is the one an app has to know to make the same picture. It goes up with every new tool, look or change of a
-/// step; a recipe without one is from before there were versions, and reads as 1. What this app can't read is a
-/// [SavedEdit] without a recipe, never "no edit".
+/// step, and a recipe says the lowest one that can make it, so that an app that is not up to date can still read most.
+/// A recipe without one is from before there were versions, and reads as 1. What this app can't read is a [SavedEdit]
+/// without a recipe, never "no edit".
 class EditRecipe {
-  static const version = 1;
+  /// The highest this app can read. 2: more looks, and `filterAmount`.
+  static const version = 2;
 
   final double left;
   final double top;
@@ -90,6 +110,9 @@ class EditRecipe {
   /// 0, 90, 180 or 270
   final int rotation;
   final EditLook look;
+
+  /// How much of the look is seen, from 0 to 1
+  final double filterAmount;
   final EditTones tones;
 
   /// Notes of another version that don't change the picture. They are kept when the recipe is written again.
@@ -103,12 +126,13 @@ class EditRecipe {
     this.isMirrored = false,
     this.rotation = 0,
     this.look = EditLook.none,
+    this.filterAmount = 1,
     this.tones = const EditTones(),
     this.rest = const {},
   });
 
   static const _fields = {
-    ...{'version', 'left', 'top', 'right', 'bottom', 'mirrored', 'rotation', 'look'},
+    ...{'version', 'left', 'top', 'right', 'bottom', 'mirrored', 'rotation', 'look', 'filterAmount'},
     ...{'brightness', 'contrast', 'saturation', 'warmth'},
   };
 
@@ -136,6 +160,7 @@ class EditRecipe {
       isMirrored: json['mirrored'] == true,
       rotation: (((json['rotation'] as num?) ?? 0) ~/ 90 % 4) * 90,
       look: look,
+      filterAmount: number('filterAmount', 1).clamp(0, 1),
       tones: EditTones(
         brightness: number('brightness').clamp(-1, 1),
         contrast: number('contrast').clamp(-1, 1),
@@ -150,7 +175,12 @@ class EditRecipe {
     return recipe.right <= recipe.left || recipe.bottom <= recipe.top ? null : recipe;
   }
 
-  Map<String, Object?> toJson() => {...rest, 'version': version, ..._steps};
+  Map<String, Object?> toJson() => {...rest, 'version': _isOfVersion1 ? 1 : version, ..._steps};
+
+  bool get _isOfVersion1 => look.since == 1 && _amount == 1;
+
+  /// Without a look there is nothing to weaken
+  double get _amount => look == EditLook.none ? 1 : filterAmount;
 
   Map<String, Object?> get _steps => {
     'left': left,
@@ -160,6 +190,8 @@ class EditRecipe {
     'mirrored': isMirrored,
     'rotation': rotation,
     'look': look.name,
+    // only when it says something, so that the marks of older edits stay
+    if (_amount != 1) 'filterAmount': _amount,
     'brightness': tones.brightness,
     'contrast': tones.contrast,
     'saturation': tones.saturation,
@@ -176,12 +208,21 @@ class EditRecipe {
     ...[0, 0, 0, 1, 0],
   ];
 
-  /// First the look, then the tones. null: the colours stay.
-  static List<double>? colors(EditLook look, EditTones tones) {
-    if (look == EditLook.none && tones.isNothing) {
+  static const _unchanged = <double>[
+    ...[1, 0, 0, 0, 0],
+    ...[0, 1, 0, 0, 0],
+    ...[0, 0, 1, 0, 0],
+    ...[0, 0, 0, 1, 0],
+  ];
+
+  /// First the look, then the tones, as one matrix. null: the colours stay.
+  static List<double>? colors(EditLook look, EditTones tones, {double filterAmount = 1}) {
+    if ((look == EditLook.none || filterAmount == 0) && tones.isNothing) {
       return null;
     }
-    return _after(tones.matrix, look == EditLook.sepia ? _sepia : look.tones.matrix);
+    final full = look == EditLook.sepia ? _sepia : look.tones.matrix;
+    final mixed = [for (var i = 0; i < full.length; i++) _unchanged[i] + (full[i] - _unchanged[i]) * filterAmount];
+    return _after(tones.matrix, mixed);
   }
 
   static List<double> _after(List<double> last, List<double> first) => [
