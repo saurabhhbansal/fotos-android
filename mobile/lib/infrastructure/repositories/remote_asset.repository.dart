@@ -67,6 +67,28 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
     return query.map((row) => row.read(_db.remoteAssetEntity.id)!).watch().map((rows) => rows.toSet());
   }
 
+  /// Those of [ids] that are still to be seen, neither deleted nor hidden; anew with every change.
+  Stream<Set<String>> watchShown(List<String> ids) => Stream<void>.value(null)
+      .merge(_db.tableUpdates(TableUpdateQuery.onTable(_db.remoteAssetEntity)).map<void>((_) {}))
+      .asyncMapBuffer((_) => _shown(ids))
+      .distinct(const SetEquality<String>().equals);
+
+  Future<Set<String>> _shown(List<String> ids) async {
+    final remote = _db.remoteAssetEntity;
+    final shown = <String>{};
+    for (final slice in ids.slices(kDriftMaxChunk)) {
+      final query = remote.selectOnly()
+        ..addColumns([remote.id])
+        ..where(
+          remote.id.isIn(slice) &
+              remote.deletedAt.isNull() &
+              remote.visibility.equalsValue(AssetVisibility.locked).not(),
+        );
+      shown.addAll(await query.map((row) => row.read(remote.id)!).get());
+    }
+    return shown;
+  }
+
   Future<RemoteAsset?> get(String id) {
     return _assetSelectable(id).getSingleOrNull();
   }
