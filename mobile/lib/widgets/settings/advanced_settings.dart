@@ -9,7 +9,6 @@ import 'package:immich_mobile/domain/services/log.service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/repositories/permission.repository.dart';
 import 'package:immich_mobile/services/app_settings.service.dart';
@@ -27,12 +26,6 @@ class AdvancedSettings extends HookConsumerWidget {
     final deleteWithoutAsking = useAppSettingsState(AppSettingsEnum.deleteWithoutAsking);
     final isManageMediaSupported = useState(false);
     final levelId = useState<int>(ref.watch(appConfigProvider).logLevel.index);
-    final preferRemote = useState(ref.watch(appConfigProvider).image.preferRemote);
-    useValueChanged(
-      preferRemote.value,
-      (_, _) => unawaited(ref.read(settingsProvider).write(.imagePreferRemote, preferRemote.value)),
-    );
-    final readonlyModeEnabled = useAppSettingsState(AppSettingsEnum.readonlyModeEnabled);
 
     final logLevel = Level.LEVELS[levelId.value].name;
 
@@ -89,29 +82,6 @@ class AdvancedSettings extends HookConsumerWidget {
         minValue: 1,
         noDivisons: 7,
         label: logLevel,
-      ),
-      SettingsSwitchListTile(
-        valueNotifier: preferRemote,
-        title: context.t.advanced_settings_prefer_remote_title,
-        subtitle: context.t.advanced_settings_prefer_remote_subtitle,
-      ),
-      SettingsSwitchListTile(
-        valueNotifier: readonlyModeEnabled,
-        title: context.t.advanced_settings_readonly_mode_title,
-        subtitle: context.t.advanced_settings_readonly_mode_subtitle,
-        onChanged: (value) {
-          readonlyModeEnabled.value = value;
-          ref.read(readonlyModeProvider.notifier).setReadonlyMode(value);
-          context.scaffoldMessenger.showSnackBar(
-            SnackBar(
-              duration: const Duration(seconds: 2),
-              content: Text(
-                value ? context.t.readonly_mode_enabled : context.t.readonly_mode_disabled,
-                style: context.textTheme.bodyLarge?.copyWith(color: context.primaryColor),
-              ),
-            ),
-          );
-        },
       ),
       ListTile(
         title: Text(context.t.advanced_settings_clear_image_cache, style: const TextStyle(fontWeight: FontWeight.w500)),

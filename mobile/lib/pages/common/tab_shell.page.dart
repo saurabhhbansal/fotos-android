@@ -15,7 +15,6 @@ import 'package:immich_mobile/providers/haptic_feedback.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/categories.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/restore.provider.dart';
 import 'package:immich_mobile/providers/search/search_input_focus.provider.dart';
 import 'package:immich_mobile/providers/tab.provider.dart';
@@ -54,7 +53,6 @@ class _TabShellPageState extends ConsumerState<TabShellPage> {
   @override
   Widget build(BuildContext context) {
     final isScreenLandscape = context.orientation == Orientation.landscape;
-    final isReadonlyModeEnabled = ref.watch(readonlyModeProvider);
     // a restore that was not finished goes on
     ref.listen(restoreProvider, (_, _) {});
     ref.listen(appShortcutsProvider, (_, albums) => unawaited(_offer(albums)));
@@ -69,19 +67,16 @@ class _TabShellPageState extends ConsumerState<TabShellPage> {
         label: context.t.search,
         icon: const Icon(Icons.search_rounded),
         selectedIcon: Icon(Icons.search, color: context.primaryColor),
-        enabled: !isReadonlyModeEnabled,
       ),
       NavigationDestination(
         label: context.t.albums,
         icon: const Icon(Icons.photo_album_outlined),
         selectedIcon: Icon(Icons.photo_album_rounded, color: context.primaryColor),
-        enabled: !isReadonlyModeEnabled,
       ),
       NavigationDestination(
         label: context.t.library$,
         icon: const Icon(Icons.space_dashboard_outlined),
         selectedIcon: Icon(Icons.space_dashboard_rounded, color: context.primaryColor),
-        enabled: !isReadonlyModeEnabled,
       ),
     ];
 

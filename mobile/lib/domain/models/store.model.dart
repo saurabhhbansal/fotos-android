@@ -36,7 +36,7 @@ enum StoreKey<T> {
   // the version the news of `assets/whats-new.json` were last shown in
   seenNews<String>._(2010),
   // Read-only Mode settings
-  readonlyModeEnabled<bool>._(138),
+  legacyReadonlyModeEnabled<bool>._(138),
 
   syncMigrationStatus<String>._(1013),
 

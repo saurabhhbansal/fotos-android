@@ -13,7 +13,6 @@ import 'package:immich_mobile/providers/album_talk.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset_viewer/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/current_album.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/routes.provider.dart';
 import 'package:immich_mobile/utils/timezone.dart';
 import 'package:immich_ui/immich_ui.dart';
@@ -31,7 +30,6 @@ class ViewerTopAppBar extends ConsumerWidget implements PreferredSizeWidget {
     final album = ref.watch(currentRemoteAlbumProvider);
 
     final isInLockedView = ref.watch(inLockedViewProvider);
-    final isReadonlyModeEnabled = ref.watch(readonlyModeProvider);
 
     final showingDetails = ref.watch(assetViewerProvider.select((state) => state.showingDetails));
 
@@ -88,7 +86,7 @@ class ViewerTopAppBar extends ConsumerWidget implements PreferredSizeWidget {
                     centerMiddle: true,
                     leading: const _AppBarBackButton(),
                     middle: showingDetails ? null : _AssetInfoTitle(asset: asset),
-                    trailing: !showingDetails && !isReadonlyModeEnabled
+                    trailing: !showingDetails
                         ? ImmichColorOverride(
                             color: Colors.white,
                             child: Row(

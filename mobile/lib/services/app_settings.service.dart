@@ -4,8 +4,7 @@ import 'package:immich_mobile/entities/store.entity.dart';
 enum AppSettingsEnum<T> {
   advancedTroubleshooting<bool>(StoreKey.advancedTroubleshooting, false),
   deleteWithoutAsking<bool>(StoreKey.deleteWithoutAsking, false),
-  enableHapticFeedback<bool>(StoreKey.enableHapticFeedback, true),
-  readonlyModeEnabled<bool>(StoreKey.readonlyModeEnabled, false);
+  enableHapticFeedback<bool>(StoreKey.enableHapticFeedback, true);
 
   const AppSettingsEnum(this.storeKey, this.defaultValue);
 

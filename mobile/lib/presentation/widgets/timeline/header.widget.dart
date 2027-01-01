@@ -11,8 +11,8 @@ import 'package:immich_mobile/extensions/datetime_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/haptic_feedback.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/timeline_read_only.provider.dart';
 import 'package:immich_mobile/providers/timeline/multiselect.provider.dart';
 
 class TimelineHeader extends HookWidget {
@@ -103,14 +103,14 @@ class _BulkSelectIconButton extends ConsumerWidget {
       bucketAssets = <BaseAsset>[];
     }
 
-    final isReadonlyModeEnabled = ref.watch(readonlyModeProvider);
+    final isReadOnly = ref.watch(timelineReadOnlyProvider);
     final isAllSelected = ref.watch(
       multiSelectProvider.select(
         (state) => bucketAssets.isNotEmpty && bucketAssets.every(state.selectedAssets.contains),
       ),
     );
 
-    return isReadonlyModeEnabled
+    return isReadOnly
         ? const SizedBox.shrink()
         : IconButton(
             tooltip: isAllSelected ? context.t.deselect_all : context.t.select_all,

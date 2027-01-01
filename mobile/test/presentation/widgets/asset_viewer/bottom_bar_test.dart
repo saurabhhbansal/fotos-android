@@ -11,7 +11,6 @@ import 'package:immich_mobile/presentation/widgets/asset_viewer/bottom_bar.widge
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/video_player_provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/providers/routes.provider.dart';
 import 'package:immich_mobile/utils/asset_filter.dart';
@@ -25,11 +24,6 @@ import '../../../widget_tester_extensions.dart';
 class MockNativeVideoPlayerController extends Mock implements NativeVideoPlayerController {}
 
 class MockTimelineService extends Mock implements TimelineService {}
-
-class TestReadOnlyModeNotifier extends ReadOnlyModeNotifier {
-  @override
-  bool build() => true;
-}
 
 void main() {
   testWidgets('player stays bound after local id arrives', (tester) async {
@@ -58,7 +52,6 @@ void main() {
         assetsActionProvider(ActionSource.viewer).overrideWithValue(const AssetFilter<BaseAsset>({})),
         inLockedViewProvider.overrideWithValue(true),
         ownedAssetsActionProvider(ActionSource.viewer).overrideWithValue(const AssetFilter<RemoteAsset>({})),
-        readonlyModeProvider.overrideWith(TestReadOnlyModeNotifier.new),
         timelineServiceProvider.overrideWithValue(timeline),
       ],
     );

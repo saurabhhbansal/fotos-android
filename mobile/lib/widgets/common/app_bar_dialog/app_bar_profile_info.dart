@@ -7,7 +7,6 @@ import 'package:immich_mobile/extensions/theme_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/account.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/widgets/common/app_bar_dialog/account_avatar.dart';
 
@@ -66,21 +65,6 @@ class AppBarProfileInfoBox extends HookConsumerWidget {
       await (isChoosing ? picture.choose() : picture.remove());
     }
 
-    void toggleReadonlyMode() {
-      final isReadonlyModeEnabled = ref.read(readonlyModeProvider);
-      ref.read(readonlyModeProvider.notifier).toggleReadonlyMode();
-
-      context.scaffoldMessenger.showSnackBar(
-        SnackBar(
-          duration: const Duration(seconds: 2),
-          content: Text(
-            isReadonlyModeEnabled ? context.t.readonly_mode_disabled : context.t.readonly_mode_enabled,
-            style: context.textTheme.bodyLarge?.copyWith(color: context.primaryColor),
-          ),
-        ),
-      );
-    }
-
     return ListTile(
       minLeadingWidth: 50,
       leading: Semantics(
@@ -88,7 +72,6 @@ class AppBarProfileInfoBox extends HookConsumerWidget {
         label: context.t.account_picture_choose,
         child: GestureDetector(
           onTap: user == null ? null : () => unawaited(changePicture()),
-          onLongPress: toggleReadonlyMode,
           child: AbsorbPointer(child: buildUserProfileImage()),
         ),
       ),

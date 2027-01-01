@@ -9,7 +9,6 @@ import 'package:immich_mobile/drime/app_update.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/network.provider.dart';
 import 'package:immich_mobile/providers/sync_status.provider.dart';
@@ -43,7 +42,6 @@ class ImmichSliverAppBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isReadonlyModeEnabled = ref.watch(readonlyModeProvider);
     final isMultiSelectEnabled = ref.watch(multiSelectProvider.select((s) => s.isEnabled));
 
     return SliverIgnorePointer(
@@ -67,7 +65,7 @@ class ImmichSliverAppBar extends ConsumerWidget {
           actions: [
             const _SyncStatusIndicator(),
             ...?actions,
-            if (showUploadButton && !isReadonlyModeEnabled) const _BackupIndicator(),
+            if (showUploadButton) const _BackupIndicator(),
             const _ProfileIndicator(),
             const SizedBox(width: 8),
           ],
@@ -126,21 +124,6 @@ class _ProfileIndicator extends ConsumerWidget {
     // TODO: remove this when update Flutter version newer than 3.35.7
     final isIpad = defaultTargetPlatform == TargetPlatform.iOS && !context.isMobile;
 
-    void toggleReadonlyMode() {
-      final isReadonlyModeEnabled = ref.read(readonlyModeProvider);
-      ref.read(readonlyModeProvider.notifier).toggleReadonlyMode();
-
-      context.scaffoldMessenger.showSnackBar(
-        SnackBar(
-          duration: const Duration(seconds: 2),
-          content: Text(
-            isReadonlyModeEnabled ? context.t.readonly_mode_disabled : context.t.readonly_mode_enabled,
-            style: context.textTheme.bodyLarge?.copyWith(color: context.primaryColor),
-          ),
-        ),
-      );
-    }
-
     return IconButton(
       onPressed: () => showDialog(
         context: context,
@@ -148,7 +131,6 @@ class _ProfileIndicator extends ConsumerWidget {
         barrierDismissible: !isIpad,
         builder: (ctx) => const ImmichAppBarDialog(),
       ),
-      onLongPress: () => toggleReadonlyMode(),
       icon: Badge(
         label: _BadgeLabel(
           Icon(
