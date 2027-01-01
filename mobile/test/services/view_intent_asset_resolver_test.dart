@@ -8,6 +8,7 @@ import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/platform/view_intent_api.g.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
+import 'package:immich_mobile/services/view_intent.service.dart';
 import 'package:immich_mobile/services/view_intent_asset_resolver.service.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -21,7 +22,11 @@ void main() {
   late List<TimelineService> createdTimelineServices;
   late ProviderContainer container;
 
+  /// Address → the copy that is made of it
+  late Map<String, String> copies;
+
   setUp(() {
+    copies = {};
     mockLocalAssetRepository = MockLocalAssetRepository();
     timelineFactory = MockTimelineFactory();
     createdTimelineServices = [];
@@ -40,6 +45,7 @@ void main() {
       overrides: [
         driftProvider.overrideWithValue(drift),
         timelineFactoryProvider.overrideWith((ref) => timelineFactory),
+        viewIntentServiceProvider.overrideWithValue(_Copying(copies)),
       ],
     );
 
@@ -88,17 +94,45 @@ void main() {
     expect(asset.playbackStyle, AssetPlaybackStyle.imageAnimated);
   });
 
+  test('shows a photo the app has not listed yet from a copy of the file', () async {
+    when(() => mockLocalAssetRepository.getById('local-1')).thenAnswer((_) async => null);
+    copies['content://media/external/images/media/1'] = '/cache/view_intent_1.jpg';
+
+    final result = await _resolve(
+      container,
+      _payload(localAssetId: 'local-1', uri: 'content://media/external/images/media/1'),
+    );
+
+    expect(result.viewIntentFilePath, '/cache/view_intent_1.jpg');
+    expect((result.asset as LocalAsset).localId, 'local-1');
+    expect(result.asset.name, 'view_intent_1.jpg');
+  });
+
   test('throws when neither localAssetId nor path is provided', () async {
     await expectLater(_resolve(container, _payload(localAssetId: null, path: null)), throwsA(isA<StateError>()));
   });
+}
+
+class _Copying extends Fake implements ViewIntentService {
+  final Map<String, String> copies;
+
+  _Copying(this.copies);
+
+  @override
+  Future<String?> copyViewedFile(String uri, String mimeType) async => copies[uri];
 }
 
 Future<ViewIntentResolvedAsset> _resolve(ProviderContainer container, ViewIntentPayload payload) {
   return container.read(viewIntentAssetResolverProvider).resolve(payload);
 }
 
-ViewIntentPayload _payload({String? localAssetId = 'local-1', String? path, String mimeType = 'image/jpeg'}) {
-  return ViewIntentPayload(path: path, mimeType: mimeType, localAssetId: localAssetId);
+ViewIntentPayload _payload({
+  String? localAssetId = 'local-1',
+  String? path,
+  String mimeType = 'image/jpeg',
+  String? uri,
+}) {
+  return ViewIntentPayload(path: path, mimeType: mimeType, localAssetId: localAssetId, uri: uri);
 }
 
 LocalAsset _localAsset({required String id, String? checksum}) {
