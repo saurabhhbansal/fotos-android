@@ -23,6 +23,7 @@ import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart'
 import 'package:immich_mobile/providers/asset_viewer/is_motion_video_playing.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
+import 'package:immich_mobile/providers/network.provider.dart';
 import 'package:immich_mobile/providers/view_intent/view_intent_file_path.provider.dart';
 import 'package:immich_mobile/widgets/common/immich_loading_indicator.dart';
 import 'package:immich_mobile/widgets/photo_view/photo_view.dart';
@@ -41,6 +42,9 @@ class AssetPage extends ConsumerStatefulWidget {
 }
 
 class _AssetPageState extends ConsumerState<AssetPage> {
+  /// Counts the returns of the network
+  int _reconnects = 0;
+
   PhotoViewControllerBase? _viewController;
   StreamSubscription? _scaleBoundarySub;
   StreamSubscription? _eventSubscription;
@@ -363,6 +367,17 @@ class _AssetPageState extends ConsumerState<AssetPage> {
     _listenForScaleBoundaries(controller);
   }
 
+  /// Forgets what came of the picture so far, and loads it anew
+  Future<void> _loadAgain(BaseAsset asset, Size? remoteThumbnailSize) async {
+    final size = context.sizeData;
+    for (final isSharp in const [false, true]) {
+      await getFullImageProvider(asset, size: size, remoteThumbnailSize: remoteThumbnailSize, isSharp: isSharp).evict();
+    }
+    if (mounted) {
+      setState(() => _reconnects++);
+    }
+  }
+
   Widget _buildPhotoView({
     required BaseAsset asset,
     required PhotoViewHeroAttributes? heroAttributes,
@@ -388,6 +403,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
         isZoomed: isZoomed,
         always: alwaysSharp,
         builder: (isSharp) => ProgressiveImage(
+          key: ValueKey(_reconnects),
           provider: picture(isSharp: isSharp),
           builder: (context, provider) => PhotoView(
             key: Key(asset.heroTag),
@@ -497,6 +513,13 @@ class _AssetPageState extends ConsumerState<AssetPage> {
     }
 
     final viewIntentFilePath = timelineOrigin == TimelineOrigin.deepLink ? ref.watch(viewIntentFilePathProvider) : null;
+
+    // what could not load without a network is asked for again
+    ref.listen(isOfflineProvider, (before, now) {
+      if (before?.valueOrNull == true && now.valueOrNull == false) {
+        unawaited(_loadAgain(displayAsset, thumbnailSize));
+      }
+    });
 
     return Stack(
       children: [

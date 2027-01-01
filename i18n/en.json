@@ -2051,6 +2051,8 @@
   "ocr_title": "Search text in your photos",
   "official_immich_resources": "Official Fotos Resources",
   "offline": "Offline",
+  "offline_only_previews": "Offline – only previews",
+  "offline_original_unavailable": "Offline – preview only, original not available",
   "offset": "Offset",
   "ok": "Ok",
   "oldest_first": "Oldest first",
