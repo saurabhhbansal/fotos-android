@@ -1,0 +1,20 @@
+[
+  {
+    "version": "0.1.0-beta.1",
+    "name": "Fotos 0.1 beta",
+    "items": [
+      { "icon": "library", "title": "Your Whole Library", "text": "Photos on your phone and in Drime in one place, each shown once." },
+      { "icon": "backup", "title": "Back Up to Drime", "text": "Every photo and video in full quality, also while the app is closed." },
+      { "icon": "storage", "title": "Free Up Space", "text": "Originals stay safe in Drime. Nothing leaves your phone without your OK." },
+      { "icon": "hidden", "title": "Hidden Photos", "text": "They leave your phone’s gallery and wait behind your screen lock." },
+      { "icon": "shared", "title": "Shared Albums", "text": "Share albums with other people who use Drime." },
+      { "icon": "search", "title": "Search", "text": "Find things, places, people, and words in your pictures. It all happens on your phone." },
+      { "icon": "people", "title": "People", "text": "If you say yes, photos of the same person go together. Just add the name." },
+      { "icon": "collections", "title": "Collections", "text": "Albums, trips, pinned items, and memories in one place." },
+      { "icon": "edit", "title": "Edit Photos", "text": "Adjust, crop, and choose a look. You can always go back to the original." },
+      { "icon": "assistant", "title": "Connect Your AI Assistant", "text": "It can find, sort, and use your photos. You decide what it may see and do." },
+      { "icon": "widgets", "title": "Widgets", "text": "A memory, a photo, or the state of your backup on your home screen." },
+      { "icon": "devices", "title": "Several Devices", "text": "Each phone or tablet backs up to its own folder in the same Drime account." }
+    ]
+  }
+]

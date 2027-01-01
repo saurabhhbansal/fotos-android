@@ -202,6 +202,9 @@ def sign_in():
     tap('^Continue$')
     # (Android 14 is the first that offers only some)
     tap('^Allow all$' if ANDROID >= 34 else '^Allow$|^While using the app$')
+    check('it says what the app can do', wait('^Welcome to Fotos', 60) is not None)
+    shot('welcome')
+    press(seek('^Continue$', 4))
     asked = lambda: wait('Add this phone to your library', 40) is not None
     check('it tells of the iPhone', asked() and find('Already in this library.*iPhone') is not None)
     time.sleep(3)
@@ -907,6 +910,8 @@ def store():
     tap('^Connect$')
     tap('^Continue$', 60)
     tap('^Allow all$')
+    wait('^Welcome to Fotos', 60)
+    press(seek('^Continue$', 4))
     wait('Add this phone to your library', 60)
     press(seek('^Back up this phone', 4))
     wait('^Group people in your photos', 30)

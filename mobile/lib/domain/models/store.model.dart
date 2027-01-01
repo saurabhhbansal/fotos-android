@@ -33,6 +33,8 @@ enum StoreKey<T> {
   exitsNotedAt<int>._(2008),
   // the newer version of the app that was found last
   newerApp<String>._(2009),
+  // the version the news of `assets/whats-new.json` were last shown in
+  seenNews<String>._(2010),
   // Read-only Mode settings
   readonlyModeEnabled<bool>._(138),
 

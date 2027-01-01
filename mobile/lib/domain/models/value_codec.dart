@@ -1,7 +1,5 @@
 import 'dart:convert';
 
-import 'package:immich_mobile/utils/semver.dart';
-
 sealed class ValueCodec<T> {
   const ValueCodec();
 
@@ -53,16 +51,6 @@ final class DateTimeCodec extends ValueCodec<DateTime> {
 
   @override
   DateTime decode(String raw) => DateTime.parse(raw);
-}
-
-final class SemVerCodec extends ValueCodec<SemVer> {
-  const SemVerCodec();
-
-  @override
-  String encode(SemVer value) => value.toString();
-
-  @override
-  SemVer decode(String raw) => SemVer.fromString(raw);
 }
 
 final class MapCodec<K extends Object, V extends Object> extends ValueCodec<Map<K, V>> {

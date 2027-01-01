@@ -2,12 +2,12 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
-import 'package:immich_mobile/presentation/widgets/feature_message/feature_message_dialog.widget.dart';
 import 'package:immich_mobile/presentation/widgets/memory/memory_lane.widget.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline.widget.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline_filter.widget.dart';
-import 'package:immich_mobile/providers/feature_message.provider.dart';
+import 'package:immich_mobile/presentation/widgets/whats_new/whats_new_sheet.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline_filter.provider.dart';
+import 'package:immich_mobile/providers/whats_new.provider.dart';
 import 'package:immich_mobile/widgets/common/immich_sliver_app_bar.dart';
 
 @RoutePage()
@@ -26,17 +26,12 @@ class _MainTimelinePageState extends ConsumerState<MainTimelinePage> {
       if (!mounted) {
         return;
       }
-      final service = ref.read(featureMessageServiceProvider);
-      if (!service.shouldShow()) {
+      final due = await ref.read(whatsNewServiceProvider).takeDue();
+      if (due == null || !mounted) {
         return;
       }
 
-      await service.markSeen();
-      if (!mounted) {
-        return;
-      }
-
-      await showFeatureMessageDialog(context);
+      await showWhatsNewSheet(context, due);
     });
   }
 
