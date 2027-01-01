@@ -22,7 +22,6 @@ import 'package:immich_mobile/providers/infrastructure/current_album.provider.da
 import 'package:immich_mobile/providers/infrastructure/remote_album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/providers/library_arrangement.provider.dart';
-import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/providers/shared_albums.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
@@ -484,8 +483,6 @@ class _AlbumKebabMenu extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
     final isOwner = user != null && user.id == album.ownerId;
 
-    final canPin = ref.watch(serverInfoProvider.select((state) => state.serverVersion.supportsAlbumPinning));
-
     return RemoteAlbumOption(
       iconColor: iconColor,
       iconShadows: iconShadows,
@@ -495,7 +492,8 @@ class _AlbumKebabMenu extends ConsumerWidget {
       // (the order of a shared album is only for this phone)
       onToggleAlbumOrder: isOwner || SharedAlbums.isId(album.id) ? onToggleAlbumOrder : null,
       onEditAlbum: onEditAlbum,
-      onTogglePinned: isOwner && canPin ? onTogglePinned : null,
+      // (a pin is kept on this phone, so it is not only for the owner)
+      onTogglePinned: onTogglePinned,
       isPinned: album.isPinned,
       onToggleExcludedFromTimeline: onToggleExcludedFromTimeline,
       isExcludedFromTimeline: album.isExcludedFromTimeline,
