@@ -238,6 +238,18 @@ class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepos
     await query.write(const FreedAssetEntityCompanion(hidden: Value(null)));
   }
 
+  /// The small copy of each item in Drime that has one on this phone, by the ID in the phone's photos. Not of hidden ones.
+  Stream<Map<String, String>> watchCopies() {
+    final freed = _db.freedAssetEntity;
+    final query = freed.selectOnly()
+      ..addColumns([freed.remoteId, freed.copyId])
+      ..where(_isMine(freed.accountId) & freed.copyId.isNotNull() & freed.hidden.isNull());
+    return query
+        .map((row) => MapEntry(row.read(freed.remoteId)!, row.read(freed.copyId)!))
+        .watch()
+        .map(Map.fromEntries);
+  }
+
   /// The small copies that belong to a photo, whoever is signed in
   Future<Set<String>> getCopyIds() async {
     final copyId = _db.freedAssetEntity.copyId;

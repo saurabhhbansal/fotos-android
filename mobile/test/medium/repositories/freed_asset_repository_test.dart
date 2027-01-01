@@ -59,6 +59,17 @@ void main() {
     expect(await sut.getHidden(), ['remote a']);
   });
 
+  test('tells which small copy shows an item, not of a hidden one', () async {
+    for (final id in ['1', '2', '3']) {
+      await ctx.newLocalAsset(id: id, checksum: 'sum $id');
+      await sut.add(await sut.describe({id: 'r$id'}), hidden: id == '3' ? HiddenForm.smallCopy : null);
+    }
+    await sut.setCopy('1', (id: '10', size: 1));
+    await sut.setCopy('3', (id: '30', size: 1));
+
+    expect(await sut.watchCopies().first, {'r1': '10'});
+  });
+
   test('knows what Hide took, once the photo is shown again', () async {
     await ctx.newUser(id: 'me');
     for (final (id, isLocked) in [('a', true), ('b', false), ('c', false)]) {

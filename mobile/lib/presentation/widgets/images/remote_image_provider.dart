@@ -5,6 +5,7 @@ import 'package:immich_mobile/infrastructure/loaders/image_request.dart';
 import 'package:immich_mobile/presentation/widgets/images/animated_image_stream_completer.dart';
 import 'package:immich_mobile/presentation/widgets/images/image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/images/one_frame_multi_image_stream_completer.dart';
+import 'package:immich_mobile/presentation/widgets/timeline/constants.dart';
 import 'package:immich_mobile/utils/image_url_builder.dart';
 import 'package:openapi/api.dart';
 
@@ -15,13 +16,17 @@ class RemoteImageProvider extends ImageProvider<RemoteImageProvider> {
   /// Physical size to decode, or null for the source size.
   final Size? decodeSize;
 
-  const RemoteImageProvider({required this.url, this.edited = true, this.decodeSize});
+  /// A small copy on this phone that is drawn in its place
+  final ({String id, Size size})? smallCopy;
+
+  const RemoteImageProvider({required this.url, this.edited = true, this.decodeSize, this.smallCopy});
 
   RemoteImageProvider.thumbnail({
     required String assetId,
     required String thumbhash,
     this.edited = true,
     this.decodeSize,
+    this.smallCopy,
   }) : url = getThumbnailUrlForRemoteId(assetId, thumbhash: thumbhash, edited: edited);
 
   @override
@@ -42,9 +47,21 @@ class RemoteImageProvider extends ImageProvider<RemoteImageProvider> {
     );
   }
 
-  Stream<ImageInfo> _codec(ImageLoader loader, RemoteImageProvider key, ImageDecoderCallback decode) {
+  Stream<ImageInfo> _codec(ImageLoader loader, RemoteImageProvider key, ImageDecoderCallback decode) async* {
+    if (key.smallCopy case final copy?) {
+      final request = loader.request = LocalImageRequest(localId: copy.id, size: copy.size, assetType: AssetType.image);
+      // not final: a copy that is gone from the gallery is no error
+      var isShown = false;
+      await for (final image in loader.loadRequest(request, decode, isFinal: false)) {
+        isShown = loader.isFinished = true;
+        yield image;
+      }
+      if (isShown || loader.isCancelled) {
+        return;
+      }
+    }
     final request = loader.request = RemoteImageRequest(uri: key.url, decodeSize: key.decodeSize);
-    return loader.loadRequest(request, decode, isFinal: true);
+    yield* loader.loadRequest(request, decode, isFinal: true);
   }
 
   @override
@@ -53,13 +70,16 @@ class RemoteImageProvider extends ImageProvider<RemoteImageProvider> {
       return true;
     }
     if (other is RemoteImageProvider) {
-      return url == other.url && edited == other.edited && decodeSize == other.decodeSize;
+      return url == other.url &&
+          edited == other.edited &&
+          decodeSize == other.decodeSize &&
+          smallCopy == other.smallCopy;
     }
     return false;
   }
 
   @override
-  int get hashCode => url.hashCode ^ edited.hashCode ^ decodeSize.hashCode;
+  int get hashCode => Object.hash(url, edited, decodeSize, smallCopy);
 }
 
 class RemoteFullImageProvider extends ImageProvider<RemoteFullImageProvider> {
@@ -72,6 +92,12 @@ class RemoteFullImageProvider extends ImageProvider<RemoteFullImageProvider> {
   /// Physical size of the thumbnail shown before the preview.
   final Size? thumbnailSize;
 
+  /// A small copy on this phone, which is shown while the original loads, and stays when it can't
+  final String? smallCopy;
+
+  /// The longer side of a small copy
+  static const _copySize = Size(2048, 0);
+
   const RemoteFullImageProvider({
     required this.assetId,
     required this.thumbhash,
@@ -79,6 +105,7 @@ class RemoteFullImageProvider extends ImageProvider<RemoteFullImageProvider> {
     required this.isAnimated,
     this.edited = true,
     this.thumbnailSize,
+    this.smallCopy,
   });
 
   @override
@@ -113,6 +140,7 @@ class RemoteFullImageProvider extends ImageProvider<RemoteFullImageProvider> {
           thumbhash: key.thumbhash,
           edited: key.edited,
           decodeSize: key.thumbnailSize,
+          smallCopy: key.smallCopy == null ? null : (id: key.smallCopy!, size: kThumbnailResolution),
         ),
       ),
       informationCollector: () => <DiagnosticsNode>[
@@ -131,9 +159,25 @@ class RemoteFullImageProvider extends ImageProvider<RemoteFullImageProvider> {
       return;
     }
 
+    var isShown = false;
+    if (key.smallCopy case final copy?) {
+      final request = loader.request = LocalImageRequest(localId: copy, size: _copySize, assetType: key.assetType);
+      await for (final image in loader.loadRequest(request, decode, isFinal: false)) {
+        isShown = true;
+        yield image;
+      }
+      if (loader.isCancelled) {
+        return;
+      }
+    }
+
     // Drime has no separate medium preview: /thumbnail?size=preview already returns the original image.
     final previewRequest = loader.request = _previewRequest(key);
-    yield* loader.loadRequest(previewRequest, decode, isFinal: true);
+    // behind a small copy, failing to load is no error: the copy stays
+    yield* loader.loadRequest(previewRequest, decode, isFinal: !isShown).map((image) {
+      loader.isFinished = true;
+      return image;
+    });
   }
 
   Stream<Object> _animatedCodec(ImageLoader loader, RemoteFullImageProvider key, ImageDecoderCallback decode) async* {
@@ -184,12 +228,13 @@ class RemoteFullImageProvider extends ImageProvider<RemoteFullImageProvider> {
       return assetId == other.assetId &&
           thumbhash == other.thumbhash &&
           isAnimated == other.isAnimated &&
-          edited == other.edited;
+          edited == other.edited &&
+          smallCopy == other.smallCopy;
     }
 
     return false;
   }
 
   @override
-  int get hashCode => Object.hash(assetId, thumbhash, isAnimated, edited);
+  int get hashCode => Object.hash(assetId, thumbhash, isAnimated, edited, smallCopy);
 }
