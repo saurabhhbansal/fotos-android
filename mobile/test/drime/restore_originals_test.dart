@@ -5,7 +5,13 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/domain/services/app_hold.service.dart';
+import 'package:immich_mobile/domain/services/background_worker.service.dart';
+import 'package:immich_mobile/domain/services/restore_notice.service.dart';
 import 'package:immich_mobile/drime/restore_originals.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _Worker extends Mock implements BackgroundWorkerFgService {}
 
 class _Place implements RestorePlace {
   final files = <String, List<int>>{};
@@ -281,6 +287,52 @@ void main() {
     place.isOnline = true;
     await restore.kick();
     expect((restore.state.done, restore.state.isActive), (1, false));
+  });
+
+  test('keeps the app going while it runs or waits, with a button in the notification that pauses', () async {
+    final phone = _Worker();
+    when(
+      () => phone.restoreBegan(
+        title: any(named: 'title'),
+        stopLabel: any(named: 'stopLabel'),
+      ),
+    ).thenAnswer((_) async {});
+    when(
+      () => phone.backupProgress(
+        any(),
+        done: any(named: 'done'),
+        total: any(named: 'total'),
+      ),
+    ).thenAnswer((_) async {});
+    when(phone.backupEnded).thenAnswer((_) async {});
+    final hold = AppHold(phone);
+    final notice = RestoreNotice(hold);
+    restore.changed = () => notice.follow(restore);
+    place
+      ..add('a.jpg', [1])
+      ..isWifi = false;
+
+    await restore.start({'Galaxy S25'});
+    await pumpEventQueue();
+    expect(restore.goesOn, isTrue);
+    verify(
+      () => phone.restoreBegan(
+        title: any(named: 'title'),
+        stopLabel: any(named: 'stopLabel'),
+      ),
+    ).called(1);
+    verifyNever(phone.backupEnded);
+
+    hold.onStop();
+    await pumpEventQueue();
+    expect((restore.state.isPaused, restore.goesOn), (true, false));
+    verify(phone.backupEnded).called(1);
+
+    place.isWifi = true;
+    await restore.resume();
+    await pumpEventQueue();
+    expect((restore.state.isActive, restore.goesOn), (false, false));
+    verify(phone.backupEnded).called(1);
   });
 
   test('what this app took off the phone comes back without choosing a folder, and only that', () async {

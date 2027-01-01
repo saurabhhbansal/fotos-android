@@ -270,6 +270,9 @@ class RestoreOriginals {
   /// Photos are coming in now: the phone is busy with that, and nothing leaves it
   bool get isBusy => _isRunning && waitsFor == null;
 
+  /// It runs, or goes on by itself once the charger, Wi-Fi or Drime is there
+  bool get goesOn => _state.isActive && !_state.isPaused && (_isRunning || tooLarge == 0);
+
   DateTime _written = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// [isStep]: one of thousands, which need not all be written

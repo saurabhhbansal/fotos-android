@@ -2,12 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/services/restore_notice.service.dart';
 import 'package:immich_mobile/drime/restore_originals.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/infrastructure/restore.provider.dart';
 import 'package:immich_mobile/utils/bytes_units.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 
 /// "Restore Originals": every photo that is only in Drime back onto this phone
 class RestoreSettings extends ConsumerStatefulWidget {
@@ -23,12 +23,6 @@ class _RestoreSettingsState extends ConsumerState<RestoreSettings> {
 
   /// Folders of devices whose other photos come back as well
   Set<String> _devices = const {};
-
-  @override
-  void dispose() {
-    unawaited(WakelockPlus.disable());
-    super.dispose();
-  }
 
   /// How much the choice brings back
   RestoreAmount _chosen(RestoreOverview overview) {
@@ -67,8 +61,6 @@ class _RestoreSettingsState extends ConsumerState<RestoreSettings> {
       return const Center(child: CircularProgressIndicator());
     }
     final state = restore.state;
-    // the screen stays on here, as Android stops the app soon after it goes dark
-    unawaited(WakelockPlus.toggle(enable: restore.isRunning));
 
     return ListView(
       padding: const EdgeInsets.symmetric(vertical: 16),
@@ -201,16 +193,6 @@ class _Progress extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = restore.state;
     final total = state.doneBytes + restore.leftBytes;
-    final status = switch (restore.waitsFor) {
-      _ when state.isPaused => context.t.restore_paused,
-      RestoreWait.charger => context.t.restore_waits_charger,
-      RestoreWait.wifi => context.t.restore_waits_wifi,
-      RestoreWait.connection => context.t.restore_unreachable,
-      RestoreWait.permission => context.t.restore_waits_permission,
-      null when restore.isRunning => context.t.restore_left(count: restore.left, space: formatBytes(restore.leftBytes)),
-      null => context.t.restore_waits,
-    };
-
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
@@ -220,7 +202,7 @@ class _Progress extends StatelessWidget {
           const SizedBox(height: 8),
           LinearProgressIndicator(value: total == 0 ? 0 : state.doneBytes / total),
           const SizedBox(height: 8),
-          Text(status, style: context.textTheme.bodyMedium),
+          Text(restoreStatus(context.t, restore), style: context.textTheme.bodyMedium),
           if (restore.tooLarge > 0) Text(context.t.restore_too_large(count: restore.tooLarge)),
           if (restore.failed > 0) Text(context.t.restore_failed(count: restore.failed)),
           const SizedBox(height: 12),

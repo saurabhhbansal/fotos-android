@@ -72,6 +72,13 @@ class BackgroundWorkerFgService {
     }
   }
 
+  /// Originals come back, and go on when the app is left. [title] and [stopLabel]: what the notification says.
+  Future<void> restoreBegan({required String title, required String stopLabel}) async {
+    if (CurrentPlatform.isAndroid) {
+      await _foregroundHostApi.restoreBegan(title, stopLabel);
+    }
+  }
+
   Future<void> backUpAfterLeaving() async {
     if (CurrentPlatform.isAndroid) {
       await _foregroundHostApi.backUpAfterLeaving();

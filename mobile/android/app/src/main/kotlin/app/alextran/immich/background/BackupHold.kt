@@ -20,8 +20,8 @@ import io.flutter.plugin.common.BinaryMessenger
 private const val TAG = "BackupHold"
 
 /**
- * The backup that runs in the app itself. When the app is left it simply goes on, as long as something keeps the
- * process alive: a [BackgroundWorker] for a few minutes at a time, or, for a backup that somebody started with a tap, a
+ * The backup, or a restore, that runs in the app itself. When the app is left it simply goes on, as long as something
+ * keeps the process alive: a [BackgroundWorker] for a few minutes at a time, or, for what somebody started with a tap, a
  * job with a notification ([BackupJobService], before Android 14 a foreground service). So app and worker never both
  * send. All of this happens on the main thread.
  */
@@ -48,21 +48,40 @@ object BackupHold {
   private var total = 0
   private var text: String? = null
 
-  /** Whether somebody started this backup with a tap */
+  /** The notification's own words while this is not the backup */
+  private var title: String? = null
+  private var stopLabel: String? = null
+
+  /** Whether somebody started this with a tap */
   var isAsked = false
     private set
 
   val isRunning get() = messenger != null
 
   fun begin(ctx: Context, messenger: BinaryMessenger, isAsked: Boolean, left: Int) {
+    title = null
+    stopLabel = null
+    show(ctx, messenger, isLong = isAsked && left >= ENOUGH, total = left)
+  }
+
+  /** Originals coming back take long, however few they are. */
+  fun beginRestore(ctx: Context, messenger: BinaryMessenger, title: String, stopLabel: String) {
+    this.title = title
+    this.stopLabel = stopLabel
+    show(ctx, messenger, isLong = true, total = 0)
+  }
+
+  /** Also called while the other one of the two holds already: what keeps the app alive stays, the words change. */
+  private fun show(ctx: Context, messenger: BinaryMessenger, isLong: Boolean, total: Int) {
     this.messenger = messenger
-    this.isAsked = isAsked && left >= ENOUGH
+    isAsked = isLong
     done = 0
-    total = left
+    this.total = total
     text = null
-    if (this.isAsked) {
+    if (isLong && holders.none { it.isLong }) {
       startLong(ctx)
     }
+    holders.toList().forEach { it.onProgress() }
   }
 
   fun progress(text: String, done: Int, total: Int) {
@@ -87,6 +106,8 @@ object BackupHold {
     }
     messenger = null
     isAsked = false
+    title = null
+    stopLabel = null
     val all = holders.toList()
     holders.clear()
     all.forEach { it.onBackupEnded(isAppGone) }
@@ -151,12 +172,12 @@ object BackupHold {
       .setSmallIcon(R.drawable.notification_icon)
       .setOnlyAlertOnce(true)
       .setOngoing(true)
-      .setTicker(title)
-      .setContentTitle(title)
+      .setTicker(this.title ?: title)
+      .setContentTitle(this.title ?: title)
       .setContentText(if (isRunning) text ?: body else body)
       .setProgress(if (isRunning) total else 0, done, false)
       .setContentIntent(PendingIntent.getActivity(ctx, 0, open, flags))
-      .addAction(0, preferences.getStopLabel(), PendingIntent.getBroadcast(ctx, 0, stop, flags))
+      .addAction(0, stopLabel ?: preferences.getStopLabel(), PendingIntent.getBroadcast(ctx, 0, stop, flags))
       .build()
   }
 }

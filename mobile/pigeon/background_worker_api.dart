@@ -39,6 +39,10 @@ abstract class BackgroundWorkerFgHostApi {
 
   void backupEnded();
 
+  // Originals come back from Drime: like a backup somebody started, but the notification says this. It moves on with
+  // backupProgress and ends with backupEnded.
+  void restoreBegan(String title, String stopLabel);
+
   // The app was left while there is something to back up
   void backUpAfterLeaving();
 
@@ -68,7 +72,7 @@ enum BackgroundRun {
 
 @FlutterApi()
 abstract class BackupHoldFlutterApi {
-  // "Stop" in the notification of the backup that goes on after the app was left
+  // The button in the notification of what goes on after the app was left
   void onStop();
 }
 
