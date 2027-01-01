@@ -14,7 +14,6 @@ import 'package:immich_mobile/widgets/settings/asset_viewer_settings/asset_viewe
 import 'package:immich_mobile/widgets/settings/backup_settings/backup_settings.dart';
 import 'package:immich_mobile/widgets/settings/beta_sync_settings/sync_status_and_actions.dart';
 import 'package:immich_mobile/widgets/settings/free_up_space_settings.dart';
-import 'package:immich_mobile/widgets/settings/language_settings.dart';
 import 'package:immich_mobile/widgets/settings/notification_setting.dart';
 import 'package:immich_mobile/widgets/settings/people_settings.dart';
 import 'package:immich_mobile/widgets/settings/preference_settings/preference_setting.dart';
@@ -27,7 +26,6 @@ enum SettingSection {
   assetViewer(Icons.image_outlined),
   backup(Icons.cloud_upload_outlined),
   freeUpSpace(Icons.cleaning_services_outlined),
-  languages(Icons.language),
   notifications(Icons.notifications_none_rounded),
   people(Icons.people_outline_rounded),
   preferences(Icons.interests_outlined),
@@ -44,7 +42,6 @@ enum SettingSection {
     SettingSection.assetViewer => t.asset_viewer_settings_title,
     SettingSection.backup => t.backup,
     SettingSection.freeUpSpace => t.free_up_space,
-    SettingSection.languages => t.language,
     SettingSection.notifications => t.notifications,
     SettingSection.people => t.people_settings,
     SettingSection.preferences => t.preferences_settings_title,
@@ -60,7 +57,6 @@ enum SettingSection {
     SettingSection.assetViewer => t.asset_viewer_settings_subtitle,
     SettingSection.backup => t.backup_settings_subtitle,
     SettingSection.freeUpSpace => t.free_up_space_settings_subtitle,
-    SettingSection.languages => t.setting_languages_subtitle,
     SettingSection.notifications => t.setting_notifications_subtitle,
     SettingSection.people => t.people_settings_subtitle,
     SettingSection.preferences => t.preferences_settings_subtitle,
@@ -76,7 +72,6 @@ enum SettingSection {
     SettingSection.assetViewer => const AssetViewerSettings(),
     SettingSection.backup => const BackupSettings(),
     SettingSection.freeUpSpace => const FreeUpSpaceSettings(),
-    SettingSection.languages => const LanguageSettings(),
     SettingSection.notifications => const NotificationSetting(),
     SettingSection.people => const PeopleSettings(),
     SettingSection.preferences => const PreferenceSetting(),

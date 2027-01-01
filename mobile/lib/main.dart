@@ -20,6 +20,7 @@ import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/tips.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
+import 'package:immich_mobile/extensions/datetime_extensions.dart';
 import 'package:immich_mobile/generated/codegen_loader.g.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
@@ -251,7 +252,7 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    Intl.defaultLocale = context.locale.toLanguageTag();
+    Intl.defaultLocale = englishIn(WidgetsBinding.instance.platformDispatcher.locale.countryCode);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       configureFileDownloaderNotifications();
     });
