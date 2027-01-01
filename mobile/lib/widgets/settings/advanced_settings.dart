@@ -10,10 +10,12 @@ import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
+import 'package:immich_mobile/providers/test_version.provider.dart';
 import 'package:immich_mobile/repositories/permission.repository.dart';
 import 'package:immich_mobile/services/app_settings.service.dart';
 import 'package:immich_mobile/utils/bytes_units.dart';
 import 'package:immich_mobile/utils/hooks/app_settings_update_hook.dart';
+import 'package:immich_mobile/widgets/settings/read_library_again_tile.dart';
 import 'package:immich_ui/immich_ui.dart';
 import 'package:logging/logging.dart';
 
@@ -25,6 +27,7 @@ class AdvancedSettings extends HookConsumerWidget {
     final advancedTroubleshooting = useAppSettingsState(AppSettingsEnum.advancedTroubleshooting);
     final deleteWithoutAsking = useAppSettingsState(AppSettingsEnum.deleteWithoutAsking);
     final isManageMediaSupported = useState(false);
+    final isTestVersion = ref.watch(isTestVersionProvider).valueOrNull ?? false;
     final levelId = useState<int>(ref.watch(appConfigProvider).logLevel.index);
 
     final logLevel = Level.LEVELS[levelId.value].name;
@@ -52,12 +55,13 @@ class AdvancedSettings extends HookConsumerWidget {
     }, []);
 
     final advancedSettings = [
-      SettingsSwitchListTile(
-        enabled: true,
-        valueNotifier: advancedTroubleshooting,
-        title: context.t.advanced_settings_troubleshooting_title,
-        subtitle: context.t.advanced_settings_troubleshooting_subtitle,
-      ),
+      if (isTestVersion)
+        SettingsSwitchListTile(
+          enabled: true,
+          valueNotifier: advancedTroubleshooting,
+          title: context.t.advanced_settings_troubleshooting_title,
+          subtitle: context.t.advanced_settings_troubleshooting_subtitle,
+        ),
       if (isManageMediaSupported.value)
         Column(
           children: [
@@ -75,14 +79,16 @@ class AdvancedSettings extends HookConsumerWidget {
             ),
           ],
         ),
-      SettingsSliderListTile(
-        text: context.t.advanced_settings_log_level_title(level: logLevel),
-        valueNotifier: levelId,
-        maxValue: 8,
-        minValue: 1,
-        noDivisons: 7,
-        label: logLevel,
-      ),
+      if (isTestVersion)
+        SettingsSliderListTile(
+          text: context.t.advanced_settings_log_level_title(level: logLevel),
+          valueNotifier: levelId,
+          maxValue: 8,
+          minValue: 1,
+          noDivisons: 7,
+          label: logLevel,
+        ),
+      const ReadLibraryAgainTile(),
       ListTile(
         title: Text(context.t.advanced_settings_clear_image_cache, style: const TextStyle(fontWeight: FontWeight.w500)),
         leading: const Icon(Icons.playlist_remove_rounded),

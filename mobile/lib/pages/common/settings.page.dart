@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/infrastructure/agents.provider.dart';
+import 'package:immich_mobile/providers/test_version.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/settings/about_settings.dart';
 import 'package:immich_mobile/widgets/settings/advanced_settings.dart';
@@ -84,6 +85,15 @@ enum SettingSection {
   const SettingSection(this.icon);
 }
 
+/// The sync tools are only there in a version that is still being tried out.
+List<SettingSection> _sections(WidgetRef ref) {
+  final isTestVersion = ref.watch(isTestVersionProvider).valueOrNull ?? false;
+  return [
+    for (final section in SettingSection.values)
+      if (section != SettingSection.beta || isTestVersion) section,
+  ];
+}
+
 @RoutePage()
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -102,7 +112,7 @@ class _MobileLayout extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final waiting = ref.watch(waitingProposalsProvider);
-    final List<Widget> settings = SettingSection.values
+    final List<Widget> settings = _sections(ref)
         .expand(
           (setting) => setting == SettingSection.beta
               ? [
@@ -142,7 +152,7 @@ class _TabletLayout extends HookConsumerWidget {
           flex: 2,
           child: CustomScrollView(
             slivers: [
-              ...SettingSection.values.map(
+              ..._sections(ref).map(
                 (s) => SliverToBoxAdapter(
                   child: ListTile(
                     title: Text(s.title(context.t)),
