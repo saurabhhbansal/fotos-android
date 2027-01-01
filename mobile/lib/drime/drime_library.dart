@@ -10,6 +10,7 @@ import 'package:immich_mobile/drime/device_list.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_devices.dart';
 import 'package:immich_mobile/drime/drime_records.dart';
+import 'package:logging/logging.dart';
 
 /// Which kind of file a name stands for, and its type for Drime
 abstract final class DrimeMedia {
@@ -745,8 +746,9 @@ class DrimeLibrary {
       return true;
     } on FileSystemException {
       return false;
-    } catch (_) {
+    } catch (error) {
       // damaged: it must not be in the way of signing in
+      Logger('Drime').warning('What was changed here is damaged, and set aside: ${errorKind(error)}');
       await _asideOf(account).rename('${_asideOf(account).path}.bad');
       return false;
     }

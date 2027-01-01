@@ -12,6 +12,7 @@ import 'package:immich_mobile/drime/smart/people_more.dart';
 import 'package:immich_mobile/drime/smart/pixels.dart';
 import 'package:immich_mobile/drime/smart/smart_brain.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
+import 'package:logging/logging.dart';
 
 /// Where to get a picture of a file: from this phone, a file of the app, as bytes, or a video at an address
 typedef SmartSource = ({String? localId, bool isVideo, String? path, Uint8List? bytes, Uri? video});
@@ -117,7 +118,9 @@ class SmartIndex {
   final Set<int> _failed = {};
   bool _isWorking = false;
   SmartWait? _wait;
+  SmartWait? _notedWait;
   Duration? _perPicture;
+  static final _log = Logger('Smart');
 
   SmartIndex({
     required this.store,
@@ -449,6 +452,10 @@ class SmartIndex {
       store.sortedWith = PeopleSorter.model;
     }
     _wait = wait;
+    if (count > 0 || wait != _notedWait) {
+      _notedWait = wait;
+      _log.info('Looked at $count, ${_failed.length} failed so far, waits for ${wait?.name ?? 'nothing'}');
+    }
     if (_unsent >= 100 || (copy?.isDue ?? false)) {
       _send();
     }

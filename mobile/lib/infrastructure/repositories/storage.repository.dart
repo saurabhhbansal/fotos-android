@@ -44,9 +44,7 @@ class StorageRepository {
       final entity = await AssetEntity.fromId(asset.id);
       file = await entity?.originFileWithSubtype;
       if (file == null) {
-        log.warning(
-          "Cannot get motion file for asset ${asset.id}, name: ${asset.name}, created on: ${asset.createdAt}",
-        );
+        log.warning("Cannot get motion file for asset ${asset.id}");
         return null;
       }
 
@@ -56,11 +54,7 @@ class StorageRepository {
         return null;
       }
     } catch (error, stackTrace) {
-      log.warning(
-        "Error getting motion file for asset ${asset.id}, name: ${asset.name}, created on: ${asset.createdAt}",
-        error,
-        stackTrace,
-      );
+      log.warning("Error getting motion file for asset ${asset.id}", error, stackTrace);
     }
     return file;
   }
@@ -73,16 +67,10 @@ class StorageRepository {
     try {
       entity = await AssetEntity.fromId(asset.id);
       if (entity == null) {
-        log.warning(
-          "Cannot get AssetEntity for asset ${asset.id}, name: ${asset.name}, created on: ${asset.createdAt}",
-        );
+        log.warning("Cannot get AssetEntity for asset ${asset.id}");
       }
     } catch (error, stackTrace) {
-      log.warning(
-        "Error getting AssetEntity for asset ${asset.id}, name: ${asset.name}, created on: ${asset.createdAt}",
-        error,
-        stackTrace,
-      );
+      log.warning("Error getting AssetEntity for asset ${asset.id}", error, stackTrace);
     }
     return entity;
   }

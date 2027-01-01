@@ -4,7 +4,9 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
+import 'package:logging/logging.dart';
 
 /// A file in Drime. `sha256` is null when Drime was sent none. `isEdited`: it was edited in the app. `album`: the folder
 /// it lies in below that of its device, if any
@@ -224,6 +226,10 @@ typedef BringResult = ({int saved, int failed, bool isShort});
 /// - It goes on while the app is open; what is left to do is looked up anew each time, so it can stop at any moment.
 class RestoreOriginals {
   static const _parallel = 3;
+  static final _log = Logger('Restore');
+
+  /// How it stood when last noted
+  String _noted = '';
 
   final RestorePlace _place;
   final File _file;
@@ -353,7 +359,7 @@ class RestoreOriginals {
         if (isCancelled?.call() ?? false) {
           break;
         }
-        await _restore(item).onError((_, _) => false) ? saved++ : failed++;
+        await _tryRestore(item) ? saved++ : failed++;
         progress?.call(saved + failed, ids.length);
       }
       _set(_state);
@@ -431,6 +437,7 @@ class RestoreOriginals {
       _run = null;
       _isRunning = false;
       changed?.call();
+      _note();
       // Wi-Fi, the charger or Drime can come back
       if (_state.isActive && !_state.isPaused && !_isStopping && tooLarge == 0) {
         _again?.cancel();
@@ -492,7 +499,7 @@ class RestoreOriginals {
           continue;
         }
         onTheWay += item.size;
-        final isBack = await _restore(item).onError((_, _) => false);
+        final isBack = await _tryRestore(item);
         onTheWay -= item.size;
         if (isBack) {
           failedInRow = 0;
@@ -528,6 +535,22 @@ class RestoreOriginals {
       await _removeParts();
     }
   }
+
+  void _note() {
+    final now =
+        '${_state.done} back, $failed failed, $left to go, waits for ${waitsFor?.name ?? 'nothing'}'
+        '${tooLarge > 0 ? ', $tooLarge too large' : ''}';
+    // it tries again every few seconds while it waits
+    if (now != _noted) {
+      _noted = now;
+      _log.info(now);
+    }
+  }
+
+  Future<bool> _tryRestore(RestoreItem item) => _restore(item).onError((error, stack) {
+    _log.warning('A file did not come back: ${errorKind(error!)}', null, stack);
+    return false;
+  });
 
   /// true: it is on the phone, and its bytes are those Drime has.
   Future<bool> _restore(RestoreItem item) async {

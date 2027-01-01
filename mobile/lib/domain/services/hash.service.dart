@@ -129,7 +129,7 @@ class HashService {
       } else {
         final asset = toHash[hashResult.assetId];
         _log.warning(
-          "Failed to hash asset with id: ${hashResult.assetId}, name: ${asset?.name}, createdAt: ${asset?.createdAt}, from album: ${album.name}. Error: ${hashResult.error ?? "unknown"}",
+          "Failed to hash asset with id: ${hashResult.assetId}, createdAt: ${asset?.createdAt}, from album: ${album.id}. Error: ${hashResult.error ?? "unknown"}",
         );
       }
     }

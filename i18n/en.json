@@ -1699,6 +1699,7 @@
   "lock": "Lock",
   "locked_folder": "Locked Folder",
   "log_detail_title": "Log Detail",
+  "log_holds_no_names": "The log holds no names of files, albums or people, and no passwords. A shared log also says how the app and the phone are set up.",
   "log_out": "Log out",
   "log_out_all_devices": "Log Out All Devices",
   "logged_in_as": "Logged in as {user}",

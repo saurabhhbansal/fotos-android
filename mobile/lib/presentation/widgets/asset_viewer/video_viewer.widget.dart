@@ -219,7 +219,7 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
         if (videoAsset is! RemoteAsset) {
           throw Exception('No file found for the video');
         }
-        _log.warning('Local file missing for ${videoAsset.name} (${videoAsset.localId}), playing the remote copy');
+        _log.warning('Local file missing for ${videoAsset.localId}, playing the remote copy');
       }
 
       final remoteAsset = videoAsset as RemoteAsset;
@@ -240,7 +240,7 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
         headers: ApiService.getRequestHeaders(),
       );
     } catch (error) {
-      _log.severe('Error creating video source for asset ${videoAsset.name}: $error');
+      _log.severe('Error creating video source for ${videoAsset.heroTag}: $error');
       return null;
     }
   }
@@ -261,7 +261,7 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
 
     if (localAsset == null) {
       _log.severe(
-        'Invariant violation: asset ${baseAsset.name} (${baseAsset.localId}) is marked `hasLocal` but local asset could not be retrieved',
+        'Invariant violation: asset ${baseAsset.localId} is marked `hasLocal` but local asset could not be retrieved',
       );
 
       return null;
@@ -273,7 +273,7 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
     if (baseAsset.isMotionPhoto && !localAsset.isMotionPhoto) {
       // Platform mismatch for motion photo, use remote instead
       _log.warning(
-        'Mismatched local and remote motion states on ${baseAsset.name} (${baseAsset.localId}), local = ${localAsset.isMotionPhoto}, remote = ${baseAsset.isMotionPhoto}',
+        'Mismatched local and remote motion states on ${baseAsset.localId}, local = ${localAsset.isMotionPhoto}, remote = ${baseAsset.isMotionPhoto}',
       );
 
       return null;

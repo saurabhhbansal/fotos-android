@@ -49,7 +49,7 @@ extension _Edits on DrimeServer {
       _editedHere.add(entry.id);
       await library.edit((now) => _notes.setPhoto(entry, 'edits', recipe?.toJson(), now));
       _tellChange();
-      unawaited(_sendEdit(entry.id).catchError((_) {}));
+      _later('Sending an edit', _sendEdit(entry.id));
     }
     return DrimeServer._reply(request, {'recipe': _editOf(entry)?.recipe?.toJson(), 'isUnknown': isUnknown()});
   }

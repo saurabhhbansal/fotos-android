@@ -78,7 +78,7 @@ class SyncLinkedAlbumService {
         }
         linkedRemoteAlbumId ??= await _relinkByName(localAlbum, userId);
         if (linkedRemoteAlbumId == null) {
-          _log.warning("No linked remote album ID found for local album: ${localAlbum.name}");
+          _log.warning("No linked remote album ID found for local album: ${localAlbum.id}");
           return;
         }
 
@@ -92,7 +92,7 @@ class SyncLinkedAlbumService {
 
         // get assets that are uploaded but not in the remote album. What was in it before was taken out by somebody.
         final assetIds = await _remoteAlbumRepository.getLinkedAssetIds(userId, localAlbum.id, linkedRemoteAlbumId);
-        _log.fine("Syncing ${assetIds.length} assets to remote album: ${remoteAlbum.name}");
+        _log.fine("Syncing ${assetIds.length} assets to remote album: ${remoteAlbum.id}");
         if (assetIds.isNotEmpty) {
           final album = await _albumApiRepository.addAssets(
             remoteAlbum.id,
@@ -179,7 +179,7 @@ class SyncLinkedAlbumService {
 
   /// Creates a new remote album and links it to the local album
   Future<void> _createAndLinkNewRemoteAlbum(LocalAlbum localAlbum) async {
-    dPrint(() => "Creating new remote album for local album: ${localAlbum.name}");
+    dPrint(() => "Creating new remote album for local album: ${localAlbum.id}");
     final newRemoteAlbum = await _albumApiRepository.createDriftAlbum(
       localAlbum.name,
       _storeService.get(StoreKey.currentUser),

@@ -103,7 +103,7 @@ class LocalSyncService {
           }
           final dbAlbum = dbAlbums.firstWhereOrNull((a) => a.id == album.id);
           if (dbAlbum == null) {
-            _log.warning("Cloud album ${album.name} not found in local database. Skipping sync.");
+            _log.warning("Cloud album ${album.id} not found in local database. Skipping sync.");
             continue;
           }
           await updateAlbum(dbAlbum, album);
@@ -179,7 +179,7 @@ class LocalSyncService {
       return;
     }
     try {
-      _log.fine("Adding device album ${album.name}");
+      _log.fine("Adding device album ${album.id}");
 
       final assets = album.assetCount > 0
           ? await _nativeSyncApi.getAssetsForAlbum(album.id).then((a) => a.toLocalAssets())
@@ -187,14 +187,14 @@ class LocalSyncService {
 
       await _localAlbumRepository.upsert(album, toUpsert: assets);
       await _resolveCloudIds(assets);
-      _log.fine("Successfully added device album ${album.name}");
+      _log.fine("Successfully added device album ${album.id}");
     } catch (e, s) {
       _log.warning("Error while adding device album", e, s);
     }
   }
 
   Future<void> removeAlbum(LocalAlbum a) async {
-    _log.fine("Removing device album ${a.name}");
+    _log.fine("Removing device album ${a.id}");
     try {
       // Asset deletion is handled in the repository
       await _localAlbumRepository.deleteAlbum(a.id);
@@ -209,18 +209,18 @@ class LocalSyncService {
       return false;
     }
     try {
-      _log.fine("Syncing device album ${dbAlbum.name}");
+      _log.fine("Syncing device album ${dbAlbum.id}");
 
       if (_albumsEqual(deviceAlbum, dbAlbum)) {
-        _log.fine("Device album ${dbAlbum.name} has not changed. Skipping sync.");
+        _log.fine("Device album ${dbAlbum.id} has not changed. Skipping sync.");
         return false;
       }
 
-      _log.fine("Device album ${dbAlbum.name} has changed. Syncing...");
+      _log.fine("Device album ${dbAlbum.id} has changed. Syncing...");
 
       // Faster path - only new assets added
       if (await checkAddition(dbAlbum, deviceAlbum)) {
-        _log.fine("Fast synced device album ${dbAlbum.name}");
+        _log.fine("Fast synced device album ${dbAlbum.id}");
         return true;
       }
 
@@ -237,7 +237,7 @@ class LocalSyncService {
   // with modified time and asset count
   Future<bool> checkAddition(LocalAlbum dbAlbum, LocalAlbum deviceAlbum) async {
     try {
-      _log.fine("Fast syncing device album ${dbAlbum.name}");
+      _log.fine("Fast syncing device album ${dbAlbum.id}");
       // Assets has been modified
       if (deviceAlbum.assetCount <= dbAlbum.assetCount) {
         _log.fine("Local album has modifications. Proceeding to full sync");
@@ -249,7 +249,7 @@ class LocalSyncService {
 
       // Early return if no new assets were found
       if (newAssetsCount == 0) {
-        _log.fine("No new assets found despite album having changes. Proceeding to full sync for ${dbAlbum.name}");
+        _log.fine("No new assets found despite album having changes. Proceeding to full sync for ${dbAlbum.id}");
         return false;
       }
 
@@ -271,7 +271,7 @@ class LocalSyncService {
       await _resolveCloudIds(newAssets);
       return true;
     } catch (e, s) {
-      _log.warning("Error on fast syncing local album: ${dbAlbum.name}", e, s);
+      _log.warning("Error on fast syncing local album: ${dbAlbum.id}", e, s);
     }
     return false;
   }
@@ -287,7 +287,7 @@ class LocalSyncService {
       final assetsInDb = dbAlbum.assetCount > 0 ? await _localAlbumRepository.getAssets(dbAlbum.id) : <LocalAsset>[];
 
       if (deviceAlbum.assetCount == 0) {
-        _log.fine("Device album ${deviceAlbum.name} is empty. Removing assets from DB.");
+        _log.fine("Device album ${deviceAlbum.id} is empty. Removing assets from DB.");
         await _localAlbumRepository.upsert(
           deviceAlbum.copyWith(backupSelection: dbAlbum.backupSelection),
           toDelete: assetsInDb.map((a) => a.id),
@@ -298,7 +298,7 @@ class LocalSyncService {
       final updatedDeviceAlbum = deviceAlbum.copyWith(backupSelection: dbAlbum.backupSelection);
 
       if (dbAlbum.assetCount == 0) {
-        _log.fine("Device album ${deviceAlbum.name} is empty. Adding assets to DB.");
+        _log.fine("Device album ${deviceAlbum.id} is empty. Adding assets to DB.");
         await _localAlbumRepository.upsert(updatedDeviceAlbum, toUpsert: assetsInDevice);
         await _resolveCloudIds(assetsInDevice);
         return true;
@@ -328,11 +328,11 @@ class LocalSyncService {
       );
 
       _log.fine(
-        "Syncing ${deviceAlbum.name}. ${assetsToUpsert.length} assets to add/update and ${assetsToDelete.length} assets to delete",
+        "Syncing ${deviceAlbum.id}. ${assetsToUpsert.length} assets to add/update and ${assetsToDelete.length} assets to delete",
       );
 
       if (assetsToUpsert.isEmpty && assetsToDelete.isEmpty) {
-        _log.fine("No asset changes detected in album ${deviceAlbum.name}. Updating metadata.");
+        _log.fine("No asset changes detected in album ${deviceAlbum.id}. Updating metadata.");
         await _localAlbumRepository.upsert(updatedDeviceAlbum);
         return true;
       }
@@ -342,7 +342,7 @@ class LocalSyncService {
 
       return true;
     } catch (e, s) {
-      _log.warning("Error on full syncing local album: ${dbAlbum.name}", e, s);
+      _log.warning("Error on full syncing local album: ${dbAlbum.id}", e, s);
     }
     return true;
   }

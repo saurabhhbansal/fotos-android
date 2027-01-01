@@ -36,6 +36,7 @@ import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/services/api.service.dart';
+import 'package:logging/logging.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -216,7 +217,11 @@ class DrimeKeeper {
   }
 }
 
+/// A log line of the server's isolate, on its way to the app's log
+typedef _LogLine = ({int level, String logger, String message, String? error, String? stack});
+
 typedef _Start = ({
+  SendPort log,
   SendPort ready,
   RootIsolateToken token,
   String directory,
@@ -366,6 +371,45 @@ class DrimeService {
 
   String get endpoint => '$site/api';
 
+  /// Lines of the server wait here until the app's log takes them
+  static final _logLines = ReceivePort();
+  static bool _isForwardingLogs = false;
+
+  /// The server runs in an isolate of its own, whose log lines go nowhere by themselves. Comes after the log started.
+  void forwardLogs() {
+    if (_isForwardingLogs) {
+      return;
+    }
+    _isForwardingLogs = true;
+    _logLines.cast<_LogLine>().listen((line) {
+      Logger(line.logger).log(
+        Level.LEVELS.firstWhere((level) => level.value == line.level, orElse: () => Level.INFO),
+        line.message,
+        line.error,
+        line.stack == null ? null : StackTrace.fromString(line.stack!),
+      );
+    });
+  }
+
+  static void _sendLogs(SendPort app) {
+    Logger.root.level = Level.INFO;
+    Logger.root.onRecord.listen(
+      (record) => app.send((
+        level: record.level.value,
+        logger: record.loggerName,
+        message: record.message,
+        error: record.error?.toString(),
+        stack: record.stackTrace?.toString(),
+      )),
+    );
+    // what nothing catches, in work that nobody waits for
+    final errors = RawReceivePort((dynamic pair) {
+      final [error, stack] = pair as List;
+      Logger('Drime').severe('Not caught', error, stack == null ? null : StackTrace.fromString('$stack'));
+    });
+    Isolate.current.addErrorListener(errors.sendPort);
+  }
+
   /// Starts the server in an isolate of its own, so that reading and sending never hold up the screen.
   /// [isInBackground]: nobody looks, so Drime is listed less often
   static Future<DrimeService> start({bool isInBackground = false}) async {
@@ -383,6 +427,7 @@ class DrimeService {
     await Isolate.spawn<_Start>(
       _serve,
       (
+        log: _logLines.sendPort,
         ready: ready.sendPort,
         token: RootIsolateToken.instance!,
         directory: directory.path,
@@ -414,6 +459,7 @@ class DrimeService {
   static Future<void> _serve(_Start start) async {
     BackgroundIsolateBinaryMessenger.ensureInitialized(start.token);
     DartPluginRegistrant.ensureInitialized();
+    _sendLogs(start.log);
     final directory = Directory(start.directory);
     final installation = await DrimeInstallation.open(directory, () async => throw StateError('already named'));
     final places = DrimePlaceNames(start.places);

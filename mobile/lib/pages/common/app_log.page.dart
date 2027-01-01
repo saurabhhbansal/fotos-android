@@ -87,31 +87,48 @@ class AppLogPage extends HookWidget {
         ),
         centerTitle: true,
       ),
-      body: ListView.separated(
-        separatorBuilder: (context, index) {
-          return const Divider(height: 0);
-        },
-        itemCount: logMessages.data?.length ?? 0,
-        itemBuilder: (context, index) {
-          final logMessage = logMessages.data![index];
-          return ListTile(
-            onTap: () => context.pushRoute(AppLogDetailRoute(logMessage: logMessage)),
-            trailing: const Icon(Icons.arrow_forward_ios_rounded),
-            visualDensity: VisualDensity.compact,
-            dense: true,
-            tileColor: getTileColor(logMessage.level),
-            minLeadingWidth: 10,
-            title: Text(
-              truncateLogMessage(logMessage.message, 4),
-              style: TextStyle(fontSize: 14.0, color: context.colorScheme.onSurface, fontFamily: "GoogleSansCode"),
-            ),
-            subtitle: Text(
-              "at ${DateFormat("HH:mm:ss.SSS", resolvedDateTimeLocale()).format(logMessage.createdAt)} in ${logMessage.logger}",
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              context.t.log_holds_no_names,
               style: TextStyle(fontSize: 12.0, color: context.colorScheme.onSurfaceSecondary),
             ),
-            leading: buildLeadingIcon(logMessage.level),
-          );
-        },
+          ),
+          Expanded(
+            child: ListView.separated(
+              separatorBuilder: (context, index) {
+                return const Divider(height: 0);
+              },
+              itemCount: logMessages.data?.length ?? 0,
+              itemBuilder: (context, index) {
+                final logMessage = logMessages.data![index];
+                return ListTile(
+                  onTap: () => context.pushRoute(AppLogDetailRoute(logMessage: logMessage)),
+                  trailing: const Icon(Icons.arrow_forward_ios_rounded),
+                  visualDensity: VisualDensity.compact,
+                  dense: true,
+                  tileColor: getTileColor(logMessage.level),
+                  minLeadingWidth: 10,
+                  title: Text(
+                    truncateLogMessage(logMessage.message, 4),
+                    style: TextStyle(
+                      fontSize: 14.0,
+                      color: context.colorScheme.onSurface,
+                      fontFamily: "GoogleSansCode",
+                    ),
+                  ),
+                  subtitle: Text(
+                    "at ${DateFormat("HH:mm:ss.SSS", resolvedDateTimeLocale()).format(logMessage.createdAt)} in ${logMessage.logger}",
+                    style: TextStyle(fontSize: 12.0, color: context.colorScheme.onSurfaceSecondary),
+                  ),
+                  leading: buildLeadingIcon(logMessage.level),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }

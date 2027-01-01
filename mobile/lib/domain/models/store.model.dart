@@ -29,6 +29,8 @@ enum StoreKey<T> {
   libraryArrangement<String>._(2006),
   // `BackupNotices`: what was sent and told since the app was last open
   backupNotices<String>._(2007),
+  // up to when Android's notes on how earlier runs ended are in the log
+  exitsNotedAt<int>._(2008),
   // Read-only Mode settings
   readonlyModeEnabled<bool>._(138),
 

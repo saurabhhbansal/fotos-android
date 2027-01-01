@@ -42,6 +42,7 @@ import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_reader.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
 import 'package:immich_mobile/drime/trip_rules.dart';
+import 'package:logging/logging.dart';
 
 part 'drime_server_agents.dart';
 part 'drime_server_categories.dart';
@@ -55,6 +56,18 @@ part 'drime_server_search.dart';
 part 'drime_server_shared.dart';
 part 'drime_server_smart.dart';
 part 'drime_server_talk.dart';
+
+final _log = Logger('Drime');
+
+/// Work that nobody waits for: what goes wrong is only noted
+void _later(String what, Future<Object?> work) {
+  unawaited(
+    work.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stack) => _log.warning('$what: ${errorKind(error)}', null, stack),
+    ),
+  );
+}
 
 /// Answers the calls the app makes to an Immich server from Drime, on 127.0.0.1 inside the app. The iPhone app does the
 /// same in `LocalServer.swift`.
@@ -256,8 +269,13 @@ class DrimeServer {
     try {
       await _answer(request);
     } on DrimeException catch (error) {
+      // the rest are answers like any other: not there, a wrong PIN
+      if (const {0, 401, 429}.contains(error.status) || error.status >= 500) {
+        _log.warning('${request.method} ${request.uri.path}: ${errorKind(error)}');
+      }
       await _fail(request, error.status >= 400 ? error.status : HttpStatus.badGateway, error.message);
     } on DrimeSignInException catch (error) {
+      _log.warning('Signing in did not work');
       await _fail(request, HttpStatus.badGateway, _explain(error));
     } on HttpException {
       await _fail(request, HttpStatus.badGateway, 'The connection to Drime was lost.');
@@ -265,7 +283,8 @@ class DrimeServer {
       await _fail(request, HttpStatus.badGateway, 'The connection to Drime was lost.');
     } on TimeoutException {
       await _fail(request, HttpStatus.gatewayTimeout, 'Drime did not answer in time.');
-    } catch (error) {
+    } catch (error, stack) {
+      _log.severe('${request.method} ${request.uri.path}: ${errorKind(error)}', null, stack);
       await _fail(request, HttpStatus.internalServerError, '${error.runtimeType}');
     }
   }
@@ -1099,8 +1118,8 @@ class DrimeServer {
     }, '$auth|');
     line('UserV1', person, 'UserV1|');
     // reads them now and then; what is new comes with the next sync
-    unawaited(shared.refresh().catchError((_) {}));
-    unawaited(_tidyHiddenPictures().catchError((_) {}));
+    _later('Reading shared albums', shared.refresh());
+    _later('Tidying hidden pictures', _tidyHiddenPictures());
     final strangers = {for (final stranger in _strangers()) stranger['id']! as String: stranger}..remove(owner);
     // before the photos and albums that belong to them
     for (final stranger in strangers.values) {
@@ -1593,7 +1612,7 @@ class DrimeServer {
         // (it is in Drime, whatever becomes of this)
         await _takePlace(entry, before, isNeeded: body['isPreviousUsed'] == true).catchError((_) {});
       }
-      await details.readFrom(file, entry).catchError((_) {});
+      await details.readFrom(file, entry).catchError((Object error) => _log.info('Details: ${errorKind(error)}'));
       final (id, checksum) = (body['localId'], body['checksum']);
       if (id is String && checksum is String && body['isFavorite'] == true) {
         // (without it the next look at the gallery finds it)
@@ -1602,6 +1621,9 @@ class DrimeServer {
       }
       line({'id': assetId(entry.id)});
     } on DrimeException catch (error) {
+      if (error.status != DrimeException.cancelled) {
+        _log.warning('An upload failed: ${errorKind(error)}');
+      }
       line({'error': error.message, 'status': error.status});
     } on FileSystemException catch (error) {
       line(

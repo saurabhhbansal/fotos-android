@@ -96,7 +96,7 @@ class FolderService {
       final result = await _folderApiRepository.getAssetsForPath('/');
       return result;
     } catch (e, stack) {
-      _log.severe("Failed to fetch assets for folder ${folder is RecursiveFolder ? folder.name : "root"}", e, stack);
+      _log.severe("Failed to fetch assets for a folder", e, stack);
       return [];
     }
   }

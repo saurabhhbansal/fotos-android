@@ -421,7 +421,7 @@ class ForegroundUploadService {
       final isAvailableLocally = await _storageRepository.isAssetAvailableLocally(asset.id);
 
       if (!isAvailableLocally && CurrentPlatform.isIOS) {
-        _logger.info("Loading iCloud asset ${asset.id} - ${asset.name}");
+        _logger.info("Loading iCloud asset ${asset.id}");
 
         // Create progress handler for iCloud download
         PMProgressHandler? progressHandler;
@@ -447,7 +447,7 @@ class ForegroundUploadService {
         // Get files locally
         file = await _storageRepository.getFileForAsset(asset.id);
         if (file == null) {
-          _logger.warning("Failed to get file ${asset.id} - ${asset.name}");
+          _logger.warning("Failed to get file ${asset.id}");
           return failed(.file, assetNotFoundOnDevice);
         }
 
@@ -455,14 +455,14 @@ class ForegroundUploadService {
         if (entity.isLivePhoto) {
           livePhotoFile = await _storageRepository.getMotionFileForAsset(asset);
           if (livePhotoFile == null) {
-            _logger.warning("Failed to obtain motion part of the livePhoto - ${asset.name}");
+            _logger.warning("Failed to obtain motion part of the livePhoto - ${asset.id}");
             callbacks.onError?.call(asset.localId!, assetNotFoundOnDevice);
           }
         }
       }
 
       if (file == null) {
-        _logger.warning("Failed to obtain file from iCloud for asset ${asset.id} - ${asset.name}");
+        _logger.warning("Failed to obtain file from iCloud for asset ${asset.id}");
         return failed(.file, t.asset_not_found_on_icloud);
       }
 
@@ -471,7 +471,7 @@ class ForegroundUploadService {
       final extension = p.extension(file.path).isNotEmpty ? p.extension(file.path) : p.extension(asset.name);
       final originalFileName = p.setExtension(fileName, extension);
       if (await _backupRepository.markIfUnsupported(asset.id, extension)) {
-        _logger.info("Skipping ${asset.id}, the server does not accept $originalFileName");
+        _logger.info("Skipping ${asset.id}, the server does not accept its type");
         return failed(.file, t.unsupported_file_type(file: originalFileName, type: extension));
       }
 
@@ -555,8 +555,7 @@ class ForegroundUploadService {
         return (failure: null, isCancelled: true, status: null);
       } else if (result.errorMessage != null) {
         _logger.severe(
-          () =>
-              "Error(${result.statusCode}) uploading ${asset.localId} | $originalFileName | Created on ${asset.createdAt}",
+          () => "Error(${result.statusCode}) uploading ${asset.localId}",
           result.error ?? result.errorMessage,
         );
 

@@ -34,7 +34,7 @@ class ViewIntentAssetResolver {
   Future<ViewIntentResolvedAsset> resolve(ViewIntentPayload attachment) async {
     final localAssetId = attachment.localAssetId;
     final path = attachment.path;
-    _logger.fine('resolve start, localAssetId=$localAssetId, path=$path, mimeType=${attachment.mimeType}');
+    _logger.fine('resolve start, localAssetId=$localAssetId, mimeType=${attachment.mimeType}');
 
     if (localAssetId == null && path == null) {
       throw StateError('ViewIntent resolution requires either a localAssetId or a materialized file path.');
