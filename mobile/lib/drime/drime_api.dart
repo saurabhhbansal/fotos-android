@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:immich_mobile/drime/drime_oauth.dart';
+import 'package:immich_mobile/drime/stored_sum.dart';
 
 /// A file or folder in Drime (`/drive/file-entries`, upload replies).
 class DrimeEntry {
@@ -622,6 +623,21 @@ class DrimeApi {
     return _follow(_uri('file-entries/download/$hash'), range);
   }
 
+  /// What Drime's storage itself says about the content of a file (its ETag), and how many bytes it holds. null:
+  /// nothing. Asks for two bytes only.
+  Future<({String tag, int size})?> storedTag(String hash) async {
+    final response = await download(hash, range: 'bytes=0-1');
+    if (response.statusCode != HttpStatus.partialContent) {
+      // should the storage send the whole file, it is not loaded
+      await response.listen(null).cancel();
+      return null;
+    }
+    await response.drain<void>();
+    final tag = response.headers.value(HttpHeaders.etagHeader);
+    final size = int.tryParse(response.headers.value(HttpHeaders.contentRangeHeader)?.split('/').last ?? '');
+    return tag == null || size == null ? null : (tag: tag.replaceAll('"', '').toLowerCase(), size: size);
+  }
+
   /// Drime's own small picture of a photo or video.
   Future<HttpClientResponse> thumbnail(String path) {
     final uri = site.resolve(path);
@@ -713,7 +729,7 @@ class DrimeApi {
       throw const DrimeException.unexpected();
     }
     try {
-      final partSize = max(8 << 20, (upload.size + 9999) ~/ 10000);
+      final partSize = StoredSum.ownPart(upload.size);
       final count = (upload.size + partSize - 1) ~/ partSize;
       final urls = <int, Uri>{};
       for (var first = 1; first <= count; first += 100) {

@@ -155,12 +155,17 @@ class DrimeServer {
     this.edit,
     this.smart,
     this.agents,
-    Future<bool> Function()? isFree,
+    this.isFree = _never,
     this.heartbeat = const Duration(seconds: 10),
     this.retryPause = const Duration(seconds: 2),
-  }) : details = DrimeDetailsStore(api, library, directory: directory, isFree: isFree ?? () async => false),
+  }) : details = DrimeDetailsStore(api, library, directory: directory, isFree: isFree),
        shared = SharedAlbums(api.personal, library, directory: directory),
        hearts = GalleryHearts(library, directory);
+
+  /// Whether the connection costs nothing (Wi-Fi)
+  final Future<bool> Function() isFree;
+
+  static Future<bool> _never() async => false;
 
   /// Between two tries to trade the code of a sign-in for the tokens
   final Duration retryPause;
@@ -1578,7 +1583,9 @@ class DrimeServer {
   /// tells several files of one photo apart. The answer is a line per
   /// file, `id` and `proven`, and `sha256` of what is. Whatever fails counts as not proven.
   Future<void> _prove(HttpRequest request) async {
-    final files = ((await _body(request))['files'] as Map? ?? const {}).cast<String, String>().entries.toList();
+    final body = await _body(request);
+    final files = (body['files'] as Map? ?? const {}).cast<String, String>().entries.toList();
+    final readBack = body['readBack'] == true && await isFree();
     final response = request.response
       ..statusCode = HttpStatus.ok
       ..bufferOutput = false
@@ -1591,7 +1598,7 @@ class DrimeServer {
         String? hash;
         try {
           final entry = _entryId(id.split('#').first);
-          hash = entry == null ? null : await library.proof(entry, File(path));
+          hash = entry == null ? null : await library.proof(entry, File(path), readBack: readBack);
         } on Exception {
           hash = null;
         }

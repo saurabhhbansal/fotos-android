@@ -1056,13 +1056,13 @@ class DrimeService {
 
   /// Lets Drime compare files of this phone with its own (`paths`: by item, see [DrimeServer]). Answers as they come.
   /// `sha256` is that of the file, and null when Drime does not hold it.
-  Stream<({String id, String? sha256})> prove(Map<String, String> paths) async* {
+  Stream<({String id, String? sha256})> prove(Map<String, String> paths, {bool readBack = false}) async* {
     if (paths.isEmpty) {
       return;
     }
     final client = HttpClient();
     try {
-      final response = await (await _post(client, 'prove', {'files': paths})).close();
+      final response = await (await _post(client, 'prove', {'files': paths, 'readBack': readBack})).close();
       if (response.statusCode != HttpStatus.ok) {
         final json = jsonDecode(await utf8.decodeStream(response)) as Map<String, dynamic>;
         throw DrimeException(response.statusCode, '${json['message']}');

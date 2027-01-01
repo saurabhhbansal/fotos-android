@@ -127,7 +127,14 @@ class CleanupService {
       }
       return (deleted: 0, kept: localIds.length);
     }
-    final proven = await _proof.proven(localIds, uploaded: uploaded, progress: progress, isCancelled: isCancelled);
+    final proven = await _proof.proven(
+      localIds,
+      uploaded: uploaded,
+      progress: progress,
+      isCancelled: isCancelled,
+      // Free Up Space loads nothing to check it; what Hide takes off the phone is worth the download
+      readBack: !trash,
+    );
     onProven?.call(proven.keys.toSet());
     if (isCancelled?.call() ?? false) {
       return (deleted: 0, kept: 0);

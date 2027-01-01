@@ -43,6 +43,7 @@ void main() {
         uploaded: any(named: 'uploaded'),
         progress: any(named: 'progress'),
         isCancelled: any(named: 'isCancelled'),
+        readBack: any(named: 'readBack'),
       ),
     ).thenAnswer((_) async {
       final file = (path: '/nowhere', size: 1, modified: DateTime(2026), changed: DateTime(2026));

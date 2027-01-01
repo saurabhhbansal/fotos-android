@@ -69,6 +69,7 @@ void main() {
         uploaded: any(named: 'uploaded'),
         progress: any(named: 'progress'),
         isCancelled: any(named: 'isCancelled'),
+        readBack: any(named: 'readBack'),
       ),
     ).thenAnswer((_) async => {for (final id in proven) id: (remoteId: 'r$id', sha256: 's$id', file: file)});
 
@@ -652,7 +653,7 @@ void main() {
       );
       addTearDown(() => expect(loaded.existsSync(), isFalse));
       registerFallbackValue(loaded);
-      when(() => proof.proven(any())).thenAnswer(
+      when(() => proof.proven(any(), readBack: any(named: 'readBack'))).thenAnswer(
         (call) async => {
           for (final id in call.positionalArguments.first as List<String>)
             id: (remoteId: asset.id, sha256: 's', file: file),
@@ -704,7 +705,7 @@ void main() {
 
     test('nothing is touched when Drime can’t confirm the original', () async {
       onPhone(['a']);
-      when(() => proof.proven(any())).thenAnswer((_) async => const {});
+      when(() => proof.proven(any(), readBack: any(named: 'readBack'))).thenAnswer((_) async => const {});
       expect(await sut.showEdited(asset), isFalse);
       expect(order, isEmpty);
     });

@@ -97,6 +97,7 @@ void main() {
         deviceId: () async => deviceId ?? 'this-phone',
         phoneDates: () => phoneDates,
         directory: directory,
+        largeFile: 2000,
         now: () => now,
       ),
       secret: 'secret',
@@ -1733,31 +1734,70 @@ void main() {
       expect((await appAssets())['a.jpg'].visibility, AssetVisibility.locked);
     });
 
+    Future<Set<String>> prove(Map<String, String> paths, {bool readBack = false}) async {
+      final response = await client.post(
+        uri('/api/drime/prove'),
+        body: jsonEncode({'files': paths, 'readBack': readBack}),
+      );
+      return {
+        for (final line in const LineSplitter().convert(response.body))
+          if (jsonDecode(line) case {'id': final String id, 'proven': true}) id,
+      };
+    }
+
     test('a file of this phone is proven only when Drime holds exactly that', () async {
       final same = drime.file('same.jpg', iPhone, [1, 2, 3]);
       final other = drime.file('other.jpg', iPhone, [1, 2, 4]);
       final trashed = drime.file('trashed.jpg', iPhone, [5]);
-      final large = drime.file('large.mp4', iPhone, bytes(3000), mime: 'video/mp4');
       await syncNow();
       trashed.trashed = true;
-      drime.failures['file-entries/${large.id}/verify-integrity'] = [504, 504];
-      final response = await client.post(
-        uri('/api/drime/prove'),
-        body: jsonEncode({
-          'files': {
-            id(same): phoneFile('1', [1, 2, 3]).path,
-            id(other): phoneFile('2', [1, 2, 3]).path,
-            id(trashed): phoneFile('3', [5]).path,
-            id(large): phoneFile('4', bytes(3000)).path,
-            DrimeServer.assetId(1): phoneFile('5', [1]).path,
-          },
-        }),
-      );
-      final proven = {
-        for (final line in const LineSplitter().convert(response.body))
-          if (jsonDecode(line) case {'id': final String id, 'proven': true}) id,
-      };
-      expect(proven, {id(same), id(large)});
+
+      final proven = await prove({
+        id(same): phoneFile('1', [1, 2, 3]).path,
+        id(other): phoneFile('2', [1, 2, 3]).path,
+        id(trashed): phoneFile('3', [5]).path,
+        DrimeServer.assetId(1): phoneFile('5', [1]).path,
+      });
+
+      expect(proven, {id(same)});
+    });
+
+    test('a large file is compared with the checksum of the storage, without loading it', () async {
+      final whole = drime.file('whole.mp4', iPhone, bytes(3000), mime: 'video/mp4');
+      final inParts = drime.file('parts.mp4', iPhone, bytes(3001), mime: 'video/mp4')
+        ..storedAs = '${md5.convert(md5.convert(bytes(3001)).bytes)}-1';
+      final other = drime.file('other.mp4', iPhone, bytes(3002), mime: 'video/mp4');
+      await syncNow();
+      // Drime gives up on all of them, if it is asked
+      for (final file in [whole, inParts, other]) {
+        drime.failures['file-entries/${file.id}/verify-integrity'] = [504, 504];
+      }
+
+      final proven = await prove({
+        id(whole): phoneFile('1', bytes(3000)).path,
+        id(inParts): phoneFile('2', bytes(3001)).path,
+        id(other): phoneFile('3', Uint8List(3002)).path,
+      });
+
+      expect(proven, {id(whole), id(inParts)});
+      expect(drime.downloads, 0);
+    });
+
+    test('a large file that can\'t be checked is loaded only on Wi-Fi and for Hide', () async {
+      final large = drime.file('large.mp4', iPhone, bytes(3000), mime: 'video/mp4')..summed = false;
+      await syncNow();
+      final paths = {id(large): phoneFile('1', bytes(3000)).path};
+      Future<Set<String>> ask({required bool readBack, required bool onWifi}) {
+        isFree = onWifi;
+        drime.failures['file-entries/${large.id}/verify-integrity'] = [504, 504];
+        return prove(paths, readBack: readBack);
+      }
+
+      expect(await ask(readBack: false, onWifi: true), isEmpty);
+      expect(await ask(readBack: true, onWifi: false), isEmpty);
+      final before = drime.downloads;
+      expect(await ask(readBack: true, onWifi: true), {id(large)});
+      expect(drime.downloads, greaterThan(before));
     });
 
     test('asked right before the removal, only what Drime holds at that moment is named', () async {
@@ -1778,6 +1818,9 @@ void main() {
         return (response.statusCode, (jsonDecode(response.body) as Map)['ids']);
       }
 
+      // Drime keeps no hash of it and is too slow to make one: the checksum it was proven with counts
+      expect(await prove({id(large): phoneFile('large', bytes(3000)).path}), {id(large)});
+
       // the app has just read the trash: it is asked for again all the same
       expect(await server.library.isTrashed(trashed.id), isFalse);
       trashed.trashed = true;
@@ -1785,6 +1828,12 @@ void main() {
       drime.broken.add(broken.id);
       drime.failures['file-entries/${large.id}/verify-integrity'] = [504, 504];
       expect((await ask()).$2, unorderedEquals([id(there), id(unhashed), id(large)]));
+      expect(drime.downloads, 0);
+
+      // what the storage holds is something else by now
+      large.storedAs = '${md5.convert([0])}';
+      drime.failures['file-entries/${large.id}/verify-integrity'] = [504, 504];
+      expect((await ask()).$2, unorderedEquals([id(there), id(unhashed)]));
 
       drime.failures['drive/file-entries'] = [403];
       expect((await ask()).$1, 403);

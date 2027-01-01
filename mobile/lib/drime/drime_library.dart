@@ -10,6 +10,7 @@ import 'package:immich_mobile/drime/device_list.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_devices.dart';
 import 'package:immich_mobile/drime/drime_records.dart';
+import 'package:immich_mobile/drime/stored_sum.dart';
 import 'package:logging/logging.dart';
 
 /// Which kind of file a name stands for, and its type for Drime
@@ -244,6 +245,9 @@ class DrimeLibrary {
 
   /// How long a listing is good for. In the background Drime is listed at most every six hours, as on the iPhone.
   final Duration maxAge;
+
+  /// From this size on a file counts as large, see [proof]
+  final int largeFile;
   static const inFront = Duration(minutes: 15);
   static const inBackground = Duration(hours: 6);
 
@@ -339,6 +343,7 @@ class DrimeLibrary {
     required Directory directory,
     this.root = 'Camera uploads',
     this.maxAge = inFront,
+    this.largeFile = 1000 * 1000 * 1000,
     DateTime Function()? now,
   }) : devices = DrimeDevices(
          api,
@@ -1605,9 +1610,16 @@ class DrimeLibrary {
 
   // Proof
 
-  /// Whether Drime holds this file of the phone, byte for byte: Drime reads its own copy for this and compares. Only then
-  /// may it be removed from the phone. Returns the SHA-256 of both, or null.
-  Future<String?> proof(int id, File file) async {
+  /// Large files that were compared with the checksum of Drime's storage, for when Drime is asked about them again
+  final Map<int, ({String sha256, String tag})> _compared = {};
+
+  /// Whether Drime holds this file of the phone, byte for byte. Only then may it be removed from the phone. Returns the
+  /// SHA-256 of both, or null.
+  ///
+  /// Drime reads its own copy for this and compares. A large file takes it minutes, and a very large one too long: its
+  /// storage keeps a checksum of what it received, which is made here from the file, so that nothing is loaded. With
+  /// [readBack] a large file with no such checksum is loaded and compared here, as Hide does it on Wi-Fi.
+  Future<String?> proof(int id, File file, {bool readBack = false}) async {
     final entry = _files[id]?.$1;
     if (entry == null || await isTrashed(id) || !file.existsSync()) {
       return null;
@@ -1616,11 +1628,39 @@ class DrimeLibrary {
     if (size != entry.size) {
       return null;
     }
-    final hash = (await sha256.bind(file.openRead()).first).toString();
-    return await _holds(entry, hash) ? hash : null;
+    final isLarge = size >= largeFile;
+    final stored = isLarge ? await _storedTag(entry) : null;
+    final sums = [
+      if (stored != null && stored.size == size)
+        for (final part in StoredSum.parts(stored.tag, size)) StoredSum(part),
+    ];
+    final digest = await sha256
+        .bind(
+          file.openRead().map((bytes) {
+            for (final sum in sums) {
+              sum.add(bytes);
+            }
+            return bytes;
+          }),
+        )
+        .first;
+    final hash = digest.toString();
+    if (stored != null && sums.any((sum) => sum.tag() == stored.tag)) {
+      _compared[id] = (sha256: hash, tag: stored.tag);
+      return hash;
+    }
+    return await _holds(entry, hash, readBack: readBack && isLarge) ? hash : null;
   }
 
-  Future<bool> _holds(DrimeEntry entry, String hash) async {
+  Future<({String tag, int size})?> _storedTag(DrimeEntry entry) async {
+    try {
+      return await api.storedTag(entry.hash);
+    } on DrimeException {
+      return null;
+    }
+  }
+
+  Future<bool> _holds(DrimeEntry entry, String hash, {bool readBack = false}) async {
     try {
       return await api.verify(entry.id, hash);
     } on DrimeException catch (error) {
@@ -1628,7 +1668,13 @@ class DrimeLibrary {
         rethrow;
       }
     }
-    // Drime can't read a very large file in time: read it from there instead
+    // Drime can't read a very large file in time
+    if (_compared[entry.id] case final known? when known.sha256 == hash) {
+      return (await _storedTag(entry))?.tag == known.tag;
+    }
+    if (!readBack) {
+      return false;
+    }
     final stored = await sha256.bind(await api.download(entry.hash)).first;
     return stored.toString() == hash;
   }

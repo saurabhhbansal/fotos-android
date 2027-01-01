@@ -23,12 +23,14 @@ class DrimeProof {
   const DrimeProof(this._localAssets, this._storage);
 
   /// Those of [localIds] that may go, in the same order, with their file as it was before it was read. [uploaded]: photos sent just now, which the app's own listing may
-  /// not have yet. None if [isCancelled] says so on the way.
+  /// not have yet. None if [isCancelled] says so on the way. [readBack]: a large file that can't be checked otherwise may
+  /// be loaded from Drime, on Wi-Fi.
   Future<Map<String, ProvenFile>> proven(
     List<String> localIds, {
     Map<String, String> uploaded = const {},
     void Function(int done, int total)? progress,
     bool Function()? isCancelled,
+    bool readBack = false,
   }) async {
     // a favorite stays until Drime knows that it is one
     final wanted = localIds.toSet().difference(await PhoneHearts(_localAssets).notInDrime(localIds));
@@ -60,7 +62,7 @@ class DrimeProof {
         paths[key] = file.path;
         seen[localId] = await look(file.path);
       }
-      await for (final (:id, :sha256) in DrimeService.instance.prove(paths)) {
+      await for (final (:id, :sha256) in DrimeService.instance.prove(paths, readBack: readBack)) {
         final [remoteId, index] = id.split('#');
         if (sha256 != null) {
           proven[localOf[remoteId]![int.parse(index)]] = sha256;
