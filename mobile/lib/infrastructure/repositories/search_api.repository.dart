@@ -30,7 +30,6 @@ class SearchApiRepository extends ApiRepository {
       queryAssetId: filter.assetId == null ? const Optional.absent() : Optional.present(filter.assetId),
       language: filter.language == null ? const Optional.absent() : Optional.present(filter.language),
       country: filter.location.country == null ? const Optional.absent() : Optional.present(filter.location.country),
-      state: filter.location.state == null ? const Optional.absent() : Optional.present(filter.location.state),
       city: filter.location.city == null ? const Optional.absent() : Optional.present(filter.location.city),
       make: filter.camera.make == null ? const Optional.absent() : Optional.present(filter.camera.make),
       model: filter.camera.model == null ? const Optional.absent() : Optional.present(filter.camera.model),
@@ -68,7 +67,6 @@ class SearchApiRepository extends ApiRepository {
             ? Optional.present(filter.description)
             : const Optional.absent(),
         ocr: filter.ocr != null && filter.ocr!.isNotEmpty ? Optional.present(filter.ocr) : const Optional.absent(),
-        state: filter.location.state == null ? const Optional.absent() : Optional.present(filter.location.state),
         city: filter.location.city == null ? const Optional.absent() : Optional.present(filter.location.city),
         make: filter.camera.make == null ? const Optional.absent() : Optional.present(filter.camera.make),
         model: filter.camera.model == null ? const Optional.absent() : Optional.present(filter.camera.model),
@@ -93,8 +91,7 @@ class SearchApiRepository extends ApiRepository {
   Future<List<String>?> getSearchSuggestions(
     SearchSuggestionType type, {
     String? country,
-    String? state,
     String? make,
     String? model,
-  }) => _api.getSearchSuggestions(type, country: country, state: state, make: make, model: model);
+  }) => _api.getSearchSuggestions(type, country: country, make: make, model: model);
 }

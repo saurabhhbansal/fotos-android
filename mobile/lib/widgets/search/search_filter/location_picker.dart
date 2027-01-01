@@ -16,40 +16,20 @@ class LocationPicker extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final countryTextController = useTextEditingController(text: filter?.country);
-    final stateTextController = useTextEditingController(text: filter?.state);
     final cityTextController = useTextEditingController(text: filter?.city);
 
     final selectedCountry = useState<String?>(filter?.country);
-    final selectedState = useState<String?>(filter?.state);
     final selectedCity = useState<String?>(filter?.city);
 
     final countries = ref.watch(
       getSearchSuggestionsProvider(
-        SearchSuggestionArgs(
-          type: SearchSuggestionType.country,
-          locationCountry: selectedCountry.value,
-          locationState: selectedState.value,
-        ),
-      ),
-    );
-
-    final states = ref.watch(
-      getSearchSuggestionsProvider(
-        SearchSuggestionArgs(
-          type: SearchSuggestionType.state,
-          locationCountry: selectedCountry.value,
-          locationState: selectedState.value,
-        ),
+        SearchSuggestionArgs(type: SearchSuggestionType.country, locationCountry: selectedCountry.value),
       ),
     );
 
     final cities = ref.watch(
       getSearchSuggestionsProvider(
-        SearchSuggestionArgs(
-          type: SearchSuggestionType.city,
-          locationCountry: selectedCountry.value,
-          locationState: selectedState.value,
-        ),
+        SearchSuggestionArgs(type: SearchSuggestionType.city, locationCountry: selectedCountry.value),
       ),
     );
 
@@ -68,27 +48,8 @@ class LocationPicker extends HookConsumerWidget {
               return;
             }
             selectedCountry.value = value.toString();
-            stateTextController.value = TextEditingValue.empty;
             cityTextController.value = TextEditingValue.empty;
-            onSelected({'country': selectedCountry.value, 'state': null, 'city': null});
-          },
-        ),
-        const SizedBox(height: 16),
-        SearchDropdown(
-          dropdownMenuEntries: switch (states) {
-            AsyncError() => [],
-            AsyncData(:final value) => value.map((e) => DropdownMenuEntry(value: e, label: e)).toList(),
-            _ => [],
-          },
-          label: Text(context.t.state),
-          controller: stateTextController,
-          onSelected: (value) {
-            if (value.toString() == selectedState.value) {
-              return;
-            }
-            selectedState.value = value.toString();
-            cityTextController.value = TextEditingValue.empty;
-            onSelected({'country': selectedCountry.value, 'state': selectedState.value, 'city': null});
+            onSelected({'country': selectedCountry.value, 'city': null});
           },
         ),
         const SizedBox(height: 16),
@@ -102,7 +63,7 @@ class LocationPicker extends HookConsumerWidget {
           controller: cityTextController,
           onSelected: (value) {
             selectedCity.value = value.toString();
-            onSelected({'country': selectedCountry.value, 'state': selectedState.value, 'city': selectedCity.value});
+            onSelected({'country': selectedCountry.value, 'city': selectedCity.value});
           },
         ),
       ],

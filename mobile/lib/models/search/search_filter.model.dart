@@ -12,7 +12,7 @@ part 'search_filter.model.freezed.dart';
 abstract class SearchLocationFilter with _$SearchLocationFilter {
   const SearchLocationFilter._();
 
-  const factory SearchLocationFilter({String? country, String? state, String? city}) = _SearchLocationFilter;
+  const factory SearchLocationFilter({String? country, String? city}) = _SearchLocationFilter;
 }
 
 @freezed
@@ -86,7 +86,6 @@ abstract class SearchFilter with _$SearchFilter {
         albums.isEmpty &&
         area == null &&
         location.country == null &&
-        location.state == null &&
         location.city == null &&
         camera.make == null &&
         camera.model == null &&
