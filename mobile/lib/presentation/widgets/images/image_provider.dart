@@ -221,6 +221,7 @@ ImageProvider getFullImageProvider(
       edited: edited,
       thumbnailSize: remoteThumbnailSize,
       smallCopy: _smallCopyOf(asset),
+      isSharp: isSharp && asset.isImage && !asset.isAnimatedImage,
     );
   }
 

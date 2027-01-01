@@ -430,7 +430,8 @@ class _AssetPageState extends ConsumerState<AssetPage> {
       return SharpWhenAtRest(
         isCurrent: isCurrent,
         isZoomed: isZoomed,
-        always: alwaysSharp,
+        // a photo that is only in Drime loads its original when somebody zooms in
+        always: alwaysSharp && asset.hasLocal,
         builder: (isSharp) => ProgressiveImage(
           key: ValueKey(_reconnects),
           provider: picture(isSharp: isSharp),

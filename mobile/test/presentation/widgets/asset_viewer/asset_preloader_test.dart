@@ -156,7 +156,7 @@ void main() {
     }
   });
 
-  testWidgets('full sharpness goes on from the picture that is there, and only asks for the phone\'s photo again', (
+  testWidgets('full sharpness goes on from the picture that is there, and only asks for the larger one', (
     tester,
   ) async {
     await preloadNeighbors(tester, local, remote);
@@ -168,9 +168,9 @@ void main() {
       await settle(tester);
       hide();
 
-      // (never the small thumbnail in between; Drime's preview is the original)
-      expect(widths.toSet(), asset == local ? {4, 8} : {4});
-      expect(requests.where((request) => request.$1 == asset.id), [if (asset == local) (asset.id, 'sharp')]);
+      // (never the small thumbnail in between; of a photo in Drime the larger one is the original)
+      expect(widths.toSet(), {4, 8});
+      expect(requests.where((request) => request.$1 == asset.id), [(asset.id, asset == local ? 'sharp' : 'original')]);
     }
   });
 

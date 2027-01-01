@@ -73,6 +73,7 @@ void main() {
   var mayErase = false;
   var isFree = false;
   Future<Uint8List?> Function(Uri video)? videoPicture;
+  Future<bool> Function(String original, String path, int edge)? shrink;
   Future<bool> Function(({String? localId, String? path}) original, EditRecipe recipe, String path)? edit;
   FakeLooker? looker;
   bool? mayFindPeople = true;
@@ -107,6 +108,7 @@ void main() {
       places: places,
       isFree: () async => isFree,
       videoPicture: (video) async => videoPicture?.call(video),
+      shrink: (original, path, edge) async => shrink?.call(original, path, edge) ?? false,
       edit: (original, recipe, path) async => edit?.call(original, recipe, path) ?? false,
       smart: looker == null
           ? null
@@ -1732,6 +1734,45 @@ void main() {
       expect(photo.trashed, false);
       await syncNow();
       expect((await appAssets())['a.jpg'].visibility, AssetVisibility.locked);
+    });
+
+    test('the large view of a photo is a preview that is made once and kept', () async {
+      final large = drime.file('large.jpg', iPhone, bytes(2 << 20));
+      final small = drime.file('small.jpg', iPhone, bytes(3000));
+      final unreadable = drime.file('unreadable.dng', iPhone, bytes((2 << 20) + 1));
+      await syncNow();
+      var made = 0;
+      shrink = (original, path, edge) async {
+        made++;
+        if (File(original).lengthSync() != 2 << 20) {
+          return false;
+        }
+        await File(path).writeAsBytes([edge >> 8, edge & 255]);
+        return true;
+      };
+      Future<http.Response> view(FakeFile file, [String size = 'preview']) =>
+          client.get(uri('/api/assets/${id(file)}/thumbnail?size=$size'));
+
+      for (var i = 0; i < 2; i++) {
+        final preview = await view(large);
+        expect(preview.bodyBytes, [8, 0]);
+        expect(preview.headers['cache-control'], 'no-store');
+      }
+      expect((made, drime.downloads), (1, 1));
+
+      final whole = await view(large, 'fullsize');
+      expect(whole.bodyBytes, large.data);
+      // and it stays out of the app's cache, which the small pictures share
+      expect(whole.headers['cache-control'], isNot(contains('max-age')));
+
+      expect((await view(small)).bodyBytes, small.data);
+      expect(made, 1);
+
+      // what no picture can be made of is shown as it is, and asked for once only
+      for (var i = 0; i < 2; i++) {
+        expect((await view(unreadable)).bodyBytes, unreadable.data);
+      }
+      expect(made, 2);
     });
 
     Future<Set<String>> prove(Map<String, String> paths, {bool readBack = false}) async {

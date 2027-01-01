@@ -95,6 +95,9 @@ class RemoteFullImageProvider extends ImageProvider<RemoteFullImageProvider> {
   /// A small copy on this phone, which is shown while the original loads, and stays when it can't
   final String? smallCopy;
 
+  /// The original, for zooming in. It starts with the preview, so nothing jumps.
+  final bool isSharp;
+
   /// The longer side of a small copy
   static const _copySize = Size(2048, 0);
 
@@ -106,7 +109,18 @@ class RemoteFullImageProvider extends ImageProvider<RemoteFullImageProvider> {
     this.edited = true,
     this.thumbnailSize,
     this.smallCopy,
+    this.isSharp = false,
   });
+
+  RemoteFullImageProvider get _ordinary => RemoteFullImageProvider(
+    assetId: assetId,
+    thumbhash: thumbhash,
+    assetType: assetType,
+    isAnimated: isAnimated,
+    edited: edited,
+    thumbnailSize: thumbnailSize,
+    smallCopy: smallCopy,
+  );
 
   @override
   Future<RemoteFullImageProvider> obtainKey(ImageConfiguration configuration) {
@@ -133,15 +147,17 @@ class RemoteFullImageProvider extends ImageProvider<RemoteFullImageProvider> {
     }
 
     return OneFramePlaceholderImageStreamCompleter(
-      _codec(loader, key, decode),
+      key.isSharp ? _sharpCodec(loader, key, decode) : _codec(loader, key, decode),
       initialImage: loader.getInitialImage(
-        RemoteImageProvider.thumbnail(
-          assetId: key.assetId,
-          thumbhash: key.thumbhash,
-          edited: key.edited,
-          decodeSize: key.thumbnailSize,
-          smallCopy: key.smallCopy == null ? null : (id: key.smallCopy!, size: kThumbnailResolution),
-        ),
+        key.isSharp && PaintingBinding.instance.imageCache.statusForKey(key._ordinary).keepAlive
+            ? key._ordinary
+            : RemoteImageProvider.thumbnail(
+                assetId: key.assetId,
+                thumbhash: key.thumbhash,
+                edited: key.edited,
+                decodeSize: key.thumbnailSize,
+                smallCopy: key.smallCopy == null ? null : (id: key.smallCopy!, size: kThumbnailResolution),
+              ),
       ),
       informationCollector: () => <DiagnosticsNode>[
         DiagnosticsProperty<ImageProvider>('Image provider', this),
@@ -176,6 +192,35 @@ class RemoteFullImageProvider extends ImageProvider<RemoteFullImageProvider> {
     // behind a small copy, failing to load is no error: the copy stays
     yield* loader.loadRequest(previewRequest, decode, isFinal: !isShown).map((image) {
       loader.isFinished = true;
+      return image;
+    });
+  }
+
+  /// The preview as it was on the screen, and the original over it. Without a connection the preview stays.
+  Stream<ImageInfo> _sharpCodec(ImageLoader loader, RemoteFullImageProvider key, ImageDecoderCallback decode) async* {
+    yield* loader.initialImageStream();
+
+    if (loader.isCancelled) {
+      return;
+    }
+
+    var isShown = false;
+    final ordinary = key._ordinary;
+    final previews = PaintingBinding.instance.imageCache.statusForKey(ordinary).tracked
+        ? loader.loadProvider(ordinary)
+        : _codec(loader, ordinary, decode);
+    await for (final image in previews) {
+      isShown = true;
+      yield image;
+    }
+    if (loader.isCancelled) {
+      return;
+    }
+
+    final request = loader.request = _originalRequest(key);
+    yield* loader.loadRequest(request, decode, isFinal: !isShown).map((image) {
+      loader.isFinished = true;
+      loader.isTooLarge = image.sizeBytes > kLargeDecodedImageBytes;
       return image;
     });
   }
@@ -229,12 +274,13 @@ class RemoteFullImageProvider extends ImageProvider<RemoteFullImageProvider> {
           thumbhash == other.thumbhash &&
           isAnimated == other.isAnimated &&
           edited == other.edited &&
-          smallCopy == other.smallCopy;
+          smallCopy == other.smallCopy &&
+          isSharp == other.isSharp;
     }
 
     return false;
   }
 
   @override
-  int get hashCode => Object.hash(assetId, thumbhash, isAnimated, edited, smallCopy);
+  int get hashCode => Object.hash(assetId, thumbhash, isAnimated, edited, smallCopy, isSharp);
 }

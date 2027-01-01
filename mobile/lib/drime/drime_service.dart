@@ -501,6 +501,7 @@ class DrimeService {
         places: places,
         videoPicture: phone.videoPicture,
         edit: phone.edit,
+        shrink: phone.shrink,
         isFree: isFree,
         agents: (server, host) => AgentCenter(
           api: server.api.personal,

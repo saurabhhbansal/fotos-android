@@ -2618,7 +2618,7 @@
   "setting_image_navigation_enable_title": "Tap to Navigate",
   "setting_image_navigation_title": "Image Navigation",
   "setting_image_viewer_help": "The detail viewer loads the small thumbnail first, then loads the medium-size preview, finally loads the original (if enabled).",
-  "setting_image_viewer_original_subtitle": "A photo gets its full sharpness as soon as it rests on the screen. When this is off, only when you zoom in. Photos that are only in Drime always open in full size.",
+  "setting_image_viewer_original_subtitle": "A photo gets its full sharpness as soon as it rests on the screen. When this is off, only when you zoom in. Photos that are only in Drime open as a preview that stays on this phone, and in full size when you zoom in.",
   "setting_image_viewer_original_title": "Full size for photos on this phone",
   "setting_languages_apply": "Apply",
   "setting_languages_subtitle": "Change the app's language",

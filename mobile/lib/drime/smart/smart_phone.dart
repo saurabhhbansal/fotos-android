@@ -86,6 +86,16 @@ class AndroidSmartPhone implements SmartPhone {
       )
       .timeout(const Duration(minutes: 1), onTimeout: () => false);
 
+  /// See [DrimeServer.shrink].
+  Future<bool> shrink(String original, String path, int edge) => _api
+      .edit(
+        PictureSource(path: original),
+        PictureEdit(crop: const [0, 0, 1, 1], colors: const [], mirrored: false, rotation: 0),
+        path,
+        edge,
+      )
+      .timeout(const Duration(minutes: 1), onTimeout: () => false);
+
   Future<Uint8List?> videoPicture(Uri video) =>
       jpeg((localId: null, isVideo: true, path: null, bytes: null, video: video), 512);
 
