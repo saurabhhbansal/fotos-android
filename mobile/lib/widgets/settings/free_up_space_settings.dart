@@ -17,6 +17,7 @@ import 'package:immich_mobile/providers/infrastructure/restore.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/bytes_units.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
+import 'package:immich_mobile/widgets/settings/offline_previews_tile.dart';
 import 'package:intl/intl.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -654,6 +655,8 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
                 ),
               ],
             ),
+            const Divider(height: 32),
+            const OfflinePreviewsTile(),
             const SizedBox(height: 60),
           ],
         ),

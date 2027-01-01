@@ -53,6 +53,7 @@ part 'drime_server_edits.dart';
 part 'drime_server_featured.dart';
 part 'drime_server_library.dart';
 part 'drime_server_memories.dart';
+part 'drime_server_offline.dart';
 part 'drime_server_search.dart';
 part 'drime_server_shared.dart';
 part 'drime_server_smart.dart';
@@ -174,6 +175,9 @@ class DrimeServer {
   static const _smallOriginal = 1 << 20;
 
   late final PreviewCache previews = PreviewCache(Directory('${directory.path}/previews'));
+
+  /// Small pictures of photos that are only in Drime (see `_Offline`). Never removed for room.
+  late final PreviewCache offlinePictures = PreviewCache(Directory('${directory.path}/offline'), limit: null);
   final Map<int, Future<File?>> _shrinking = {};
 
   /// Those no picture can be made of, so that they are not loaded for it again
@@ -455,6 +459,8 @@ class DrimeServer {
           unawaited(_smart?.run());
         }
         return _reply(request, const <String, Object?>{});
+      case 'POST /api/drime/offline':
+        return _offline(request);
       case 'POST /api/drime/hidden-picture':
         final body = await _body(request);
         await _keepHiddenPicture(_entryId('${body['id']}')!, File(body['path'] as String));
@@ -1406,12 +1412,7 @@ class DrimeServer {
       if (error.status != 0 || !(library.item(id)?.isHidden ?? false) || !kept.existsSync()) {
         rethrow;
       }
-      request.response.headers
-        ..set(HttpHeaders.contentTypeHeader, 'image/jpeg')
-        ..set(HttpHeaders.cacheControlHeader, 'no-store')
-        ..contentLength = await kept.length();
-      await request.response.addStream(kept.openRead());
-      await request.response.close();
+      await _jpeg(request, kept, cacheControl: 'no-store');
     }
   }
 
@@ -1446,10 +1447,13 @@ class DrimeServer {
   /// Removes those of photos that are gone for good
   Future<void> _tidyPreviews() async {
     if (library.isKnown) {
-      await previews.removeWhere((name) {
+      bool isGone(String name) {
         final id = int.tryParse(name.split('-').first);
         return id == null || library.item(id) == null;
-      });
+      }
+
+      await previews.removeWhere(isGone);
+      await offlinePictures.removeWhere(isGone);
     }
   }
 
@@ -1465,6 +1469,9 @@ class DrimeServer {
         return;
       }
       return _original(request, id);
+    }
+    if (_keptPicture(entry) case final kept?) {
+      return _jpeg(request, kept, cacheControl: 'private, max-age=31536000, immutable');
     }
     final path = entry.thumbnail;
     if (path != null) {
@@ -1507,12 +1514,7 @@ class DrimeServer {
     if (file == null || !file.existsSync()) {
       return _fail(request, HttpStatus.notFound, 'There is no picture of this video.');
     }
-    request.response.headers
-      ..set(HttpHeaders.contentTypeHeader, 'image/jpeg')
-      ..set(HttpHeaders.cacheControlHeader, 'private, max-age=31536000, immutable')
-      ..contentLength = await file.length();
-    await request.response.addStream(file.openRead());
-    await request.response.close();
+    await _jpeg(request, file, cacheControl: 'private, max-age=31536000, immutable');
   }
 
   /// Fails only once per start of the app, so that a video nothing can be made of is not read again and again.
@@ -1570,6 +1572,7 @@ class DrimeServer {
     _shrinking.clear();
     _unshrinkable.clear();
     await previews.clear();
+    await offlinePictures.clear();
   }
 
   /// The address of an original, for those who know the [secret]
@@ -1615,13 +1618,17 @@ class DrimeServer {
       return false;
     }
     // kept here, not a second time in the app's cache
+    await _jpeg(request, file, cacheControl: 'no-store');
+    return true;
+  }
+
+  static Future<void> _jpeg(HttpRequest request, File file, {required String cacheControl}) async {
     request.response.headers
       ..set(HttpHeaders.contentTypeHeader, 'image/jpeg')
-      ..set(HttpHeaders.cacheControlHeader, 'no-store')
+      ..set(HttpHeaders.cacheControlHeader, cacheControl)
       ..contentLength = await file.length();
     await request.response.addStream(file.openRead());
     await request.response.close();
-    return true;
   }
 
   Future<File?> _makePreview(DrimeEntry entry, String name) async {

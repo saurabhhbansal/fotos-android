@@ -46,6 +46,26 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
     });
   }
 
+  /// The photos and videos of [ownerId] that are only in Drime, the newest first: none of this phone has the same
+  /// content. Those in the locked folder are not among them.
+  Future<List<String>> getDrimeOnlyIds(String ownerId) {
+    final (remote, local) = (_db.remoteAssetEntity, _db.localAssetEntity);
+    final query = _db.selectOnly(remote)
+      ..addColumns([remote.id])
+      ..where(
+        remote.ownerId.equals(ownerId) &
+            remote.deletedAt.isNull() &
+            remote.visibility.isInValues(const [AssetVisibility.timeline, AssetVisibility.archive]) &
+            notExistsQuery(
+              _db.selectOnly(local)
+                ..addColumns([local.id])
+                ..where(local.checksum.equalsExp(remote.checksum)),
+            ),
+      )
+      ..orderBy([OrderingTerm.desc(remote.createdAt)]);
+    return query.map((row) => row.read(remote.id)!).get();
+  }
+
   Stream<RemoteAsset?> watch(String id) {
     return _assetSelectable(id).watchSingleOrNull();
   }

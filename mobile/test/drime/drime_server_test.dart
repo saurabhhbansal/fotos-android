@@ -981,6 +981,39 @@ void main() {
       final small = await client.get(uri('/api/assets/${DrimeServer.assetId(photo.id)}/thumbnail?size=thumbnail'));
       expect(small.body, 'small a.jpg');
     });
+
+    test('small pictures kept for offline are shown without Drime, until they are removed', () async {
+      shrink = (original, path, edge) async {
+        await File(path).writeAsString('shrunk to $edge');
+        return true;
+      };
+      final photo = drime.file('a.jpg', iPhone, [1], pictured: true);
+      final plain = drime.file('b.png', iPhone, [7, 8], mime: 'image/png');
+      await syncNow();
+      final ids = [
+        for (final file in [photo, plain]) DrimeServer.assetId(file.id),
+      ];
+      Future<Map<String, dynamic>> offline(Map<String, Object> what) async {
+        final reply = await client.post(uri('/api/drime/offline'), body: jsonEncode({'ids': ids, ...what}));
+        return jsonDecode(reply.body) as Map<String, dynamic>;
+      }
+
+      expect((await offline({}))['ids'], isEmpty);
+      final kept = await offline({'keep': true});
+      expect(kept['ids'], ids);
+      expect(kept['bytes'], 'small a.jpg'.length + 'shrunk to 320'.length);
+
+      drime.failures['thumbs/${photo.id}/1'] = [503];
+      final before = (drime.calls.length, drime.downloads);
+      Future<String> small(FakeFile file) async =>
+          (await client.get(uri('/api/assets/${DrimeServer.assetId(file.id)}/thumbnail?size=thumbnail'))).body;
+      expect(await small(photo), 'small a.jpg');
+      expect(await small(plain), 'shrunk to 320');
+      expect((drime.calls.length, drime.downloads), before);
+
+      final cleared = await offline({'clear': true});
+      expect(cleared, {'ids': <Object>[], 'bytes': 0});
+    });
   });
 
   group('what the person changes', () {

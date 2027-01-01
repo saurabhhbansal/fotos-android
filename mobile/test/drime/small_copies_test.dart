@@ -76,6 +76,7 @@ void main() {
       proof,
       smallCopies,
       freed,
+      keepPreviews: (ids) async => ids.toSet(),
     ).removeStoredInDrime(days.keys.toList(), smallCopies: true);
 
     expect(result, (deleted: 5, kept: 0));

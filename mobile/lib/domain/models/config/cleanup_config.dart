@@ -19,5 +19,8 @@ abstract class CleanupConfig with _$CleanupConfig {
 
     /// The person was told why Android asks about the original after an edit.
     @Default(false) bool editExplained,
+
+    /// Small previews of the photos that are only in Drime are kept on the phone, loaded ahead.
+    @Default(true) bool offlinePreviews,
   }) = _CleanupConfig;
 }

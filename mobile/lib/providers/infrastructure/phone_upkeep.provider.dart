@@ -10,6 +10,7 @@ import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/small_copies.provider.dart';
+import 'package:immich_mobile/providers/offline_previews.provider.dart';
 import 'package:immich_mobile/services/cleanup.service.dart';
 import 'package:logging/logging.dart';
 
@@ -48,6 +49,8 @@ class PhoneUpkeep {
     unawaited(_try('missing small copies', _makeMissingCopies));
     // (takes a while the first time)
     unawaited(_try('details of the photos', _readDetails));
+    // (takes long the first time)
+    unawaited(_try('offline previews', () => _ref.read(offlinePreviewsProvider).run()));
     // (may wait for an answer to Android's question)
     unawaited(_try('hidden photos', _finishHiding));
   }

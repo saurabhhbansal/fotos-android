@@ -74,6 +74,7 @@ enum SettingsKey<T> {
   cleanupCutoffDaysAgo<int>(),
   cleanupDefaultsInitialized<bool>(),
   cleanupEditExplained<bool>(),
+  cleanupOfflinePreviews<bool>(),
 
   // Share
   shareLocation<bool>(),

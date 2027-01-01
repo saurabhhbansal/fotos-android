@@ -56,6 +56,7 @@ void main() {
       proof,
       smallCopies,
       freed,
+      keepPreviews: (ids) async => ids.toSet(),
       keepPicture: (id, _) async => keptPictures.add(id),
       isReachable: () async => true,
     );
@@ -104,6 +105,7 @@ void main() {
         proof,
         smallCopies,
         freed,
+        keepPreviews: (ids) async => ids.toSet(),
         isRestoring: () async => true,
       );
 
@@ -123,10 +125,27 @@ void main() {
         proof,
         smallCopies,
         freed,
+        keepPreviews: (ids) async => ids.toSet(),
         isReachable: () async => false,
       );
 
       await expectLater(offline.removeStoredInDrime(['a']), throwsA(isA<DrimeException>()));
+    });
+
+    test('a photo whose preview cannot be kept stays on the phone', () async {
+      answer(['a', 'b']);
+      final sut = CleanupService(
+        localAssetRepository,
+        assetMediaRepository,
+        proof,
+        smallCopies,
+        freed,
+        keepPreviews: (ids) async => {'ra'},
+        isReachable: () async => true,
+      );
+
+      expect(await sut.removeStoredInDrime(['a', 'b']), (deleted: 1, kept: 1));
+      verify(() => assetMediaRepository.deleteAll(['a'], trash: true)).called(1);
     });
 
     test('after a "No" nothing more is asked', () async {
@@ -474,6 +493,7 @@ void main() {
         proof,
         smallCopies,
         freed,
+        keepPreviews: (ids) async => ids.toSet(),
         original: (id) async => id == 'roffline'
             ? throw const DrimeException(0, 'gone')
             : (File('${directory.path}/$id')..writeAsBytesSync(bytes)),
@@ -648,6 +668,7 @@ void main() {
         proof,
         smallCopies,
         freed,
+        keepPreviews: (ids) async => ids.toSet(),
         edited: (_) async => loaded..writeAsBytesSync([1]),
         original: (_) async => loaded..writeAsBytesSync([2]),
       );

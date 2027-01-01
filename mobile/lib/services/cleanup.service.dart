@@ -53,6 +53,9 @@ class CleanupService {
   /// Loads the original of an item in Drime.
   final Future<File> Function(String remoteId) _original;
 
+  /// Keeps the small pictures of items in Drime on this phone and says which of them are kept.
+  final Future<Set<String>> Function(List<String> remoteIds) _keepPreviews;
+
   /// Keeps a picture of a hidden photo in the app.
   final Future<void> Function(String remoteId, File picture) _keepPicture;
 
@@ -73,6 +76,7 @@ class CleanupService {
     this._freed, {
     this._edited = _loadEdited,
     this._original = _loadOriginal,
+    this._keepPreviews = _storePreviews,
     this._keepPicture = _handOver,
     this._isRestoring = _never,
     this._isReachable = _askDrime,
@@ -80,6 +84,9 @@ class CleanupService {
 
   static Future<bool> _never() async => false;
   static Future<bool> _askDrime() => DrimeService.instance.isReachable();
+
+  static Future<Set<String>> _storePreviews(List<String> remoteIds) async =>
+      (await DrimeService.instance.offlinePictures(remoteIds, keep: true)).kept;
 
   static Future<void> _handOver(String remoteId, File picture) => DrimeService.instance.keepPicture(remoteId, picture);
 
@@ -106,6 +113,9 @@ class CleanupService {
   /// [DrimeException] when nothing went before either, otherwise the rest is `kept`.
   ///
   /// [onProven] is told which ones Drime confirmed, before they go.
+  ///
+  /// What leaves without a small copy stays to be seen without a connection: one whose preview can't be kept is kept
+  /// on the phone as a whole.
   ///
   /// A hidden photo goes only with [trash] off, as Hide does it: the phone's trash can be seen, and so can a small copy.
   /// The app keeps a picture of it before; [onUnpictured] is told of those it could not make one of, which stay. Without
@@ -161,6 +171,9 @@ class CleanupService {
         }
       }
       onUnpictured?.call(unpictured);
+    } else {
+      final previewed = await _previewed(proven);
+      proven.removeWhere((id, _) => !previewed.contains(id));
     }
     for (final part in proven.keys.toList().slices(_deleteBatchSize)) {
       final same = await _stillTrue(part, proven, isFirst: deleted == 0, trash: trash);
@@ -177,6 +190,20 @@ class CleanupService {
       }
     }
     return (deleted: deleted, kept: localIds.length - proven.length + changed);
+  }
+
+  /// Those of [proven] whose small picture is kept on this phone now.
+  Future<Set<String>> _previewed(Map<String, ProvenFile> proven) async {
+    var kept = const <String>{};
+    try {
+      kept = await _keepPreviews({for (final file in proven.values) file.remoteId}.toList());
+    } catch (error, stack) {
+      _log.warning('The previews could not be kept', error, stack);
+    }
+    return {
+      for (final MapEntry(:key, :value) in proven.entries)
+        if (kept.contains(value.remoteId)) key,
+    };
   }
 
   /// What the locked folder shows of it while Drime can't be reached
@@ -372,6 +399,13 @@ class CleanupService {
     var deleted = 0;
     var kept = 0;
     final assets = {for (final id in proven.keys) id: await _localAssetRepository.getById(id)};
+    // videos go without a small copy
+    final previewed = trash
+        ? await _previewed({
+            for (final MapEntry(:key, :value) in proven.entries)
+              if (assets[key]?.type == AssetType.video) key: value,
+          })
+        : const <String>{};
     final oldestFirst = proven.keys.sorted((a, b) {
       final order = (assets[a]?.createdAt ?? DateTime(0)).compareTo(assets[b]?.createdAt ?? DateTime(0));
       return order != 0 ? order : a.compareTo(b);
@@ -399,7 +433,8 @@ class CleanupService {
           if (copy != null) {
             copies[id] = copy;
           }
-          if (copy != null || asset?.type == AssetType.video) {
+          // (a hidden video has its picture in the locked folder)
+          if (copy != null || asset?.type == AssetType.video && (!trash || previewed.contains(id))) {
             ready.add(id);
           }
         }

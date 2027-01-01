@@ -28,6 +28,7 @@ import 'package:immich_mobile/providers/infrastructure/cancel.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/sync.provider.dart';
+import 'package:immich_mobile/providers/offline_previews.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/api.service.dart';
 import 'package:immich_mobile/services/backup_glance.dart';
@@ -181,7 +182,10 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       if (DrimeService.isRunning) {
         await DrimeService.instance.wakeAgents().timeout(const Duration(minutes: 1), onTimeout: () {});
       }
+      final sw = Stopwatch()..start();
       final isMore = DrimeService.isRunning && await DrimeService.instance.look(maxMinutes - 1);
+      // what is left of the time goes to the previews of photos that are only in Drime
+      await _ref?.read(offlinePreviewsProvider).run(isTimeUp: () => sw.elapsed >= Duration(minutes: maxMinutes - 1));
       return isMore ? .more : .done;
     } catch (error, stack) {
       _logger.warning('Could not look at pictures', error, stack);
