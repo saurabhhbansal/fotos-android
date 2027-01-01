@@ -251,6 +251,9 @@ class DrimeLibrary {
   /// The devices of the library, and where the photos of this one go
   final DrimeDevices devices;
   final File _cache;
+
+  /// There while [_cache] lacks something this phone did in Drime
+  final File _behind;
   final File _kept;
   final Directory _directory;
   final DateTime Function() _now;
@@ -346,6 +349,7 @@ class DrimeLibrary {
          now: now,
        ),
        _cache = File('${directory.path}/library.json'),
+       _behind = File('${directory.path}/library.behind'),
        _kept = File('${directory.path}/kept.json'),
        _directory = directory,
        _readPhoneDates = phoneDates,
@@ -602,6 +606,9 @@ class DrimeLibrary {
       _freed = {...?(json['freed'] as List?)?.cast<int>()};
       (json['gone'] as Map?)?.forEach((id, isLost) => _gone[int.parse(id as String)] = isLost == true);
       _listed = DateTime.fromMillisecondsSinceEpoch(json['listed'] as int);
+      if (_behind.existsSync()) {
+        outdate();
+      }
       _stale();
     } on FileSystemException {
       return;
@@ -636,14 +643,28 @@ class DrimeLibrary {
       'freed': _freed.toList(),
       'gone': {for (final MapEntry(:key, :value) in _gone.entries) '$key': value},
     });
+    if (_saving == null && _behind.existsSync()) {
+      await _behind.delete();
+    }
   }
 
   /// During a backup a file is added every moment, and a big library is several megabytes: written at most every ten
-  /// seconds. What a killed app did not write, the next listing finds again.
-  void _saveSoon() => _saving ??= Timer(const Duration(seconds: 10), () {
-    _saving = null;
-    unawaited(_save().catchError((_) {}, test: (error) => error is FileSystemException));
-  });
+  /// seconds. What a killed app did not write, the next listing finds again: [_behind] makes it the first thing the app
+  /// does. Until then new photos would count as deleted in Drime.
+  void _saveSoon() {
+    if (_saving != null) {
+      return;
+    }
+    try {
+      _behind.createSync();
+    } on FileSystemException {
+      // the listing is made again in time anyway
+    }
+    _saving = Timer(const Duration(seconds: 10), () {
+      _saving = null;
+      unawaited(_save().catchError((_) {}, test: (error) => error is FileSystemException));
+    });
+  }
 
   bool _isClosed = false;
 
@@ -697,7 +718,7 @@ class DrimeLibrary {
     hiddenBroken = false;
     notes = DrimeNotes();
     _sent = _edits;
-    for (final file in [_cache, _kept]) {
+    for (final file in [_cache, _behind, _kept]) {
       if (file.existsSync()) {
         await file.delete();
       }

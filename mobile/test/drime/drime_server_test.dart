@@ -3769,6 +3769,24 @@ void main() {
       expect(drime.named('IMG_2.jpg'), hasLength(2));
     });
 
+    test('an app that is killed right after the backup still knows what it sent', () async {
+      await syncNow();
+      await backUp(phoneFile('new.jpg', [1, 2, 3]));
+      await sync.sync();
+      expect(await appAssets(), contains('new.jpg'));
+      // as the phone finds it after that: stopping in order would still write everything
+      final left = {for (final file in directory.listSync().whereType<File>()) file.path: file.readAsBytesSync()};
+      await server.stop();
+      for (final file in directory.listSync().whereType<File>()) {
+        file.deleteSync();
+      }
+      left.forEach((path, data) => File(path).writeAsBytesSync(data));
+      await startServer();
+
+      expect(await sync.sync(), isTrue);
+      expect(await appAssets(), contains('new.jpg'));
+    });
+
     test('copies in the trash and in shared albums are no backup', () async {
       drime.file('a.jpg', null, [1]).trashed = true;
       drime.file('b.jpg', drime.folder('Summer', drime.folder('Shared', drime.folder('Fotos'))), [2]);

@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# run.sh <apk> [folder of free photos]: starts the emulator, the small Drime and drive.py. See README.md.
+# run.sh <apk> [versions | folder of free photos]: starts the emulator, the small Drime and drive.py. ANDROID=30 takes
+# Android 11. See README.md.
 set -euo pipefail
 apk=$(realpath "$1")
-photos=${2:+$(realpath "$2")}
+what=
+photos=
+if [ "${2:-}" = versions ]; then what=versions; elif [ -n "${2:-}" ]; then photos=$(realpath "$2"); fi
+export ANDROID=${ANDROID:-35}
 cd "$(dirname "$0")"
 sdk=${ANDROID_HOME:?}
-image="system-images;android-35;google_apis;x86_64"
+image="system-images;android-$ANDROID;google_apis;x86_64"
 export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
 # the tools don't agree on where a device lies unless told
 export ANDROID_AVD_HOME="$HOME/.android/avd"
@@ -69,11 +73,19 @@ start() {
   done
   adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null
   adb install -g "$apk" >/dev/null
-  # the photos are asked for in the app
-  for right in READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_MEDIA_VISUAL_USER_SELECTED ACCESS_MEDIA_LOCATION; do
-    adb shell pm revoke dev.saurabhbansal.fotos "android.permission.$right"
+  # now and then it stays on its mobile network, where the backup rightly waits
+  for try in $(seq 30); do
+    adb shell dumpsys connectivity 2>/dev/null | grep "NetworkAgentInfo" | grep "WIFI" >/dev/null && break
+    [ "$try" = 30 ] && echo "No Wi-Fi: nothing will be backed up"
+    adb shell svc wifi enable || true
+    adb shell cmd wifi connect-network AndroidWifi open >/dev/null 2>&1 || true
+    sleep 3
   done
-  adb shell appops set dev.saurabhbansal.fotos MANAGE_MEDIA allow
+  # the photos are asked for in the app (each version knows only some of these)
+  for right in READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_MEDIA_VISUAL_USER_SELECTED ACCESS_MEDIA_LOCATION; do
+    adb shell pm revoke dev.saurabhbansal.fotos "android.permission.$right" >/dev/null 2>&1 || true
+  done
+  adb shell appops set dev.saurabhbansal.fotos MANAGE_MEDIA allow || [ "$ANDROID" -lt 31 ] # (Android 11 has no such right)
   adb logcat -c
   adb logcat -v time >out/logcat.txt &
 }
@@ -83,7 +95,7 @@ start() {
 for gpu in host lavapipe host; do
   start "$gpu"
   result=0
-  python3 drive.py || result=$?
+  python3 drive.py $what || result=$?
   [ "$result" = 3 ] || exit "$result"
   echo "The emulator ($gpu) fell over. Once more."
   stop
