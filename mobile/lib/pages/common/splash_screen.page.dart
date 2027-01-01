@@ -16,6 +16,7 @@ import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/codegen_loader.g.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
+import 'package:immich_mobile/pages/common/report_problem.page.dart';
 import 'package:immich_mobile/providers/app_life_cycle.provider.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
@@ -174,6 +175,11 @@ class _BottomPanelState extends State<_BottomPanel> {
               icon: Icons.bug_report_outlined,
               label: isFromPlay ? context.t.about_support : context.t.profile_drawer_github,
               onTap: () => launchUrl(Uri.parse(fotosReportPage), mode: LaunchMode.externalApplication),
+            ),
+            _ActionLink(
+              icon: Icons.send_outlined,
+              label: context.t.about_report,
+              onTap: () => unawaited(showReportPage(context, startupError: widget.startupError)),
             ),
             _ActionLink(
               icon: Icons.share_outlined,

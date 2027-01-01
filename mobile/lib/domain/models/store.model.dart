@@ -31,6 +31,9 @@ enum StoreKey<T> {
   backupNotices<String>._(2007),
   // up to when Android's notes on how earlier runs ended are in the log
   exitsNotedAt<int>._(2008),
+  // `CrashAsk`: when a report was last asked for after a crash, and whether to ask at all
+  reportAskedAt<int>._(2009),
+  reportAfterCrash<bool>._(2010),
   // Read-only Mode settings
   readonlyModeEnabled<bool>._(138),
 
