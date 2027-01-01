@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 
 import 'memory_store.dart';
@@ -161,6 +162,66 @@ void main() {
     answer = (400, '{"error":"invalid_grant"}');
     await expectLater(keeper.valid(), throwsA(isA<DrimeSignInException>()));
     expect(told, 1);
+  });
+
+  test('after Drime refused the app it is not asked again for an hour', () async {
+    var time = now;
+    var asked = 0;
+    var told = 0;
+    final keeper = DrimeTokenKeeper(MemoryStore(tokens(left: const Duration(minutes: 2))), (_) async {
+      asked++;
+      return (401, '{"error":"invalid_client"}');
+    }, now: () => time)..refused = () => told++;
+    final refused = throwsA(isA<DrimeSignInException>().having((e) => e.failure, 'failure', DrimeSignInFailure.client));
+
+    // the token there is goes on being used as long as it lasts
+    expect(await keeper.valid(), 'a1');
+    expect(await keeper.valid(), 'a1');
+    expect((asked, told), (1, 1));
+    expect(await keeper.needsSignIn(), isFalse);
+
+    time = now.add(const Duration(minutes: 3));
+    await expectLater(keeper.valid(), refused);
+    expect(asked, 1);
+    expect(await keeper.needsSignIn(), isTrue);
+
+    time = now.add(const Duration(minutes: 61));
+    await expectLater(keeper.valid(), refused);
+    expect(asked, 2);
+
+    // a new sign-in ends the wait
+    await keeper.replace(tokens(access: 'b1', left: Duration.zero));
+    await expectLater(keeper.valid(), refused);
+    expect(asked, 3);
+  });
+
+  test('a renewal whose answer stops in the middle ends, and the next call renews again', () async {
+    final drime = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => drime.close(force: true));
+    var asked = 0;
+    drime.listen((request) async {
+      await request.drain<void>();
+      final response = request.response;
+      if (++asked == 1) {
+        // the headers and the start of the answer, and then nothing
+        response.contentLength = 1000;
+        response.write('{"access_token":');
+        await response.flush();
+      } else {
+        response.write(reply('a2', 'r2'));
+        await response.close();
+      }
+    });
+    final api = DrimeApi(MemoryStore(null), site: Uri.parse('http://127.0.0.1:${drime.port}'));
+    final keeper = DrimeTokenKeeper(
+      MemoryStore(tokens(left: Duration.zero)),
+      (fields) => api.form('/oauth/token', fields, limit: const Duration(milliseconds: 500)),
+      now: () => now,
+    );
+
+    await expectLater(keeper.valid(), throwsA(isA<TimeoutException>()));
+    expect(await keeper.valid(), 'a2');
+    expect(asked, 2);
   });
 
   test('a personal access token is never renewed', () async {

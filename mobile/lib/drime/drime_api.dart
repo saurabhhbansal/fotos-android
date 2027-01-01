@@ -268,16 +268,24 @@ class DrimeApi {
       site.replace(path: '/api/v1/$path', queryParameters: query == null || query.isEmpty ? null : query);
 
   /// A form to Drime's sign-in endpoints. Never sent twice: Drime takes a repeated refresh for a stolen token.
-  Future<(int, String)> form(String path, Map<String, String> fields) async {
+  static const formLimit = Duration(seconds: 60);
+
+  /// [limit] is for the whole of it, the answer included: everything that needs a token waits for a renewal, so one on a
+  /// connection that died in the middle must end.
+  Future<(int, String)> form(String path, Map<String, String> fields, {Duration limit = formLimit}) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 30);
-    try {
+    Future<(int, String)> send() async {
       final request = await client.postUrl(site.replace(path: path));
       request.headers
         ..set(HttpHeaders.acceptHeader, 'application/json')
         ..contentType = ContentType('application', 'x-www-form-urlencoded');
       request.write(Uri(queryParameters: fields).query);
-      final response = await request.close().timeout(const Duration(seconds: 60));
+      final response = await request.close();
       return (response.statusCode, await utf8.decodeStream(response));
+    }
+
+    try {
+      return await send().timeout(limit);
     } finally {
       client.close(force: true);
     }

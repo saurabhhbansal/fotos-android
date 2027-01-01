@@ -18,6 +18,7 @@ class SignOutDialog extends StatelessWidget {
     final content = [
       if (originalsAway > 0) context.t.app_bar_signout_originals_away(count: originalsAway),
       hasUnsent ? context.t.sign_out_unsent : context.t.app_bar_signout_dialog_content,
+      context.t.sign_out_removes,
     ].join('\n\n');
 
     Widget button(String label, SignOutChoice? choice, {Color? color}) => TextButton(
