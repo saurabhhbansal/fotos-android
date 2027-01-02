@@ -225,6 +225,15 @@ typedef BringResult = ({int saved, int failed, bool isShort});
 /// - Hidden photos stay in Drime: on the phone every app could see them.
 /// - It goes on while the app is open; what is left to do is looked up anew each time, so it can stop at any moment.
 class RestoreOriginals {
+  /// Whether the restore whose state is in [file] is not finished, without opening it (which would go on with it).
+  static bool isActiveIn(File file) {
+    try {
+      return RestoreState.fromJson(jsonDecode(file.readAsStringSync()) as Map<String, dynamic>).isActive;
+    } on Exception {
+      return false;
+    }
+  }
+
   static const _parallel = 3;
   static final _log = Logger('Restore');
 

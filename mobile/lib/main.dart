@@ -15,6 +15,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/locales.dart';
 import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/services/background_worker.service.dart';
+import 'package:immich_mobile/domain/services/optimize_notice.service.dart';
 import 'package:immich_mobile/drime/app_update.dart';
 import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
@@ -187,6 +188,8 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
           unawaited(ref.read(appRouterProvider).push(const ReconnectRoute()));
         } else if (response.payload == BackupNotices.payload && ref.read(currentUserProvider) != null) {
           unawaited(ref.read(appRouterProvider).push(const BackupRoute()));
+        } else if (response.payload == OptimizeNotice.payload && ref.read(currentUserProvider) != null) {
+          unawaited(ref.read(appRouterProvider).push(const OptimizeReviewRoute()));
         }
       },
     );

@@ -153,13 +153,7 @@ class CleanupService {
     if (trash && proven.isEmpty && localIds.isNotEmpty && !await _isReachable()) {
       throw const DrimeException(0, _unreachable);
     }
-    if (smallCopies) {
-      final (:deleted, :kept) = await _replace(proven, trash: trash, isCancelled: isCancelled, onFreed: onFreed);
-      return (deleted: deleted, kept: localIds.length - proven.length + kept);
-    }
-    var deleted = 0;
-    var changed = 0;
-    if (!trash) {
+    if (!trash && !smallCopies) {
       final unpictured = <String>{};
       for (final MapEntry(key: id, value: file) in proven.entries.toList()) {
         if (isCancelled?.call() ?? false) {
@@ -171,14 +165,54 @@ class CleanupService {
         }
       }
       onUnpictured?.call(unpictured);
-    } else {
+    }
+    final confirmed = proven.length;
+    final (:deleted, :kept) = await _takeOff(
+      proven,
+      trash: trash,
+      smallCopies: smallCopies,
+      isCancelled: isCancelled,
+      onFreed: onFreed,
+    );
+    return (deleted: deleted, kept: localIds.length - confirmed + kept);
+  }
+
+  /// Removes files that Drime confirmed earlier, as Optimize Storage keeps them. Drime is asked once more right before
+  /// they go, as in [removeStoredInDrime].
+  Future<({int deleted, int kept})> removeProven(
+    Map<String, ProvenFile> proven, {
+    required bool smallCopies,
+    void Function(int bytes)? onFreed,
+  }) async {
+    if (await _isRestoring()) {
+      throw const DrimeException(0, _restoring);
+    }
+    return _takeOff(Map.of(proven), trash: true, smallCopies: smallCopies, onFreed: onFreed);
+  }
+
+  /// `kept`: how many of [proven] are still on this phone.
+  Future<({int deleted, int kept})> _takeOff(
+    Map<String, ProvenFile> proven, {
+    required bool trash,
+    required bool smallCopies,
+    bool Function()? isCancelled,
+    void Function(int bytes)? onFreed,
+  }) async {
+    if (smallCopies) {
+      return _replace(proven, trash: trash, isCancelled: isCancelled, onFreed: onFreed);
+    }
+    final confirmed = proven.length;
+    // what leaves stays to be seen without a connection
+    if (trash) {
       final previewed = await _previewed(proven);
       proven.removeWhere((id, _) => !previewed.contains(id));
     }
+    var deleted = 0;
+    var changed = 0;
     for (final part in proven.keys.toList().slices(_deleteBatchSize)) {
       final same = await _stillTrue(part, proven, isFirst: deleted == 0, trash: trash);
       if (same == null) {
-        return (deleted: deleted, kept: localIds.length - deleted);
+        return (deleted: deleted, kept: confirmed - deleted);
       }
       changed += part.length - same.length;
       final gone = (await _remove(same, proven, trash: trash)).gone;
@@ -189,7 +223,7 @@ class CleanupService {
         break;
       }
     }
-    return (deleted: deleted, kept: localIds.length - proven.length + changed);
+    return (deleted: deleted, kept: confirmed - proven.length + changed);
   }
 
   /// Those of [proven] whose small picture is kept on this phone now.

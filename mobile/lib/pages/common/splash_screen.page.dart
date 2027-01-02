@@ -9,6 +9,7 @@ import 'package:immich_mobile/constants/locales.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/config/app_config.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
+import 'package:immich_mobile/domain/services/optimize_notice.service.dart';
 import 'package:immich_mobile/drime/app_update.dart';
 import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
@@ -373,15 +374,22 @@ class SplashScreenPageState extends ConsumerState<SplashScreenPage> {
     }
 
     final reconnect = await ReconnectNotice.hasOpenedApp() ? const ReconnectRoute() : null;
+    final review = await OptimizeNotice.hasOpenedApp() ? const OptimizeReviewRoute() : null;
     if (mounted && context.router.current.name == SplashScreenRoute.name) {
       // the question whether to back up waits for its answer
       final consent = SettingsRepository.instance.appConfig.backup.decided ? null : const BackupConsentRoute();
       final navigator = context.router.root.navigatorKey.currentState;
       final link = widget.deepLink;
       unawaited(
-        context.router.replaceAll([if (link is! TabShellRoute) const TabShellRoute(), ?link, ?consent, ?reconnect]),
+        context.router.replaceAll([
+          if (link is! TabShellRoute) const TabShellRoute(),
+          ?link,
+          ?review,
+          ?consent,
+          ?reconnect,
+        ]),
       );
-      if (navigator != null && widget.deepLink == null && consent == null && reconnect == null) {
+      if (navigator != null && widget.deepLink == null && review == null && consent == null && reconnect == null) {
         unawaited(askAboutPeopleOnce(navigator));
       }
     }

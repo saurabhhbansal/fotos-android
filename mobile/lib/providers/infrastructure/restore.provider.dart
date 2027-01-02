@@ -23,6 +23,10 @@ import 'package:logging/logging.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 
+/// Where the state of [account]'s restore is kept
+Future<File> restoreFile(String account) async =>
+    File('${(await getApplicationSupportDirectory()).path}/restore-$account.json');
+
 /// null while it is being opened, or nobody is signed in. There is one for every account; it goes on by itself.
 final restoreProvider = AsyncNotifierProvider<RestoreNotifier, RestoreOriginals?>(RestoreNotifier.new);
 
@@ -46,9 +50,8 @@ class RestoreNotifier extends AsyncNotifier<RestoreOriginals?> {
       // (asked for anew: what the app knows of it is "denied" until it has asked once)
       () async => (await ref.read(galleryPermissionNotifier.notifier).getGalleryPermissionStatus()).hasAccess,
     );
-    final support = await getApplicationSupportDirectory();
     final parts = await _partsDirectory();
-    final restore = RestoreOriginals(place, file: File('${support.path}/restore-$account.json'), parts: parts);
+    final restore = RestoreOriginals(place, file: await restoreFile(account), parts: parts);
     // backup and analysis rest while photos are coming in
     var isResting = false;
     void rest(bool isOn) {

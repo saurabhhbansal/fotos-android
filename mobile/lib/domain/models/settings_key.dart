@@ -75,6 +75,9 @@ enum SettingsKey<T> {
   cleanupDefaultsInitialized<bool>(),
   cleanupEditExplained<bool>(),
   cleanupOfflinePreviews<bool>(),
+  cleanupOptimize<bool>(),
+  cleanupOptimizeReminder<OptimizeReminder>(codec: EnumCodec(OptimizeReminder.values)),
+  cleanupOptimizeMinimumMb<int>(),
 
   // Share
   shareLocation<bool>(),

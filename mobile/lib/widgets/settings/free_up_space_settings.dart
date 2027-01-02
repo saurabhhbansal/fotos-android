@@ -10,6 +10,9 @@ import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/datetime_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/presentation/widgets/storage/freed_dialog.widget.dart';
+import 'package:immich_mobile/presentation/widgets/storage/offline_previews_tile.widget.dart';
+import 'package:immich_mobile/presentation/widgets/storage/optimize_storage_section.widget.dart';
 import 'package:immich_mobile/providers/cleanup.provider.dart';
 import 'package:immich_mobile/providers/haptic_feedback.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
@@ -17,7 +20,6 @@ import 'package:immich_mobile/providers/infrastructure/restore.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/bytes_units.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
-import 'package:immich_mobile/widgets/settings/offline_previews_tile.dart';
 import 'package:intl/intl.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -152,7 +154,7 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
 
       await showDialog<void>(
         context: context,
-        builder: (ctx) => _DeleteSuccessDialog(deletedCount: deleted, keptCount: kept, freedBytes: bytes),
+        builder: (ctx) => FreedDialog(deletedCount: deleted, keptCount: kept, freedBytes: bytes),
       );
 
       if (mounted) {
@@ -656,6 +658,7 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
               ],
             ),
             const Divider(height: 32),
+            const OptimizeStorageSection(),
             const OfflinePreviewsTile(),
             const SizedBox(height: 60),
           ],
@@ -693,49 +696,6 @@ class _DeleteConfirmationDialog extends StatelessWidget {
           child: Text(context.t.confirm),
         ),
       ],
-    );
-  }
-}
-
-class _DeleteSuccessDialog extends StatelessWidget {
-  final int deletedCount;
-  final int keptCount;
-  final int freedBytes;
-
-  const _DeleteSuccessDialog({required this.deletedCount, required this.keptCount, required this.freedBytes});
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      icon: Icon(Icons.check_circle, color: context.colorScheme.primary, size: 48),
-      title: Text(context.t.success),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            context.t.cleanup_deleted_assets(count: deletedCount),
-            style: context.textTheme.labelLarge?.copyWith(fontSize: 16),
-            textAlign: TextAlign.center,
-          ),
-          if (freedBytes > 0)
-            Text(context.t.cleanup_freed(space: formatBytes(freedBytes)), textAlign: TextAlign.center),
-          if (keptCount > 0) ...[
-            const SizedBox(height: 16),
-            Text(
-              context.t.cleanup_kept_assets(count: keptCount),
-              style: context.textTheme.labelLarge?.copyWith(fontSize: 16),
-              textAlign: TextAlign.center,
-            ),
-          ],
-          const SizedBox(height: 16),
-          Text(
-            context.t.cleanup_trash_hint,
-            style: context.textTheme.labelLarge?.copyWith(fontSize: 16, color: context.primaryColor),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-      actions: [ElevatedButton(onPressed: () => ContextHelper(context).pop(), child: Text(context.t.done))],
     );
   }
 }
