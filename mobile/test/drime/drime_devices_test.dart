@@ -128,6 +128,19 @@ void main() {
 
   String pathOf(DrimeEntry entry) => drime.path(drime.files[entry.id]!);
 
+  test('RAW files and videos of a camera arrive with their type and are in the library again', () async {
+    final one = await setUpPhone('one');
+    final raw = await one.send('DSC_1.ARW', [1, 2, 3]);
+    final video = await one.send('00001.MTS', [4, 5, 6]);
+
+    await one.refresh();
+
+    expect(one.library.file(raw.id)?.isVideo, isFalse);
+    expect(one.library.file(video.id)?.isVideo, isTrue);
+    expect(drime.files[raw.id]?.mime, 'image/x-sony-arw');
+    expect(drime.files[video.id]?.mime, 'video/mp2t');
+  });
+
   test('two phones of the same model get a folder each, and nothing twice', () async {
     final one = await setUpPhone('one');
     expect(drime.files, isEmpty, reason: 'nothing is made before there is something to send');

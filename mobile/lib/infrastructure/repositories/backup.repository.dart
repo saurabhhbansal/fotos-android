@@ -39,7 +39,7 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
             ON lae.checksum = rae.checksum AND rae.owner_id = ?1
         WHERE ${BackupScopeSql.holds('lae')}
         AND (lae.unsupported = 0 OR rae.id IS NOT NULL)
-        AND lae.name NOT LIKE '%${SmallCopies.marker}%'
+        AND lae.name NOT LIKE '${SmallCopies.namePattern}'
         AND (rae.id IS NOT NULL OR NOT EXISTS (
             SELECT 1 FROM backed_up_asset_entity bu WHERE bu.account_id = ?1 AND bu.checksum = lae.checksum
         ))
@@ -116,7 +116,7 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
       SELECT laa.album_id AS folder, $bits AS kinds, COUNT(*) AS photos
       FROM local_asset_entity lae
       INNER JOIN local_album_asset_entity laa ON laa.asset_id = lae.id
-      WHERE lae.name NOT LIKE '%${SmallCopies.marker}%'
+      WHERE lae.name NOT LIKE '${SmallCopies.namePattern}'
       GROUP BY 1, 2
       ''').get();
     return [
@@ -229,7 +229,7 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
                 ),
             ) &
             (wasThere ? hasBeenThere : hasBeenThere.not()) &
-            lae.name.like('%${SmallCopies.marker}%').not();
+            lae.name.like(SmallCopies.namePattern).not();
       })
       ..where((lae) => withUnsupported ? const Constant(true) : lae.unsupported.equals(false))
       ..orderBy([(localAsset) => OrderingTerm.desc(localAsset.createdAt)]);
