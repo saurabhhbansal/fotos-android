@@ -335,7 +335,8 @@ class CleanupService {
     if (await _isRestoring()) {
       return;
     }
-    final due = (await _freed.getCopyDue()).take(limit).toList();
+    var due = (await _freed.getCopyDue()).take(limit).toList();
+    due = await _withoutCopy(due);
     final edited = await _freed.getEdited([for (final asset in due) asset.remoteId]);
     var failedInRow = 0;
     for (final asset in due) {
@@ -351,6 +352,29 @@ class CleanupService {
         return;
       }
     }
+  }
+
+  /// Those of [due] that have no small copy on the phone. One that was saved before the app could note it gets its place in
+  /// the record, instead of a second one beside it.
+  Future<List<FreedAsset>> _withoutCopy(List<FreedAsset> due) async {
+    if (due.isEmpty) {
+      return due;
+    }
+    final found = {
+      for (final (:asset, :state) in (await _smallCopies.look([for (final asset in due) asset.remoteId])).copies)
+        if (asset.id.startsWith(FreedAssetRepository.copyPrefix) && state != SmallCopyState.edited)
+          asset.remoteId: asset,
+    };
+    final missing = <FreedAsset>[];
+    for (final asset in due) {
+      if (found.remove(asset.remoteId) case final copy?) {
+        await _freed.remove([copy.id]);
+        await _freed.setCopy(asset.id, (id: copy.copyId!, size: copy.copySize ?? 0));
+      } else {
+        missing.add(asset);
+      }
+    }
+    return missing;
   }
 
   /// null: Drime can't be asked now.
@@ -396,21 +420,31 @@ class CleanupService {
       for (final asset in await _freed.describe({for (final id in ids) id: proven[id]!.remoteId}))
         copyDue.contains(asset.id) ? asset.withCopyDue() : asset,
     ];
-    final ahead = await _freed.addAhead(records, hidden: form);
-    var gone = const <String>{};
+    _leaving.addAll(ids);
     try {
-      gone = (await _assetMediaRepository.deleteAll(ids, trash: trash)).toSet();
-    } finally {
+      final ahead = await _freed.addAhead(records, hidden: form);
+      // (if this throws nobody knows what went: [settle] finds out)
+      final gone = (await _assetMediaRepository.deleteAll(ids, trash: trash)).toSet();
       await _freed.remove(ahead.difference(gone));
+      var hidden = const <String>{};
+      if (gone.isNotEmpty) {
+        hidden = await _localAssetRepository.getHidden(gone);
+        await _freed.add(records.where((asset) => gone.contains(asset.id)), hidden: form);
+        await _localAssetRepository.deleteAssets(gone.toList());
+      }
+      return (gone: gone, hidden: hidden);
+    } finally {
+      _leaving.removeAll(ids);
     }
-    var hidden = const <String>{};
-    if (gone.isNotEmpty) {
-      hidden = await _localAssetRepository.getHidden(gone);
-      await _freed.add(records.where((asset) => gone.contains(asset.id)), hidden: form);
-      await _localAssetRepository.deleteAssets(gone.toList());
-    }
-    return (gone: gone, hidden: hidden);
   }
+
+  /// Files Android is being asked about now
+  static final _leaving = <String>{};
+
+  /// What [_remove] noted ahead and never finished, because the app ended or Android failed: a file that is still here did
+  /// not leave, and its record goes. Else the photo would count as taken by the app once the person deletes it themselves.
+  /// Comes after the phone's photos were read, and before anything relies on the records.
+  Future<void> settle() => _freed.dropStillHere(except: _leaving);
 
   /// Takes originals off the phone into its trash and leaves a small copy of each photo. The small copies are made first,
   /// but only get their place when the original went: Android asks the person, who can say no. Oldest first: the phone's

@@ -116,13 +116,17 @@ class HiddenList {
 /// The list as it is kept on this phone: never lost with an update, or somebody who is blocked would come back.
 class HiddenStore {
   final File _file;
+  final Directory _directory;
   int? _account;
   HiddenList list = HiddenList();
 
   /// Something in it that Drime was not told yet
   bool isUnsent = false;
 
-  HiddenStore(Directory directory) : _file = File('${directory.path}/shared-hidden.json');
+  HiddenStore(this._directory) : _file = File('${_directory.path}/shared-hidden.json');
+
+  /// What an account that signed out had not sent yet waits here for it, as the library's changes do (`kept-….json`).
+  File _asideOf(int account) => File('${_directory.path}/kept-shared-hidden-$account.json');
 
   /// [known]: the albums of others that were on this phone before there was such a list. They were let in long ago.
   Future<void> begin(int account, Iterable<({int id, String name})> known, DateTime now) async {
@@ -130,25 +134,41 @@ class HiddenStore {
       return;
     }
     _account = account;
-    list = HiddenList();
-    isUnsent = false;
-    if (_file.existsSync()) {
-      try {
-        final json = jsonDecode(await _file.readAsString()) as Map<String, dynamic>;
-        if (json['account'] == account) {
-          list = HiddenList.fromJson((json['list'] as Map)['entries'] as List);
-          isUnsent = json['unsent'] == true;
-          return;
-        }
-      } on Exception {
-        // Drime has it as well
+    final kept = await _read(_file, account);
+    list = kept?.list ?? HiddenList();
+    isUnsent = kept?.isUnsent ?? false;
+    if (kept == null) {
+      for (final (:id, :name) in known) {
+        list = list.changed(HiddenKind.album, id, isHidden: false, at: now, name: name);
+        isUnsent = true;
       }
     }
-    for (final (:id, :name) in known) {
-      list = list.changed(HiddenKind.album, id, isHidden: false, at: now, name: name);
+    final aside = await _read(_asideOf(account), account);
+    if (aside != null) {
+      list = list.merged([aside.list]);
       isUnsent = true;
     }
-    await save();
+    if (kept == null || aside != null) {
+      await save();
+    }
+    if (aside != null) {
+      await _asideOf(account).delete();
+    }
+  }
+
+  /// null: there is none, it is of somebody else, or damaged (Drime has most of it as well)
+  static Future<({HiddenList list, bool isUnsent})?> _read(File file, int account) async {
+    if (!file.existsSync()) {
+      return null;
+    }
+    try {
+      final json = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      return json['account'] == account
+          ? (list: HiddenList.fromJson((json['list'] as Map)['entries'] as List), isUnsent: json['unsent'] == true)
+          : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _saving = Future.value();
@@ -166,13 +186,18 @@ class HiddenStore {
     await partial.rename(_file.path);
   });
 
+  /// Somebody signs out. What Drime does not have yet is put aside for them, or a person they blocked would come back.
   Future<void> forget() async {
+    final aside = _account == null || !isUnsent ? null : _asideOf(_account!);
+    if (aside != null) {
+      await save();
+    }
     _account = null;
     list = HiddenList();
     isUnsent = false;
     await _saving.catchError((_) {});
     if (_file.existsSync()) {
-      await _file.delete();
+      await (aside == null ? _file.delete() : _file.rename(aside.path));
     }
   }
 }

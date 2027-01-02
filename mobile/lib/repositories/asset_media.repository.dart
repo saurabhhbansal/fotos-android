@@ -76,6 +76,7 @@ class AssetMediaRepository {
     return false;
   }
 
+  /// Returns those that went. If it fails in the middle that is what went before, and it throws only when nothing did.
   Future<List<String>> deleteAll(List<String> ids, {bool trash = true}) async {
     if (trash && CurrentPlatform.isAndroid && await _androidSupportsTrash()) {
       return PhotoManager.editor.android.moveToTrash(
@@ -85,7 +86,15 @@ class AssetMediaRepository {
     // (older Androids look the files up in their database, which takes 999 at a time)
     final deleted = <String>[];
     for (var at = 0; at < ids.length; at += _deletePartSize) {
-      deleted.addAll(await PhotoManager.editor.deleteWithIds(ids.skip(at).take(_deletePartSize).toList()));
+      try {
+        deleted.addAll(await PhotoManager.editor.deleteWithIds(ids.skip(at).take(_deletePartSize).toList()));
+      } catch (error, stack) {
+        if (deleted.isEmpty) {
+          rethrow;
+        }
+        _log.warning('Only a part of the files could be deleted', error, stack);
+        break;
+      }
     }
     return deleted;
   }

@@ -148,6 +148,10 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
   upload and the mark in Drime follow in the background (`HideFinisher`). The gallery file goes only once Drime has the photo and its picture.
 - `freed_asset_entity.hidden` says that a photo left the gallery because it was hidden, and in which form. Unhide puts it back into the
   gallery, at once on unmetered networks, else later (`HideFinisher.putBack`).
+- `drime-photos-hidden.json` says in "contents" when a photo that Drime does not have yet was hidden or shown again (agreed with the iPhone
+  app, docs/devices-format.md there). Without it a photo that was shown again came back hidden.
+- What was hidden or blocked in shared albums and not sent when somebody signs out waits in `kept-shared-hidden-<account>.json`. Never
+  remove it: a person who was blocked would come back.
 - `hidden-pictures/<id>.jpg` keeps a picture of hidden photos on the phone, shown only while Drime can't be reached. It goes when the photo is
   no longer hidden.
 
@@ -162,6 +166,8 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 - Drime is listed again every 15 minutes with the app open and every 6 hours in the background, never in the middle of a backup. The names
   of a folder are read anew for each run. Before anything leaves the phone Drime is still asked about that file
   and every folder above it (`DrimeTrash`): a file in a trashed folder need not say that it is in the trash.
+- What leaves the phone is noted first (`FreedAssetRepository.addAhead`). If the app ends in between, `CleanupService.settle` compares the
+  notes with the phone at the next start, before anything relies on them: a file that is still here did not leave.
 - A photo that another app changed in place is sent as an edit of the one before (`_takePlace`): the stack in `fotos-android.json` says which
   is the first version (`original`, never removed) and which the last edit (`edit`, goes to the trash when a newer one is there, unless
   another photo or another device may need it).

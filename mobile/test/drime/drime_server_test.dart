@@ -24,6 +24,7 @@ import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/drime_sharing.dart';
 import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
+import 'package:immich_mobile/drime/shared_hidden.dart';
 import 'package:immich_mobile/drime/smart/analysis_copy.dart';
 import 'package:immich_mobile/drime/smart/analysis_parts.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
@@ -564,6 +565,26 @@ void main() {
         await isAllThere();
         expect(File('${directory.path}/kept-7.json').existsSync(), isFalse);
         expect(jsonDecode((await client.post(uri('/api/drime/unsent'))).body), {'unsent': false});
+      });
+
+      test('somebody who was blocked stays blocked after signing out, and is so for no other account', () async {
+        const person = (kind: HiddenKind.person, id: 9, name: 'Anna');
+        await server.shared.hide([person], isHidden: true);
+        expect(jsonDecode((await client.post(uri('/api/drime/unsent'))).body), {'unsent': true});
+        await api.authenticationApi.logout();
+        expect(await signIn(8), 200);
+        await api.usersApi.getMyUser();
+        expect(server.shared.hidden, isEmpty);
+        await api.authenticationApi.logout();
+        await server.stop();
+        await startServer();
+        expect(await signIn(7), 200);
+        await api.usersApi.getMyUser();
+        expect(server.shared.hidden.map((entry) => (entry.kind, entry.id)), [('person', 9)]);
+        await server.shared.shareHidden();
+        expect(server.shared.hasUnsent, isFalse);
+        expect(drime.files.values.where((file) => file.name.startsWith('shared-hidden-')), hasLength(1));
+        expect(directory.listSync().where((file) => file.path.contains('kept-shared')), isEmpty);
       });
 
       test('is never sent for another account, and is there when the right one is back', () async {

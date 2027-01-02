@@ -312,7 +312,7 @@ class SmallCopies {
       if (fitting case [final picture] when !picture.isTrashed) {
         found.add(
           FreedAsset(
-            id: '${isEdit ? FreedAssetRepository.editPrefix : 'copy:'}${copy.id}',
+            id: '${isEdit ? FreedAssetRepository.editPrefix : FreedAssetRepository.copyPrefix}${copy.id}',
             remoteId: picture.id,
             checksum: picture.checksum,
             name: '$stem.jpg',

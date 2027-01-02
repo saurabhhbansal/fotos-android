@@ -15,7 +15,8 @@ typedef DrimeFlag = ({bool hidden, double at});
 
 /// Which photos are hidden, in the form the iPhone app keeps in "Camera uploads" (`HiddenManifest`, `HiddenState`): the
 /// Drime files of every photo that was hidden or shown again, by entry and SHA-256, with the time of the change. For each
-/// file the later change counts; at the same time, or in doubt, the photo stays hidden.
+/// file the later change counts; at the same time, or in doubt, the photo stays hidden. A photo that Drime does not have
+/// yet is in "contents", with its SHA-256 and the time (`docs/devices-format.md` of the iPhone app).
 class DrimeHidden {
   static const file = 'drime-photos-hidden.json';
 
@@ -44,8 +45,16 @@ class DrimeHidden {
         _add(entry.toInt(), hash is String ? hash : null, flag);
         marked.add('$hash'.toLowerCase());
       }
+      for (final content in (copy.json['contents'] as List? ?? const []).whereType<Map>()) {
+        final (hash, at) = (content['s'], content['t']);
+        if (hash is String && hash.isNotEmpty) {
+          _later(_hashes, hash.toLowerCase(), (hidden: content['h'] != false, at: at is num ? at.toDouble() : 0.0));
+          marked.add(hash.toLowerCase());
+        }
+      }
     }
-    // hidden, but in no mark: known by its content only. It would come to light when the list is written the next time.
+    // hidden, but nobody says since when: known by its content only, from a version without "contents". It would come to
+    // light when the list is written the next time.
     for (final copy in copies.where((copy) => copy.json['marks'] is List)) {
       for (final hash in (copy.json['hashes'] as List? ?? const []).whereType<String>()) {
         if (!marked.contains(hash.toLowerCase())) {
@@ -126,6 +135,15 @@ class DrimeHidden {
     return _later(_hashes, hash, (hidden: hidden, at: _after(_hashes[hash]?.at, now)));
   }
 
+  /// What no mark says: Drime did not have it when it was hidden or shown again, so there is no number to make a mark of.
+  List<String> get _contents {
+    final said = {
+      for (final MapEntry(key: entry, value: hash) in _hashOf.entries)
+        if ((_entries[entry]?.at ?? 0) >= (_hashes[hash]?.at ?? 0)) hash,
+    };
+    return _hashes.keys.toSet().difference(said).toList()..sort();
+  }
+
   Map<String, dynamic> toJson() => {
     'version': 2,
     'entries': [
@@ -139,6 +157,9 @@ class DrimeHidden {
     'marks': [
       for (final id in _entries.keys.toList()..sort())
         {'e': id, 's': ?_hashOf[id], 'h': _entries[id]!.hidden, 't': _entries[id]!.at},
+    ],
+    'contents': [
+      for (final hash in _contents) {'s': hash, 'h': _hashes[hash]!.hidden, 't': _hashes[hash]!.at},
     ],
   };
 }

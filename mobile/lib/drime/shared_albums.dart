@@ -266,6 +266,11 @@ class SharedAlbums {
     unawaited(_syncHidden());
   }
 
+  /// Somebody was hidden, blocked or let in, and Drime does not know yet.
+  bool get hasUnsent => _hidden.isUnsent;
+
+  Future<void> shareHidden() => _syncHidden();
+
   void _showAnew() {
     _byId = null;
     _shown = null;
