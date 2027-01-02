@@ -506,6 +506,33 @@ void main() {
     expect(state['link'], isNotNull);
   });
 
+  test('a server another phone has set up anew is left to it, and no list is written any more', () async {
+    await connect();
+    final script = cloudflare.scripts['fotos-agents']!;
+    final code = script.code;
+    // what the set-up of another phone does to the keys
+    cloudflare
+      ..key = 'key-of-another-phone'
+      ..manage = 'manage-of-another-phone';
+    expect((await service.agents('look'))['problem'], isNull);
+    var state = await service.agents();
+    expect(state['isTakenOver'], isTrue);
+    final written = state['lastExport'];
+    now = now.add(const Duration(days: 1));
+    expect((await service.agents('sync'))['lastExport'], written);
+
+    expect((await signIn('remove'))['said'], contains('Another phone uses this server'));
+    expect(cloudflare.scripts['fotos-agents']!.code, code);
+
+    final files = drime.files.values.where((file) => !file.trashed).length;
+    await service.agents('disconnect');
+    state = await settled();
+    expect(state['link'], isNull);
+    expect(state['isTakenOver'], isFalse);
+    expect(drime.files.values.where((file) => !file.trashed), hasLength(files));
+    expect(cloudflare.scripts, isNotEmpty);
+  });
+
   test('never touches a server the app did not make', () async {
     await connect();
     final host = cloudflare.scripts.keys.single;

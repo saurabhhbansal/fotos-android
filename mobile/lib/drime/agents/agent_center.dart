@@ -129,6 +129,10 @@ class AgentCenter {
   bool _isUrgent = false;
   bool _isSignedOut = false;
 
+  /// The server no longer accepts this phone's key: somebody, mostly another phone, set it up anew. No list is written
+  /// then, and nothing at the server is touched.
+  bool _isTakenOver = false;
+
   AgentKeys? _keys;
   AgentKeys? _newKeys;
   String? _setupSecret;
@@ -200,6 +204,7 @@ class AgentCenter {
       _isDue = json['due'] == true;
       _isUrgent = json['urgent'] == true;
       _isSignedOut = json['signedOut'] == true;
+      _isTakenOver = json['takenOver'] == true;
     } on FileSystemException {
       // never used
       return;
@@ -255,6 +260,7 @@ class AgentCenter {
           'due': _isDue,
           'urgent': _isUrgent,
           'signedOut': _isSignedOut,
+          'takenOver': _isTakenOver,
         }),
         flush: true,
       );
@@ -300,6 +306,7 @@ class AgentCenter {
     'said': _said,
     'ask': _ask,
     'isSignedOut': _isSignedOut,
+    'isTakenOver': _isTakenOver,
     'isSyncing': _syncing != null,
     'syncProblem': _syncProblem,
     'lastExport': _lastExport?.toUtc().toIso8601String(),
@@ -746,6 +753,7 @@ class AgentCenter {
     await _keepSecrets();
     _link = _Link(base, folder.id, isNew ? setup!.account : link!.account, hasSignIn: hasSignIn);
     _isSignedOut = false;
+    _isTakenOver = false;
     _renewed = now();
     await _save();
     _start();
@@ -761,6 +769,11 @@ class AgentCenter {
     }
     final installer = _installer;
     final place = await installer.find(link.base, account);
+    if (place != null && !await _isStillOurs(link)) {
+      throw const AgentFailure(
+        'Another phone uses this server now, so nothing was changed. Disconnect here, or set it up again to take it back.',
+      );
+    }
     if (place == null) {
       if (purpose == _Purpose.update) {
         throw const AgentFailure(
@@ -825,10 +838,16 @@ class AgentCenter {
     try {
       final info = await worker.info();
       DateTime? used;
-      if ((link, _keys) case (final link?, final keys?)) {
-        final status = await worker.status(keys);
-        used = status.lastUsed;
-        await _note(link, isSignedOut: status.isSignedOut);
+      if ((link, _keys) case (final link?, final keys?) when !_isTakenOver) {
+        try {
+          final status = await worker.status(keys);
+          used = status.lastUsed;
+          await _note(link, isSignedOut: status.isSignedOut);
+        } on AgentFailure catch (failure) {
+          if (!await _noteRefusal(link, failure)) {
+            rethrow;
+          }
+        }
       }
       return {
         'canAllow': info.hasSignIn,
@@ -837,6 +856,33 @@ class AgentCenter {
       };
     } on AgentFailure catch (failure) {
       return {'problem': failure.message};
+    }
+  }
+
+  /// Whether [failure] says that this phone's key is worth nothing now
+  Future<bool> _noteRefusal(_Link asked, AgentFailure failure) async {
+    if (failure.code != 'wrong_key') {
+      return false;
+    }
+    if (_link == asked && !_isTakenOver) {
+      _isTakenOver = true;
+      _linksEnd = null;
+      await _save();
+    }
+    return true;
+  }
+
+  /// false: the server is another phone's now. One that can't be asked is taken to be this phone's.
+  Future<bool> _isStillOurs(_Link link) async {
+    final keys = _keys;
+    if (_isTakenOver || keys == null) {
+      return !_isTakenOver;
+    }
+    try {
+      await _note(link, isSignedOut: (await AgentWorker(link.base, send).status(keys)).isSignedOut);
+      return true;
+    } on AgentFailure catch (failure) {
+      return !await _noteRefusal(link, failure);
     }
   }
 
@@ -858,6 +904,11 @@ class AgentCenter {
     final said = <String>[if (isServerGone) 'The server is removed.'];
     var isEnded = revoked;
     var isTold = true;
+    if (!isServerGone && _isTakenOver) {
+      // the server and its list may be another phone's: both stay
+      await _forgetLink();
+      return 'This phone forgot the server. Nothing was removed in Cloudflare or in Drime.';
+    }
     if (!isServerGone && _keys != null) {
       try {
         isEnded = await AgentWorker(link.base, send).disconnect(_keys!);
@@ -900,6 +951,7 @@ class AgentCenter {
     _isDue = false;
     _isUrgent = false;
     _isSignedOut = false;
+    _isTakenOver = false;
     _exported = null;
     await _keepSecrets();
     if (_exportedFile.existsSync()) {
@@ -913,7 +965,7 @@ class AgentCenter {
     if (_link == null && _setup == null && !_file.existsSync()) {
       return;
     }
-    if ((_link, _keys) case (final link?, final keys?)) {
+    if ((_link, _keys) case (final link?, final keys?) when !_isTakenOver) {
       try {
         await AgentWorker(link.base, send).disconnect(keys).timeout(const Duration(seconds: 10));
       } on Exception {
@@ -1027,7 +1079,7 @@ class AgentCenter {
 
   Future<void> _sync() async {
     final link = _link;
-    if (link == null || host.visible.isEmpty) {
+    if (link == null || _isTakenOver || host.visible.isEmpty) {
       return;
     }
     unawaited(_keepSignIn(link));
@@ -1050,7 +1102,7 @@ class AgentCenter {
       // an assistant at work makes many small changes: the list follows every few minutes, not after each. What must no
       // longer be named leaves the list on any network.
       final isWanted = isDue && age >= const Duration(minutes: 2) || age >= _every;
-      if (_link == link && (isUrgent || isAllowed && isWanted)) {
+      if (_link == link && (isUrgent || isAllowed && isWanted) && await _isStillOurs(link)) {
         _isDue = false;
         _isUrgent = false;
         try {
@@ -1153,8 +1205,8 @@ class AgentCenter {
     _renewed = now();
     try {
       await _note(link, isSignedOut: (await AgentWorker(link.base, send).renew(keys)).isSignedOut);
-    } on AgentFailure {
-      return;
+    } on AgentFailure catch (failure) {
+      await _noteRefusal(link, failure);
     }
   }
 }
