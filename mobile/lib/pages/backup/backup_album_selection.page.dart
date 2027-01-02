@@ -261,6 +261,7 @@ class _BackupAlbumSelectionPageState extends ConsumerState<BackupAlbumSelectionP
                   title: Text(album.name),
                   subtitle: Text(t.items_count(count: album.assetCount)),
                   secondary: IconButton(
+                    tooltip: context.t.view,
                     onPressed: () => unawaited(context.pushRoute(LocalTimelineRoute(album: album))),
                     icon: Icon(Icons.image_outlined, color: context.primaryColor),
                   ),

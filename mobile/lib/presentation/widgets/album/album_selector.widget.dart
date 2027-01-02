@@ -523,7 +523,7 @@ class _SearchBar extends StatelessWidget {
             hintText: context.t.search_albums,
             prefixIcon: const Icon(Icons.search_rounded),
             suffixIcon: searchController.text.isNotEmpty
-                ? IconButton(icon: const Icon(Icons.clear_rounded), onPressed: onClearSearch)
+                ? IconButton(tooltip: context.t.clear, icon: const Icon(Icons.clear_rounded), onPressed: onClearSearch)
                 : null,
             controller: searchController,
             onChanged: (_) => onSearch(searchController.text, filterMode),
@@ -652,6 +652,7 @@ class _QuickSortAndViewMode extends StatelessWidget {
               initialIsReverse: currentIsReverse,
             ),
             IconButton(
+              tooltip: isGrid ? context.t.view_as_list : context.t.view_as_grid,
               icon: Icon(
                 isGrid ? Icons.view_list_outlined : Icons.grid_view_outlined,
                 size: 24,

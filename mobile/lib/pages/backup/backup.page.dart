@@ -118,6 +118,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         elevation: 0,
         title: Text(context.t.backup_controller_page_backup),
         leading: IconButton(
+          tooltip: context.t.back,
           onPressed: () {
             unawaited(context.maybePop(true));
           },

@@ -36,6 +36,7 @@ class _SelectionSliverAppBarState extends ConsumerState<SelectionSliverAppBar> {
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(5))),
       automaticallyImplyLeading: false,
       leading: IconButton(
+        tooltip: context.t.close,
         icon: const Icon(Icons.close_rounded),
         onPressed: () {
           ref.read(multiSelectProvider.notifier).reset();

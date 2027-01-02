@@ -80,6 +80,7 @@ class AppLogPage extends HookWidget {
           ),
         ],
         leading: IconButton(
+          tooltip: context.t.back,
           onPressed: () {
             unawaited(context.maybePop());
           },

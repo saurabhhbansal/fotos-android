@@ -20,12 +20,12 @@ import 'package:immich_mobile/infrastructure/repositories/settings.repository.da
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
-import 'package:immich_mobile/providers/feature_message.provider.dart';
 import 'package:immich_mobile/providers/gallery_permission.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/phone_upkeep.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/providers/view_intent/view_intent_handler.provider.dart';
 import 'package:immich_mobile/providers/websocket.provider.dart';
+import 'package:immich_mobile/providers/whats_new.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/services/share_inbox.dart';
 import 'package:immich_mobile/utils/provider_utils.dart';
@@ -192,9 +192,14 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
       return;
     }
     ref.read(websocketProvider.notifier).connect();
-    unawaited(ref.read(featureMessageServiceProvider).markSeen());
     // asked once
     final needsConsent = !SettingsRepository.instance.appConfig.backup.decided;
+    if (needsConsent) {
+      await ref.read(whatsNewServiceProvider).welcomeNewcomer();
+      if (!mounted) {
+        return;
+      }
+    }
     final navigator = context.router.root.navigatorKey.currentState;
     unawaited(context.router.replaceAll([const TabShellRoute(), if (needsConsent) const BackupConsentRoute()]));
     if (!needsConsent && navigator != null) {

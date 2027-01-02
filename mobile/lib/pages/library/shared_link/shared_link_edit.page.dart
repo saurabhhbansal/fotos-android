@@ -296,7 +296,11 @@ class SharedLinkEditPage extends HookConsumerWidget {
         decoration: InputDecoration(
           border: const OutlineInputBorder(),
           enabledBorder: themeData.inputDecorationTheme.focusedBorder,
-          suffixIcon: IconButton(onPressed: () => Share.share(link), icon: const Icon(Icons.share)),
+          suffixIcon: IconButton(
+            tooltip: context.t.share,
+            onPressed: () => Share.share(link),
+            icon: const Icon(Icons.share),
+          ),
         ),
       );
     }

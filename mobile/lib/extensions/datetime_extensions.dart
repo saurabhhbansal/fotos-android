@@ -1,5 +1,15 @@
 import 'package:easy_localization/easy_localization.dart';
 
+/// The app speaks English, and writes days and numbers as is usual in the phone's region, where intl knows its way of
+/// writing English. Elsewhere outside the USA that is the British one: the day before the month.
+String englishIn(String? country) {
+  if (country == null) {
+    return 'en_US';
+  }
+  final local = 'en_$country';
+  return DateFormat.localeExists(local) ? local : 'en_GB';
+}
+
 /// The active locale for date/time formatting, falling back to `en_US` for
 /// supported locales that intl has no date-formatting data for.
 String resolvedDateTimeLocale() =>

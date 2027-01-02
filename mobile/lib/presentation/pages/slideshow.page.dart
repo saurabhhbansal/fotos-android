@@ -298,10 +298,12 @@ class _SlideshowPageState extends ConsumerState<SlideshowPage>
                       title: Text(context.t.slideshow),
                       actions: [
                         IconButton(
+                          tooltip: _slideshow.paused ? context.t.play : context.t.pause,
                           onPressed: _slideshow.paused ? _slideshow.resume : _slideshow.pause,
                           icon: Icon(_slideshow.paused ? Icons.play_arrow : Icons.pause),
                         ),
                         IconButton(
+                          tooltip: context.t.settings,
                           onPressed: () {
                             if (!_slideshow.paused) {
                               _slideshow.pause();

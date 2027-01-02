@@ -24,7 +24,11 @@ class MapTimeRange extends StatelessWidget {
                 : context.t.not_set,
           ),
           trailing: timeRange.from != null
-              ? IconButton(icon: const Icon(Icons.close), onPressed: () => onChanged(timeRange.clearFrom()))
+              ? IconButton(
+                  tooltip: context.t.clear,
+                  icon: const Icon(Icons.close),
+                  onPressed: () => onChanged(timeRange.clearFrom()),
+                )
               : null,
           onTap: () async {
             final initial = timeRange.from ?? DateTime.now();
@@ -50,7 +54,11 @@ class MapTimeRange extends StatelessWidget {
                 : context.t.not_set,
           ),
           trailing: timeRange.to != null
-              ? IconButton(icon: const Icon(Icons.close), onPressed: () => onChanged(timeRange.clearTo()))
+              ? IconButton(
+                  tooltip: context.t.clear,
+                  icon: const Icon(Icons.close),
+                  onPressed: () => onChanged(timeRange.clearTo()),
+                )
               : null,
           onTap: () async {
             final initial = timeRange.to ?? DateTime.now();

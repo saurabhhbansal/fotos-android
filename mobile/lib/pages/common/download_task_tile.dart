@@ -48,6 +48,7 @@ class DownloadTaskTile extends StatelessWidget {
               isComplete ? Icons.download_done : Icons.close,
               color: isComplete ? context.colorScheme.primary : context.colorScheme.onError,
             ),
+            tooltip: isComplete ? context.t.download_complete : context.t.cancel,
             onPressed: onCancelDownload,
             style: isComplete
                 ? null

@@ -66,6 +66,7 @@ class _PlaceSliverAppBar extends HookWidget {
           : Text(context.t.places),
       actions: [
         IconButton(
+          tooltip: search.value != null ? context.t.close : context.t.search,
           icon: Icon(search.value != null ? Icons.close : Icons.search),
           onPressed: () {
             search.value = search.value == null ? '' : null;

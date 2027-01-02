@@ -34,6 +34,7 @@ class AppLogDetailPage extends HookWidget {
                   ),
                 ),
                 IconButton(
+                  tooltip: context.t.copy,
                   onPressed: () {
                     unawaited(
                       Clipboard.setData(ClipboardData(text: text)).then((_) {

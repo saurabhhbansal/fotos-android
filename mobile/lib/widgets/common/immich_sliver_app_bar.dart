@@ -11,6 +11,7 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
+import 'package:immich_mobile/providers/network.provider.dart';
 import 'package:immich_mobile/providers/sync_status.provider.dart';
 import 'package:immich_mobile/providers/timeline/multiselect.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
@@ -76,18 +77,40 @@ class ImmichSliverAppBar extends ConsumerWidget {
   }
 }
 
-class _ImmichLogoWithText extends StatelessWidget {
+class _ImmichLogoWithText extends ConsumerWidget {
   const _ImmichLogoWithText();
 
   @override
-  Widget build(BuildContext context) => AnimatedOpacity(
-    opacity: IconTheme.of(context).opacity ?? 1,
-    duration: kThemeChangeDuration,
-    child: const Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [ImmichLogo(size: 28), SizedBox(width: 8), ImmichTitleText(fontSize: 22)],
-    ),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isOffline = ref.watch(isOfflineProvider).valueOrNull == true;
+    return AnimatedOpacity(
+      opacity: IconTheme.of(context).opacity ?? 1,
+      duration: kThemeChangeDuration,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const ImmichLogo(size: 28),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const ImmichTitleText(fontSize: 22),
+                if (isOffline)
+                  Text(
+                    context.t.offline_only_previews,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.textTheme.labelSmall,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ProfileIndicator extends ConsumerWidget {
@@ -173,6 +196,7 @@ class _BackupIndicator extends ConsumerWidget {
     );
 
     return IconButton(
+      tooltip: context.t.backup,
       onPressed: () => context.pushRoute(const BackupRoute()),
       icon: Badge(
         label: indicatorIcon,

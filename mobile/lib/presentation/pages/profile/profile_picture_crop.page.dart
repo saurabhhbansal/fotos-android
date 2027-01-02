@@ -146,6 +146,7 @@ class _ProfilePictureCropPageState extends ConsumerState<ProfilePictureCropPage>
           else
             ImmichIconButton(
               icon: Icons.done_rounded,
+              semanticLabel: context.t.done,
               color: ImmichColor.primary,
               variant: ImmichVariant.ghost,
               onPressed: _handleDone,

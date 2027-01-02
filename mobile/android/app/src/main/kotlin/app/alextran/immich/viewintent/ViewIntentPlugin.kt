@@ -1,6 +1,7 @@
 package app.alextran.immich.viewintent
 
 import android.app.Activity
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -20,6 +21,7 @@ import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.PluginRegistry
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,6 +29,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 private const val TAG = "ViewIntentPlugin"
+
+/** The system's file picker for the gallery, whose documents are named like "image:123" */
+private const val MEDIA_DOCUMENTS = "com.android.providers.media.documents"
 
 class ViewIntentPlugin : FlutterPlugin, ActivityAware, PluginRegistry.NewIntentListener, ViewIntentHostApi {
   private var context: Context? = null
@@ -129,12 +134,23 @@ class ViewIntentPlugin : FlutterPlugin, ActivityAware, PluginRegistry.NewIntentL
           path = tempFilePath,
           mimeType = mimeType,
           localAssetId = localAssetId,
+          uri = uri.toString(),
         )
         consumeViewIntent(intent)
         callback(Result.success(payload))
       } catch (e: Exception) {
         callback(Result.failure(e))
       }
+    }
+  }
+
+  override fun copyViewedFile(uri: String, mimeType: String, callback: (Result<String?>) -> Unit) {
+    val context = context ?: run {
+      callback(Result.success(null))
+      return
+    }
+    ioScope.launch {
+      callback(Result.success(copyUriToTempFile(context, Uri.parse(uri), mimeType)?.absolutePath))
     }
   }
 
@@ -147,27 +163,31 @@ class ViewIntentPlugin : FlutterPlugin, ActivityAware, PluginRegistry.NewIntentL
     activity?.intent = unconsumedIntent
   }
 
+  /** The photo of this phone's gallery that the address stands for, if it is one of them */
   private fun extractLocalAssetId(context: Context, uri: Uri, mimeType: String): String? {
-    return tryExtractDocumentLocalAssetId(context, uri)
-      ?: tryParseContentUriId(uri)
-      ?: resolveLocalIdByNameAndSize(context, uri, mimeType)
+    return galleryId(context, uri) ?: findSameFileInGallery(context, uri, mimeType)
   }
 
-  private fun tryExtractDocumentLocalAssetId(context: Context, uri: Uri): String? {
-    return try {
-      if (!DocumentsContract.isDocumentUri(context, uri)) return null
-      val docId = DocumentsContract.getDocumentId(uri)
-      if (docId.isBlank() || docId.startsWith("raw:")) return null
-      docId.substringAfter(':', docId).toLongOrNull()?.toString()
+  /**
+   * The number at the end of the address, only where the gallery itself gave the address: other apps number their
+   * files too, and their numbers stand for other photos here.
+   */
+  private fun galleryId(context: Context, uri: Uri): String? {
+    val number = try {
+      when {
+        // the photo picker's addresses are numbered on their own
+        uri.authority == MediaStore.AUTHORITY && uri.pathSegments.firstOrNull() != "picker" -> uri.lastPathSegment
+        uri.authority == MEDIA_DOCUMENTS && DocumentsContract.isDocumentUri(context, uri) -> {
+          val document = DocumentsContract.getDocumentId(uri)
+          document.substringAfter(':').takeIf { document.substringBefore(':') in setOf("image", "video") }
+        }
+        else -> null
+      }
     } catch (e: Exception) {
-      Log.w(TAG, "Failed to resolve local asset id from document URI: $uri", e)
+      Log.w(TAG, "Failed to read the address of a viewed file: ${e.javaClass.simpleName}")
       null
     }
-  }
-
-  private fun tryParseContentUriId(uri: Uri): String? {
-    val id = uri.lastPathSegment?.toLongOrNull() ?: return null
-    return if (id >= 0) id.toString() else null
+    return number?.toLongOrNull()?.takeIf { it >= 0 }?.toString()
   }
 
   private fun copyUriToTempFile(context: Context, uri: Uri, mimeType: String): File? {
@@ -185,44 +205,59 @@ class ViewIntentPlugin : FlutterPlugin, ActivityAware, PluginRegistry.NewIntentL
     }
   }
 
-  private fun resolveLocalIdByNameAndSize(context: Context, uri: Uri, mimeType: String): String? {
-    val metaProjection = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
-    val (displayName, size) =
-      try {
-        context.contentResolver.query(uri, metaProjection, null, null, null)?.use { cursor ->
-          if (!cursor.moveToFirst()) return null
-          val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-          val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-          val name = if (nameIdx >= 0) cursor.getString(nameIdx) else null
-          val bytes = if (sizeIdx >= 0) cursor.getLong(sizeIdx) else -1L
-          if (name.isNullOrBlank() || bytes < 0) return null
-          name to bytes
-        } ?: return null
-      } catch (_: Exception) {
-        return null
-      }
-
-    val tableUri = when {
+  /** A photo of the gallery with the same name, size and content: then it is that one, and can be acted on */
+  private fun findSameFileInGallery(context: Context, uri: Uri, mimeType: String): String? {
+    val table = when {
       mimeType.startsWith("image/") -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
       mimeType.startsWith("video/") -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
       else -> return null
     }
     return try {
-      context.contentResolver
+      val (name, size) = nameAndSize(context, uri) ?: return null
+      val candidates = context.contentResolver
         .query(
-          tableUri,
+          table,
           arrayOf(MediaStore.MediaColumns._ID),
           "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.SIZE}=?",
-          arrayOf(displayName, size.toString()),
+          arrayOf(name, size.toString()),
           "${MediaStore.MediaColumns.DATE_MODIFIED} DESC",
-        )?.use { cursor ->
-          if (!cursor.moveToFirst()) return null
-          val idIndex = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
-          if (idIndex < 0) return null
-          cursor.getLong(idIndex).toString()
-        }
-    } catch (_: Exception) {
+        )?.use { cursor -> generateSequence { if (cursor.moveToNext()) cursor.getLong(0) else null }.toList() }
+        .orEmpty()
+      if (candidates.isEmpty()) {
+        return null
+      }
+      val content = digest(context, uri) ?: return null
+      candidates.firstOrNull { digest(context, ContentUris.withAppendedId(table, it))?.contentEquals(content) == true }
+        ?.toString()
+    } catch (e: Exception) {
+      // the message can hold the file's name, so only the kind of failure
+      Log.w(TAG, "Failed to look for a viewed file in the gallery: ${e.javaClass.simpleName}")
       null
+    }
+  }
+
+  private fun nameAndSize(context: Context, uri: Uri): Pair<String, Long>? {
+    val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+    return context.contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+      if (!cursor.moveToFirst()) return null
+      val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+      val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
+      val name = if (nameColumn >= 0) cursor.getString(nameColumn) else null
+      val size = if (sizeColumn >= 0) cursor.getLong(sizeColumn) else -1L
+      if (name.isNullOrBlank() || size < 0) null else name to size
+    }
+  }
+
+  private fun digest(context: Context, uri: Uri): ByteArray? {
+    return context.contentResolver.openInputStream(uri)?.use { input ->
+      val digest = MessageDigest.getInstance("SHA-256")
+      val part = ByteArray(DEFAULT_BUFFER_SIZE)
+      while (true) {
+        val read = input.read(part)
+        if (read < 0) break
+        digest.update(part, 0, read)
+      }
+      digest.digest()
     }
   }
 }
