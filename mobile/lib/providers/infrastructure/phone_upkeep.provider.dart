@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/services/optimize_storage.service.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
@@ -10,6 +11,8 @@ import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/small_copies.provider.dart';
+import 'package:immich_mobile/providers/offline_previews.provider.dart';
+import 'package:immich_mobile/providers/optimize_storage.provider.dart';
 import 'package:immich_mobile/services/cleanup.service.dart';
 import 'package:logging/logging.dart';
 
@@ -48,8 +51,17 @@ class PhoneUpkeep {
     unawaited(_try('missing small copies', _makeMissingCopies));
     // (takes a while the first time)
     unawaited(_try('details of the photos', _readDetails));
+    // (takes long the first time)
+    unawaited(_try('offline previews', () => _ref.read(offlinePreviewsProvider).run()));
+    unawaited(_try('photos ready to be removed', _prepareRemoval));
     // (may wait for an answer to Android's question)
     unawaited(_try('hidden photos', _finishHiding));
+  }
+
+  Future<void> _prepareRemoval() async {
+    await _ref.read(optimizeStorageProvider).prepare(limit: OptimizeStorage.inFront);
+    _ref.invalidate(optimizeOfferProvider);
+    _ref.invalidate(optimizeReadyProvider);
   }
 
   Future<void> _readDetails() =>

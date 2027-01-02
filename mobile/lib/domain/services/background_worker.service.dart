@@ -10,6 +10,7 @@ import 'package:immich_mobile/domain/models/backup_rules.dart';
 import 'package:immich_mobile/domain/services/hash.service.dart';
 import 'package:immich_mobile/domain/services/local_sync.service.dart';
 import 'package:immich_mobile/domain/services/log.service.dart';
+import 'package:immich_mobile/domain/services/optimize_storage.service.dart';
 import 'package:immich_mobile/domain/services/sync_linked_album.service.dart';
 import 'package:immich_mobile/domain/services/sync_stream.service.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
@@ -28,6 +29,8 @@ import 'package:immich_mobile/providers/infrastructure/cancel.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/sync.provider.dart';
+import 'package:immich_mobile/providers/offline_previews.provider.dart';
+import 'package:immich_mobile/providers/optimize_storage.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/api.service.dart';
 import 'package:immich_mobile/services/backup_glance.dart';
@@ -69,6 +72,13 @@ class BackgroundWorkerFgService {
   Future<void> backupEnded() async {
     if (CurrentPlatform.isAndroid) {
       await _foregroundHostApi.backupEnded();
+    }
+  }
+
+  /// Originals come back, and go on when the app is left. [title] and [stopLabel]: what the notification says.
+  Future<void> restoreBegan({required String title, required String stopLabel}) async {
+    if (CurrentPlatform.isAndroid) {
+      await _foregroundHostApi.restoreBegan(title, stopLabel);
     }
   }
 
@@ -174,7 +184,17 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       if (DrimeService.isRunning) {
         await DrimeService.instance.wakeAgents().timeout(const Duration(minutes: 1), onTimeout: () {});
       }
+      final sw = Stopwatch()..start();
       final isMore = DrimeService.isRunning && await DrimeService.instance.look(maxMinutes - 1);
+      // what is left of the time goes to the previews of photos that are only in Drime, and to checking which photos
+      // here could be removed
+      bool isTimeUp() => sw.elapsed >= Duration(minutes: maxMinutes - 1);
+      await _ref?.read(offlinePreviewsProvider).run(isTimeUp: isTimeUp);
+      if (DrimeService.isRunning) {
+        await _ref
+            ?.read(optimizeStorageProvider)
+            .prepare(limit: OptimizeStorage.atNight, isTimeUp: isTimeUp, announce: true);
+      }
       return isMore ? .more : .done;
     } catch (error, stack) {
       _logger.warning('Could not look at pictures', error, stack);

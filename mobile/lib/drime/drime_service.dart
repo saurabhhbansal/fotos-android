@@ -961,6 +961,16 @@ class DrimeService {
   /// read it there, and it goes when the photo is shown again, is deleted for good, or somebody signs out.
   Future<void> keepPicture(String asset, File picture) => call('hidden-picture', {'id': asset, 'path': picture.path});
 
+  /// Which of these photos in Drime have their small picture kept on this phone, and how much room all kept ones take.
+  /// With [keep] they are kept first, as far as that works.
+  Future<({Set<String> kept, int bytes})> offlinePictures(List<String> ids, {bool keep = false}) async {
+    final json = await call('offline', {'ids': ids, 'keep': keep});
+    return (kept: (json['ids'] as List).cast<String>().toSet(), bytes: json['bytes'] as int);
+  }
+
+  /// Removes all small pictures that are kept for when there is no connection.
+  Future<void> clearOfflinePictures() => call('offline', {'clear': true});
+
   /// The file as it is in Drime, or a small picture of it, or the photo as the editor left it
   /// With [resume] it goes on after what is in the file already, which an interrupted download left there.
   Future<void> download(

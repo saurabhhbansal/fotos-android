@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:collection/collection.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/phone_hearts.dart';
@@ -82,7 +83,10 @@ class DrimeProof {
   /// Those of [ids] that may still go. Asked right before they do, because comparing many takes a while: Drime still holds
   /// the same file, not in its trash, and the one here was not changed. Throws a [DrimeException] if Drime can't be asked.
   Future<List<String>> stillTrue(Iterable<String> ids, Map<String, ProvenFile> proven) async {
-    final asked = ids.where(proven.containsKey).toList();
+    final compared = ids.where(proven.containsKey).toList();
+    // (one made a favorite since, which Drime does not know yet, stays after all)
+    final loved = await PhoneHearts(_localAssets).notInDrime(compared);
+    final asked = compared.whereNot(loved.contains).toList();
     final held = await DrimeService.instance.stillHolds({
       for (final id in asked) proven[id]!.remoteId: proven[id]!.sha256,
     });
