@@ -186,8 +186,17 @@ def memory(when, limit):
 # --- what a person does
 
 
+def allow_photos():
+    """What the app says it does with photos, and then Android's question"""
+    check('it says what it does with photos before Android asks', wait('^Fotos and your photos', 60) is not None)
+    shot('photos-asked')
+    tap('^Continue$')
+    # (Android 14 is the first that offers only some)
+    tap('^Allow all$' if ANDROID >= 34 else '^Allow$|^While using the app$')
+
+
 def connect_drime(keyboard_covers_button=False):
-    """From the welcome page through the list of clouds to Drime, and on into the library"""
+    """From the welcome page through the list of clouds to Drime, its question about the photos, and on into the library"""
     tap('^Continue$', 30)
     shot('clouds')
     tap('^Drime', 30)
@@ -202,6 +211,8 @@ def connect_drime(keyboard_covers_button=False):
     if keyboard_covers_button:
         back()
     tap('^Connect$')
+    # (asked right after signing in, over the list of clouds)
+    allow_photos()
     check('Drime counts as connected', wait('Connected', 60) is not None)
     tap('^Next$', 10)
 
@@ -211,11 +222,6 @@ def sign_in():
     check('the app starts and says what it can do', wait('^Welcome to Fotos', 90) is not None)
     shot('welcome')
     connect_drime()
-    check('it says what it does with photos before Android asks', wait('^Fotos and your photos', 60) is not None)
-    shot('photos-asked')
-    tap('^Continue$')
-    # (Android 14 is the first that offers only some)
-    tap('^Allow all$' if ANDROID >= 34 else '^Allow$|^While using the app$')
     asked = lambda: wait('Add this phone to your library', 40) is not None
     check('it tells of the iPhone', asked() and find('Already in this library.*iPhone') is not None)
     time.sleep(3)
@@ -913,8 +919,6 @@ def store():
     wait('^Welcome to Fotos', 90)
     # (on this lower screen the keyboard covers the button)
     connect_drime(keyboard_covers_button=True)
-    tap('^Continue$', 60)
-    tap('^Allow all$')
     wait('Add this phone to your library', 60)
     press(seek('^Back up this phone', 4))
     wait('^Group people in your photos', 30)
