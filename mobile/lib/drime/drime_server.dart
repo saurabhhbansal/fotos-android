@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:collection/collection.dart' show mergeSort;
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:immich_mobile/drime/agents/agent_applier.dart';
 import 'package:immich_mobile/drime/agents/agent_catalog.dart';
 import 'package:immich_mobile/drime/agents/agent_center.dart';
@@ -109,6 +110,10 @@ class DrimeServer {
   _SignIn? _signIn;
   SmartIndex? _smart;
   late final _agentSide = _AgentSide(this);
+
+  /// The library as assistants get it
+  @visibleForTesting
+  AgentHost get agentHost => _agentSide;
   AgentCenter? _agents;
 
   /// What the app holds since its last completed sync: item → fingerprint. null: unknown, it has to start from nothing.

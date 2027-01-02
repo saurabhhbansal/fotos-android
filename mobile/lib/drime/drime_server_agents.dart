@@ -310,7 +310,12 @@ class _AgentSide implements AgentHost {
       final seen = labels[entry.id] ?? const <String>[];
       final ending = entry.name.split('.').last.toLowerCase();
       final isShot = '${item.folder ?? ''}/${entry.name}'.toLowerCase().contains('screenshot');
-      final recipe = server._editOf(entry)?.recipe;
+      final edit = server._editOf(entry);
+      final recipe = edit?.recipe;
+      // (the file in Drime is that of an earlier edit until the new one arrived)
+      final edited = edit != null && server._editedNote(entry)?.key == edit.key
+          ? server.library.editedFile(entry.id)
+          : null;
       return AgentRow(
         id: idOf(entry.id),
         version: recipe == null
@@ -342,7 +347,8 @@ class _AgentSide implements AgentHost {
         text: [for (final line in lines[entry.id] ?? const <SeenLine>[]) line.text].join('\n'),
         original: _stored(entry),
         motion: motion == null ? null : _stored(motion),
-        isEdited: server._editOf(entry) != null,
+        edited: edited == null ? null : _stored(edited),
+        isStale: edit != null && edited == null,
       );
     }
 

@@ -79,8 +79,11 @@ class AgentRow {
   final AgentStored original;
   final AgentStored? motion;
 
-  /// The edited version is made on the phone. It is not a file in Drime.
-  final bool isEdited;
+  /// The photo with its edit, as Drime has it
+  final AgentStored? edited;
+
+  /// Edited in a way Drime does not have yet: only the original can be had
+  final bool isStale;
 
   /// Of what the photo looks like: another one after an edit, so that its small picture is made again. In the picture's
   /// name; "1" is the photo as it came.
@@ -108,7 +111,8 @@ class AgentRow {
     this.labels = const [],
     this.text = '',
     this.motion,
-    this.isEdited = false,
+    this.edited,
+    this.isStale = false,
     this.version = '1',
   });
 }
@@ -235,7 +239,8 @@ class AgentCatalog {
     return {
       'original': file(row.original),
       if (row.motion case final motion?) 'live': file(motion),
-      if (row.isEdited) 'stale': true,
+      if (row.edited case final edited?) 'current': file(edited),
+      if (row.isStale) 'stale': true,
     };
   }
 

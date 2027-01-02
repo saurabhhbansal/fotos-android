@@ -13,6 +13,7 @@ import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/remote_album.service.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/domain/services/sync_stream.service.dart';
+import 'package:immich_mobile/drime/agents/agent_catalog.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_details.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
@@ -2929,6 +2930,27 @@ void main() {
       expect((await appAssets())['IMG_1.JPG'].isEdited, isFalse);
       expect((await appAssets())['IMG_1.JPG'].thumbHash, isNull);
       expect(await original('?edited=true'), photo.data);
+    });
+
+    test('assistants get the edited picture, and hear while it is not there yet', () async {
+      Future<Map<String, dynamic>> files() async {
+        final catalog = (await server.agentHost.catalog(const AgentSharing(originals: true), {}))!;
+        final draft = catalog.shard(catalog.slices.single, const {})['files']!;
+        return (jsonDecode(utf8.decode(draft.json))['files'] as Map)['p${photo.id}'] as Map<String, dynamic>;
+      }
+
+      await call({'id': id(), 'recipe': recipe.toJson()});
+      await sent(1);
+      expect((await files())['current']['hash'], pictures().single.key);
+      expect((await files()).containsKey('stale'), isFalse);
+
+      // another edit, whose picture is not in Drime
+      final entry = server.library.entry(photo.id)!;
+      await server.library.edit(
+        (now) => server.library.notes.setPhoto(entry, 'edits', const EditRecipe(rotation: 180).toJson(), now),
+      );
+      expect((await files()).containsKey('current'), isFalse);
+      expect((await files())['stale'], isTrue);
     });
 
     test('the edited picture is a file in Drime, but no second photo', () async {
