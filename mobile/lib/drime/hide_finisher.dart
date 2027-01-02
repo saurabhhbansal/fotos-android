@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:immich_mobile/drime/drime_api.dart';
 
 /// Why a hidden photo is still on this phone
-enum HideTrouble { notTried, refused, offline, wifi, upload, unconfirmed, copy, picture }
+enum HideTrouble { notTried, refused, offline, wifi, upload, unconfirmed, copy, picture, cloud }
 
 /// The phone and Drime, as far as [HideFinisher] needs them
 abstract interface class HidePlace {
@@ -192,8 +192,8 @@ class HideFinisher {
     if (due.isNotEmpty) {
       try {
         await _hide(due);
-      } on DrimeException {
-        _note(due.keys, HideTrouble.offline);
+      } on DrimeException catch (error) {
+        _note(due.keys, error.status == DrimeException.unknownCloud ? HideTrouble.cloud : HideTrouble.offline);
       }
     }
     final dueCopies = copies.where((id) => _isDue(id, isAsked(id))).toSet();

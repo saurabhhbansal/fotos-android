@@ -382,7 +382,8 @@ class CleanupService {
     } on DrimeException catch (error, stack) {
       _log.warning('Drime could not be asked before the removal', error, stack);
       if (isFirst) {
-        throw DrimeException(error.status, _unreachable);
+        // (why it must not leave is not that Drime can't be reached)
+        throw error.status == DrimeException.unknownCloud ? error : DrimeException(error.status, _unreachable);
       }
       return null;
     }

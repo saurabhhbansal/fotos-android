@@ -47,6 +47,7 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 | Library, records & cross-device sync | `mobile/lib/drime/drime_library.dart`, `drime_records.dart`, `shared_notes.dart` |
 | Several devices in one library (list, folder of each, workspace) | `mobile/lib/drime/device_list.dart` (rules), `drime_devices.dart`, `drime_server_devices.dart`, `mobile/lib/pages/backup/backup_folder.page.dart` |
 | Backup proof & storage safety | `mobile/lib/drime/drime_proof.dart`, `restore_originals.dart`, `small_copies.dart`, `phone_copies.dart` |
+| Keeping originals when the library is on a cloud the app can't check (`fotos-library.json`) | `mobile/lib/drime/shared_library.dart`, asked by the server before every proof |
 | Non-destructive edits | `mobile/lib/drime/edit_recipe.dart`, `drime_server_edits.dart` |
 | Media details, geocoding, trips, featured, media types and utilities | `mobile/lib/drime/drime_media_details.dart`, `drime_place_names.dart`, `trip_rules.dart`, `featured_rules.dart`, `category_rules.dart` |
 | Shared albums & links | `mobile/lib/drime/shared_albums.dart`, `drime_sharing.dart` |
