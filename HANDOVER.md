@@ -228,3 +228,15 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
   corrected by hand.
 - `person.favorite`, `person.cover`, `person.not_people` and `people_group` (all in `smart-<account>.sqlite`) are made by hand: never lose them.
 - Recent searches (eight) are kept for each account and go with signing out.
+
+## Problem reports (#362)
+
+- **What**: Settings → About → *Report a problem* (also the send button on the Logs page, and the start-up error page), and the same page offered after a crash (*Fotos closed unexpectedly*).
+  Nothing is sent before Send, and the page shows what goes along. The owner chose that reports arrive **by email through the website's worker** (`fotos-website`, `src/report.js`,
+  `POST /report`), the same as for the iPhone app (saurabhhbansal/fotos#275). The app holds no key.
+- **In the app**: `utils/report_rules.dart` (the rules of the iPhone's `ReportRules`), `services/report_sender.dart`, `services/crash_ask.service.dart`,
+  `pages/common/report_problem.page.dart`. The text is `ImmichLogger.report`, capped at 150 000 characters.
+- **When it asks**: `noteStart` finds a crash, a native crash, a freeze or a failed start among Android's exit reasons (an end for lack of memory is not one). At most once a day, not
+  about crashes older than 3 days, switched off on the report page. It shows once the tabs are up; before signing in there is no question.
+- Marked beta ("About" says so) until it was tried on real phones. Before a release: the website's Cloudflare setup (fotos-website's README), a section on problem reports in the
+  privacy policy for Android, and the Data safety answers in `docs/play-store/data-safety.md`.

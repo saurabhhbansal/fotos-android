@@ -4,10 +4,14 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
+import 'package:immich_mobile/services/crash_ask.service.dart';
 import 'package:logging/logging.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 final _log = Logger('Start');
+
+/// The ends that are crashes, as `ConnectivityApiImpl.kt` names them (an end for lack of memory is Android's everyday)
+const _crashes = {'crashed', 'crashed in native code', 'did not answer', 'did not start'};
 
 /// Which app on which phone: "Fotos 1.0 (3), Google Pixel 9, Android 15 (35)"
 Future<String> appAndPhone() async {
@@ -34,6 +38,10 @@ Future<void> noteStart(ConnectivityApi phone) async {
     }
     if (exits.isNotEmpty) {
       await Store.put(StoreKey.exitsNotedAt, exits.last.at);
+    }
+    final crash = exits.where((exit) => _crashes.contains(exit.reason)).lastOrNull;
+    if (crash != null) {
+      await CrashAsk.crashed(DateTime.fromMillisecondsSinceEpoch(crash.at), crash.reason);
     }
   } catch (error, stack) {
     _log.warning('How earlier runs ended is not known', error, stack);

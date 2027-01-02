@@ -8,6 +8,7 @@ import 'package:immich_mobile/domain/models/events.model.dart';
 import 'package:immich_mobile/domain/utils/event_stream.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/pages/common/report_problem.page.dart';
 import 'package:immich_mobile/platform/view_intent_api.g.dart';
 import 'package:immich_mobile/presentation/pages/search/paginated_search.provider.dart';
 import 'package:immich_mobile/providers/app_shortcuts.provider.dart';
@@ -19,6 +20,7 @@ import 'package:immich_mobile/providers/infrastructure/restore.provider.dart';
 import 'package:immich_mobile/providers/search/search_input_focus.provider.dart';
 import 'package:immich_mobile/providers/tab.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
+import 'package:immich_mobile/services/crash_ask.service.dart';
 import 'package:immich_mobile/services/view_intent.service.dart';
 
 @RoutePage()
@@ -33,9 +35,29 @@ class _TabShellPageState extends ConsumerState<TabShellPage> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => mounted ? unawaited(_offer(ref.read(appShortcutsProvider))) : null,
-    );
+    CrashAsk.due.addListener(_askAboutCrash);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(_offer(ref.read(appShortcutsProvider)));
+        _askAboutCrash();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    CrashAsk.due.removeListener(_askAboutCrash);
+    super.dispose();
+  }
+
+  /// A report about a crash of an earlier run, which may be known only after this page is up
+  void _askAboutCrash() {
+    final crash = CrashAsk.due.value;
+    if (crash == null || !mounted) {
+      return;
+    }
+    unawaited(CrashAsk.asked());
+    unawaited(showReportPage(context, crash: crash));
   }
 
   /// What a long press on the app's icon offers

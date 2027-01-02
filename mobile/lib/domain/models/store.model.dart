@@ -33,6 +33,9 @@ enum StoreKey<T> {
   newerApp<String>._(2009),
   // the version the news of `assets/whats-new.json` were last shown in
   seenNews<String>._(2010),
+  // `CrashAsk`: when a report was last asked for after a crash, and whether to ask at all
+  reportAskedAt<int>._(2011),
+  reportAfterCrash<bool>._(2012),
   // Read-only Mode settings
   legacyReadonlyModeEnabled<bool>._(138),
 

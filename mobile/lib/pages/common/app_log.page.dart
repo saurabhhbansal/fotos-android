@@ -9,6 +9,7 @@ import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/datetime_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/pages/common/report_problem.page.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/services/immich_logger.service.dart';
 import 'package:intl/intl.dart';
@@ -56,6 +57,16 @@ class AppLogPage extends HookWidget {
         scrolledUnderElevation: 1,
         elevation: 2,
         actions: [
+          // also the way to report a problem before signing in
+          IconButton(
+            icon: Icon(
+              Icons.send_outlined,
+              color: context.primaryColor,
+              semanticLabel: context.t.about_report,
+              size: 20.0,
+            ),
+            onPressed: () => unawaited(showReportPage(context)),
+          ),
           IconButton(
             icon: Icon(
               Icons.delete_outline_rounded,
