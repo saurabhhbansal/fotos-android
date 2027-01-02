@@ -15,10 +15,10 @@ import 'package:immich_mobile/providers/sync_status.provider.dart';
 import 'package:immich_mobile/providers/timeline/multiselect.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
+import 'package:immich_mobile/widgets/common/app_bar_dialog/account_avatar.dart';
 import 'package:immich_mobile/widgets/common/app_bar_dialog/app_bar_dialog.dart';
 import 'package:immich_mobile/widgets/common/immich_logo.dart';
 import 'package:immich_mobile/widgets/common/immich_title_text.dart';
-import 'package:immich_mobile/widgets/common/user_circle_avatar.dart';
 
 class ImmichSliverAppBar extends ConsumerWidget {
   final List<Widget>? actions;
@@ -145,12 +145,8 @@ class _ProfileIndicator extends ConsumerWidget {
                 label: context.t.logged_in_as(user: user.name),
                 child: AbsorbPointer(
                   child: Builder(
-                    builder: (context) => UserCircleAvatar(
-                      size: 34,
-                      user: user,
-                      opacity: IconTheme.of(context).opacity ?? 1,
-                      hasBorder: true,
-                    ),
+                    builder: (context) =>
+                        AccountAvatar(size: 34, user: user, opacity: IconTheme.of(context).opacity ?? 1),
                   ),
                 ),
               ),

@@ -102,6 +102,7 @@ void main() {
       secret: 'secret',
       directory: directory,
       heartbeat: heartbeat,
+      retryPause: Duration.zero,
       places: places,
       isFree: () async => isFree,
       videoPicture: (video) async => videoPicture?.call(video),
@@ -294,6 +295,24 @@ void main() {
       expect((await api.serverInfoApi.getStorage())?.diskSizeRaw, 1 << 40);
     });
 
+    test('a connection that is lost while the code is traded costs no new sign-in', () async {
+      Future<http.Response> signIn(int drops) async {
+        store.tokens = null;
+        final url = Uri.parse(jsonDecode((await client.post(uri('/api/drime/sign-in'))).body)['url'] as String);
+        drime.challenge = url.queryParameters['code_challenge'];
+        drime.drops['/oauth/token'] = drops;
+        await browser({'state': url.queryParameters['state']!, 'code': 'good'});
+        return client.post(uri('/api/drime/sign-in/finish'));
+      }
+
+      expect((await signIn(2)).statusCode, 200);
+      expect(store.tokens?.access, drime.access);
+      expect(drime.asked('/oauth/token'), 3);
+
+      expect((await signIn(3)).statusCode, 502);
+      expect(drime.asked('/oauth/token'), 6);
+    });
+
     test('declined', () async {
       final url = Uri.parse(jsonDecode((await client.post(uri('/api/drime/sign-in'))).body)['url'] as String);
       await browser({'state': url.queryParameters['state']!, 'error': 'access_denied'});
@@ -384,6 +403,39 @@ void main() {
       expect(answer.statusCode, DrimeOAuth.otherAccount);
       expect(store.tokens, isNull);
       expect(server.library.items, isNotEmpty);
+    });
+
+    test('the account page hears what Drime has, and nothing where that is not known', () async {
+      Future<Map> account() async => jsonDecode((await client.post(uri('/api/drime/account'))).body) as Map;
+      final folder = drime.folder('iPhone', drime.folder('Camera uploads'));
+      drime.file('a.jpg', folder, [1, 2, 3]);
+      drime.file('elsewhere.jpg', drime.folder('Holiday'), [1]);
+      await syncNow();
+
+      expect(await account(), {
+        'isToken': false,
+        'mayReadStorage': true,
+        'used': 1024,
+        'total': 1 << 40,
+        'photoBytes': 3,
+      });
+
+      // a sign-in that may not ask for the storage
+      store.tokens = DrimeTokens(
+        access: drime.access,
+        refresh: drime.refresh,
+        expires: DateTime.now().add(const Duration(hours: 1)),
+        scope: 'files.write folders.write',
+      );
+      await server.stop();
+      await startServer();
+      expect(await account(), {
+        'isToken': false,
+        'mayReadStorage': false,
+        'used': null,
+        'total': null,
+        'photoBytes': 3,
+      });
     });
 
     group('that Drime has ended', () {

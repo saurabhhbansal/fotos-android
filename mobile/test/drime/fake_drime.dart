@@ -92,6 +92,9 @@ class FakeDrime {
   /// path → statuses to answer before the real answer
   final failures = <String, List<int>>{};
 
+  /// path → how often the connection is cut instead of an answer
+  final drops = <String, int>{};
+
   /// path → how long to wait before answering
   final delays = <String, Duration>{};
   int _next = 100;
@@ -203,6 +206,11 @@ class FakeDrime {
     final bytes = body.takeBytes();
     final path = request.uri.path.replaceFirst('/api/v1/', '');
     calls.add('${request.method} $path');
+    if ((drops[path] ?? 0) > 0) {
+      drops[path] = drops[path]! - 1;
+      (await request.response.detachSocket(writeHeaders: false)).destroy();
+      return;
+    }
     if (delays[path] case final wait?) {
       await Future.delayed(wait);
     }

@@ -67,6 +67,19 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
     );
   }
 
+  /// How many photos and videos All Photos holds
+  Stream<({int photos, int videos})> watchCounts(List<String> userIds) => _db.mergedAssetDrift
+      .mergedKinds(
+        userIds: userIds,
+        remoteFilter: (rae, stack) => _db.isRemoteAssetInTimeline(rae) & _isTopOfStack(rae, stack),
+        localFilter: (lae) => _db.isLocalAssetInTimeline(lae),
+      )
+      .watch()
+      .map((rows) {
+        final videos = rows.where((row) => row.type == AssetType.video).fold(0, (sum, row) => sum + row.assetCount);
+        return (photos: rows.fold(0, (sum, row) => sum + row.assetCount) - videos, videos: videos);
+      });
+
   /// What All Photos shows of one day
   TimelineQuery day(List<String> userIds, DateTime day, {TimelineFilter filter = .all, bool showScreenshots = true}) {
     final date = timelineGroupDate(day);

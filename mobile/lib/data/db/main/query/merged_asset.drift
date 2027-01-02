@@ -131,6 +131,41 @@ FROM
 GROUP BY bucket_date
 ORDER BY bucket_date DESC;
 
+-- How many photos and videos All Photos holds
+mergedKinds($remoteFilter = TRUE):
+SELECT
+	"type",
+	COUNT(*) as asset_count
+FROM
+(
+	SELECT
+		rae."type"
+	FROM
+		remote_asset_entity rae
+	LEFT JOIN
+		stack_entity se ON rae.stack_id = se.id
+	WHERE
+		rae.deleted_at IS NULL
+		AND rae.visibility = 0 -- timeline visibility
+		AND rae.owner_id IN :user_ids
+		AND rae.group_date IS NOT NULL
+		AND $remoteFilter
+	UNION ALL
+	SELECT
+		lae."type"
+	FROM
+		local_asset_entity lae
+	WHERE NOT EXISTS (
+		SELECT 1 FROM remote_asset_entity rae WHERE rae.checksum = lae.checksum AND rae.owner_id IN :user_ids
+	)
+	AND lae.id NOT IN (SELECT asset_id FROM assumed_local_asset)
+	AND lae.id NOT IN (SELECT asset_id FROM maybe_hidden_local_asset)
+	AND NOT EXISTS (SELECT 1 FROM hidden_here_entity here WHERE here.checksum = lae.checksum)
+	AND $localFilter
+	AND lae.group_date IS NOT NULL
+)
+GROUP BY "type";
+
 -- Some photos of Drime, and some of those that are only on this phone (once each): what a person is on, what was taken
 -- somewhere, what the map shows.
 pickedAsset($remoteFilter = TRUE, $localFilter = TRUE) AS MergedAssetResult:

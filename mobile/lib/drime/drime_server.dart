@@ -157,9 +157,13 @@ class DrimeServer {
     this.agents,
     Future<bool> Function()? isFree,
     this.heartbeat = const Duration(seconds: 10),
+    this.retryPause = const Duration(seconds: 2),
   }) : details = DrimeDetailsStore(api, library, directory: directory, isFree: isFree ?? () async => false),
        shared = SharedAlbums(api.personal, library, directory: directory),
        hearts = GalleryHearts(library, directory);
+
+  /// Between two tries to trade the code of a sign-in for the tokens
+  final Duration retryPause;
 
   /// Likes and comments in shared albums
   late final AlbumTalk talk = AlbumTalk(shared, directory: directory);
@@ -189,7 +193,9 @@ class DrimeServer {
     await details.load();
     await hearts.load();
     _server = server;
-    api.tokens.ended = _signInEnded;
+    api.tokens
+      ..ended = _signInEnded
+      ..refused = _tellChange;
     unawaited(api.finishEnding());
     details.changed = _tellChange;
     library
@@ -447,6 +453,8 @@ class DrimeServer {
         }
         final (:ids, :checksums) = hearts.wanted;
         return _reply(request, {'ids': ids, 'checksums': checksums});
+      case 'POST /api/drime/account':
+        return _aboutAccount(request);
       case 'POST /api/drime/state':
         return _reply(request, {'needsReconnect': await _needsReconnect(), 'hiddenBroken': library.hiddenBroken});
       case 'POST /api/drime/state/tell':
@@ -777,13 +785,7 @@ class DrimeServer {
         _ => 'Drime could not complete the sign-in. Try again later or connect with an access token.',
       });
     }
-    final (status, body) = await api.form('/oauth/token', {
-      'grant_type': 'authorization_code',
-      'code': code,
-      'redirect_uri': signIn.redirect,
-      'client_id': DrimeOAuth.clientId,
-      'code_verifier': signIn.verifier,
-    });
+    final (status, body) = await _exchange(code, signIn);
     final tokens = DrimeTokens.fromReply(status, body, now: DateTime.now());
     if (DrimeOAuth.missing(DrimeOAuth.needed, tokens.scope).isNotEmpty && tokens.scope.isNotEmpty) {
       unawaited(_giveBack(tokens));
@@ -794,6 +796,27 @@ class DrimeServer {
       );
     }
     return _inTurn(() => _connect(request, tokens, isEmpty: isEmpty));
+  }
+
+  /// Trades the code for the tokens. The app has just come back from the browser, and a phone often needs a moment then:
+  /// where no answer came, it is asked twice more. Only for the code: a renewal is never sent twice.
+  Future<(int, String)> _exchange(String code, _SignIn signIn) async {
+    for (var attempt = 1; ; attempt++) {
+      try {
+        return await api.form('/oauth/token', {
+          'grant_type': 'authorization_code',
+          'code': code,
+          'redirect_uri': signIn.redirect,
+          'client_id': DrimeOAuth.clientId,
+          'code_verifier': signIn.verifier,
+        });
+      } catch (error) {
+        if (attempt == 3 || error is! IOException && error is! TimeoutException) {
+          rethrow;
+        }
+        await Future<void>.delayed(retryPause);
+      }
+    }
   }
 
   static String _explain(DrimeSignInException error) => switch (error.failure) {
@@ -847,13 +870,7 @@ class DrimeServer {
   }
 
   /// An account is known, but its sign-in no longer works: only signing in again helps.
-  Future<bool> _needsReconnect() async {
-    if (_account == null) {
-      return false;
-    }
-    final tokens = await api.tokens.current();
-    return tokens == null || tokens.ended;
-  }
+  Future<bool> _needsReconnect() async => _account != null && await api.tokens.needsSignIn();
 
   void _signInEnded() {
     _isUnlocked = false;
@@ -895,7 +912,7 @@ class DrimeServer {
                     'out first, then sign in again.',
         );
       case DrimeOwner.same:
-        await api.tokens.replace(tokens);
+        await _keepSignIn(tokens);
         if (isEmpty) {
           _synced = null;
           _offered.clear();
@@ -904,7 +921,7 @@ class DrimeServer {
         await library.clear();
         await library.devices.signedIn(account.id);
         await hearts.clear();
-        await api.tokens.replace(tokens);
+        await _keepSignIn(tokens);
         _synced = null;
         _offered.clear();
         await library.adopt(account.id);
@@ -923,6 +940,17 @@ class DrimeServer {
       library.outdate();
     }
     return _reply(request, {'accessToken': secret, 'isSame': owner == DrimeOwner.same});
+  }
+
+  /// Stores a new sign-in. One that the phone can't keep is given back, so that it does not stay valid at Drime.
+  Future<void> _keepSignIn(DrimeTokens tokens) async {
+    try {
+      await api.tokens.replace(tokens);
+    } catch (error) {
+      _log.severe('The sign-in could not be stored: ${errorKind(error)}');
+      unawaited(_giveBack(tokens));
+      throw const DrimeException(HttpStatus.internalServerError, 'The sign-in could not be saved on this phone.');
+    }
   }
 
   /// Albums, captions and what is hidden, as far as Drime does not have them yet
@@ -1050,6 +1078,26 @@ class DrimeServer {
     'trashDays': 30,
     'userDeleteDelay': 7,
   };
+
+  /// What the account page shows of Drime. What is not known is left out, never told as nothing.
+  Future<void> _aboutAccount(HttpRequest request) async {
+    final tokens = await api.tokens.current();
+    DrimeUsage? usage;
+    try {
+      usage = await api.usage();
+    } on DrimeException catch (error) {
+      _log.info('The storage is not known: ${errorKind(error)}');
+    }
+    // the files of "Camera uploads": originals, the motion of Live Photos and edits
+    final files = library.isKnown ? library.items.where((item) => item.folder != null && !item.isTrashed) : null;
+    return _reply(request, {
+      'isToken': tokens?.isPersonal ?? false,
+      'mayReadStorage': tokens?.mayReadUsage ?? false,
+      'used': usage?.used,
+      'total': usage?.total,
+      'photoBytes': files?.fold<int>(0, (sum, item) => sum + item.entry.size),
+    });
+  }
 
   Future<void> _storage(HttpRequest request) async {
     final usage = await api.usage() ?? (used: 0, total: 0);

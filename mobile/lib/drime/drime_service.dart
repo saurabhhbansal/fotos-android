@@ -353,6 +353,9 @@ typedef FoundMemory = ({
   String cover,
 });
 
+/// How the sign-in may see Drime's storage, and what is in it. null: not known.
+typedef AccountStorage = ({bool isToken, bool mayReadStorage, int? used, int? total, int? photoBytes});
+
 /// The connection of this engine to the server.
 class DrimeService {
   static DrimeService? _instance;
@@ -874,6 +877,17 @@ class DrimeService {
 
   /// The content of photos of this phone was read, or some are gone: search and people look at them. Nothing waits for it.
   Future<void> phoneChanged() => call('phone').then<void>((_) {}, onError: (_) {});
+
+  Future<AccountStorage> accountStorage() async {
+    final json = await call('account');
+    return (
+      isToken: json['isToken'] as bool,
+      mayReadStorage: json['mayReadStorage'] as bool,
+      used: json['used'] as int?,
+      total: json['total'] as int?,
+      photoBytes: json['photoBytes'] as int?,
+    );
+  }
 
   /// Changes that are not in Drime yet, after one more try to send them
   Future<bool> hasUnsent() async => (await call('unsent'))['unsent'] == true;

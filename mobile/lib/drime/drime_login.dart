@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
@@ -12,6 +11,7 @@ import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/drime_sign_in.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -106,20 +106,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     }
   }
 
-  Future<void> _browser({int attempt = 0}) async {
-    final start = await _drime.call('sign-in', {'attempt': attempt});
-    await FlutterWebAuth2.authenticate(url: start['url'] as String, callbackUrlScheme: DrimeOAuth.doneScheme);
-    final Map<String, dynamic> answer;
-    try {
-      answer = await _drime.call('sign-in/finish', {'isEmpty': _isEmpty});
-    } on DrimeException catch (error) {
-      if (error.message == 'invalid_scope' && attempt + 1 < DrimeOAuth.attempts.length) {
-        return _browser(attempt: attempt + 1);
-      }
-      rethrow;
-    }
-    await _goOn(answer);
-  }
+  Future<void> _browser() async => _goOn(await signInWithDrime(_drime, isEmpty: _isEmpty));
 
   Future<void> _useToken() async {
     final answer = await _drime.call('token', {'token': _token.text, 'isEmpty': _isEmpty});
