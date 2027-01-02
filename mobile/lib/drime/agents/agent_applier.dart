@@ -447,6 +447,14 @@ class AgentApplier {
     return true;
   }
 
+  /// This phone stops writing the list: whoever asked through it could never be told what became of it.
+  Future<void> withdrawAll() async {
+    for (final change in {for (final request in state.requests) request.change}) {
+      _withdraw(change);
+    }
+    await save();
+  }
+
   /// The person decided. [applied]: to how many items it was done
   Future<void> resolve(String request, {int applied = 0, int kept = 0, bool isDeclined = false}) async {
     final waiting = state.requests.where((other) => other.id == request).firstOrNull;

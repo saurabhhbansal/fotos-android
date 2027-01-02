@@ -207,7 +207,10 @@ class AgentChange {
   /// null: an entry that could not be read. It is refused on its own.
   final List<AgentOp?> ops;
 
-  const AgentChange({required this.id, required this.ops, this.client, this.note});
+  /// The generation of the list the assistant saw; 0: it saw none
+  final int base;
+
+  const AgentChange({required this.id, required this.ops, this.client, this.note, this.base = 0});
 
   /// The ID in a file name, also after Drime gave the file another one ("chg_… (1).json")
   static String? idOf(String file) {
@@ -256,6 +259,10 @@ class AgentChange {
       client: said('client', 60),
       note: said('note', 300),
       ops: ops.map(AgentOp.read).toList(),
+      base: switch (json['base']) {
+        final int base => base,
+        _ => 0,
+      },
     );
   }
 }

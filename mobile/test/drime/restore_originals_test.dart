@@ -196,7 +196,13 @@ void main() {
     place.add('IMG_1.heic', [1, 2], motion: [3, 4, 5]);
     expect((await restore.overview()).devices, {'Galaxy S25': (count: 1, bytes: 5)});
     await restore.start({'Galaxy S25'});
-    expect(place.phone.values, unorderedEquals([[1, 2], [3, 4, 5]]));
+    expect(
+      place.phone.values,
+      unorderedEquals([
+        [1, 2],
+        [3, 4, 5],
+      ]),
+    );
     expect((restore.state.done, restore.state.doneBytes, restore.failed), (1, 5, 0));
   });
 
@@ -215,7 +221,13 @@ void main() {
     place.phone['here'] = [3];
     final id = place.add('IMG_1.heic', [1], motion: [3]);
     expect(await restore.bring({id}), (saved: 1, failed: 0, isShort: false));
-    expect(place.phone.values, unorderedEquals([[3], [1]]));
+    expect(
+      place.phone.values,
+      unorderedEquals([
+        [3],
+        [1],
+      ]),
+    );
   });
 
   test('what came back is not counted as missing before the app has read it', () async {

@@ -5,7 +5,18 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:immich_mobile/drime/agents/agent_catalog.dart';
 import 'package:immich_mobile/drime/agents/agent_format.dart';
+import 'package:immich_mobile/drime/agents/agent_phones.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
+import 'package:immich_mobile/drime/drime_library.dart';
+import 'package:immich_mobile/drime/drime_sharing.dart';
+
+/// Is it still this phone's turn to write? Asked before anything of the folder is replaced or cleared away.
+typedef AgentHolds = Future<bool> Function();
+
+/// Another phone has taken over in the middle of a round.
+class AgentTurnLost implements Exception {
+  const AgentTurnLost();
+}
 
 /// The folder in Drime through which the app and the server talk. Only what differs is written, and only files of this
 /// folder ever leave it. Its own lists are deleted for good once they are replaced; pictures and changes go to the trash.
@@ -78,9 +89,69 @@ class AgentDrive {
       for (final entry in all)
         if (entry.isFolder
             ? const {AgentFormat.changesFolder, AgentFormat.picturesFolder}.contains(entry.name)
-            : AgentFiles.isOurs(entry.name))
+            : AgentFiles.isOurs(entry.name) || entry.name.startsWith(AgentWriter.prefix))
           entry,
     ]);
+  }
+
+  /// The lists and pictures of this phone, but neither the folders the server writes into nor the changes that wait
+  Future<void> removeList() async {
+    final all = await api.children(folder);
+    final pictures = all.where((entry) => entry.isFolder && entry.name == AgentFormat.picturesFolder).firstOrNull;
+    await _trash([
+      ...all.where((entry) => !entry.isFolder && AgentFiles.isOurs(entry.name)),
+      if (pictures != null)
+        ...(await api.children(pictures)).where((entry) => !entry.isFolder && entry.name.endsWith('.bin')),
+    ]);
+  }
+
+  // The phone that writes
+
+  /// A folder of this account, directly in the app's folder: never one that somebody else shared.
+  Future<bool> isOwn() async {
+    final parent = folder.parentId;
+    if (!folder.isFolder || parent == null) {
+      return false;
+    }
+    final foreign = {for (final shared in await api.foldersSharedWithMe()) shared.entry.id};
+    if (foreign.contains(folder.id) || foreign.contains(parent)) {
+      return false;
+    }
+    for (final name in DrimeLibrary.appFolders) {
+      final found = await api.children(null, type: 'folder', query: name);
+      if (found.any((entry) => entry.id == parent && entry.isFolder && DrimeLibrary.appFolders.contains(entry.name))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<List<DrimeEntry>> _writers() async => (await api.children(
+    folder,
+  )).where((entry) => !entry.isFolder && entry.name.startsWith(AgentWriter.prefix)).toList();
+
+  static DrimeEntry? _current(List<DrimeEntry> writers) =>
+      writers.fold(null, (best, entry) => best == null || entry.id > best.id ? entry : best);
+
+  /// The current file is the newest one. [entry]: to see later whether it is still that one
+  Future<({int? entry, AgentWriterFile file})> writer() async {
+    final current = _current(await _writers());
+    if (current == null) {
+      return (entry: null, file: const NoWriterFile());
+    }
+    final file = current.size > AgentWriter.maxBytes
+        ? const UnreadableWriterFile()
+        : AgentWriterFile.read(await _read(current, AgentWriter.maxBytes));
+    return (entry: current.id, file: file);
+  }
+
+  Future<int?> writerEntry() async => _current(await _writers())?.id;
+
+  Future<int> writeWriter(AgentWriter writer) async {
+    final old = await _writers();
+    final fresh = await _upload(utf8.encode(jsonEncode(writer.toJson())), AgentWriter.fileName, folder);
+    await _trash(old.where((entry) => entry.id != fresh.id).toList());
+    return fresh.id;
   }
 
   Future<DrimeEntry> _upload(List<int> bytes, String name, DrimeEntry parent) async {
@@ -127,6 +198,7 @@ class AgentDrive {
     required String app,
     required String? last,
     required Future<Uint8List?> Function(String item)? picture,
+    required AgentHolds holds,
     bool isUrgent = false,
   }) async {
     final known = <String, DrimeEntry>{};
@@ -146,8 +218,16 @@ class AgentDrive {
       for (final entry in there.values) (id: entry.id, name: entry.name),
     ]);
     final hashes = {for (final MapEntry(:key, :value) in plan.keep.entries) key: there[value]!.hash};
-    Future<String> write(String? last) =>
-        _write(catalog, generation: generation, now: now, app: app, last: last, pictures: hashes, known: known);
+    Future<String> write(String? last) => _write(
+      catalog,
+      generation: generation,
+      now: now,
+      app: app,
+      last: last,
+      pictures: hashes,
+      known: known,
+      holds: holds,
+    );
 
     var print = last;
     var failed = 0;
@@ -190,7 +270,14 @@ class AgentDrive {
     required String? last,
     required Map<String, String> pictures,
     required Map<String, DrimeEntry> known,
+    required AgentHolds holds,
   }) async {
+    Future<void> stillMine() async {
+      if (!await holds()) {
+        throw const AgentTurnLost();
+      }
+    }
+
     final used = <int>{};
     Future<Map<String, Object?>> store(AgentDraft draft) async {
       final name = '${draft.name}.json.deflate';
@@ -224,13 +311,18 @@ class AgentDrive {
     if (fits.isNotEmpty) {
       index['fits'] = fits;
     }
+    // The entry is part of the mark: a list another phone wrote meanwhile is not taken for this one's.
     final print = AgentCatalog.fingerprint(index);
     final current = _newest(known.values, AgentFormat.index);
-    if (current == null || print != last) {
+    var mark = current == null ? null : '$print ${current.id}';
+    await stillMine();
+    if (mark == null || mark != last) {
       const name = '${AgentFormat.index}.json.deflate';
-      used.add((await _upload(_pack(utf8.encode(jsonEncode(index))), name, folder)).id);
+      final entry = await _upload(_pack(utf8.encode(jsonEncode(index))), name, folder);
+      used.add(entry.id);
+      mark = '$print ${entry.id}';
     } else {
-      used.add(current.id);
+      used.add(current!.id);
     }
     // a fresh listing of this folder: nothing else can be among them
     final present = (await api.children(folder)).where((entry) => !entry.isFolder).toList();
@@ -238,11 +330,12 @@ class AgentDrive {
       used.add(results.id);
     }
     final stale = present.where((entry) => !used.contains(entry.id) && AgentFiles.isOurs(entry.name)).toList();
+    await stillMine();
     await _discard(stale);
     known.removeWhere((_, entry) => stale.any((old) => old.id == entry.id));
     for (final entry in present.where((entry) => used.contains(entry.id))) {
       known[entry.name] = entry;
     }
-    return print;
+    return mark;
   }
 }

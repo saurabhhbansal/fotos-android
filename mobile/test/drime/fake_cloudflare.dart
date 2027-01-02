@@ -21,6 +21,10 @@ class FakeCloudflare {
   static const pasted = 'pasted-token-0123456789';
   static const account = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
 
+  /// The keys of the small server, shaped like the real ones
+  static String accessKey(int number) => 'hrk_key-${number}_0123456789abcdef';
+  static const manageKey = 'hrm_manage-1_0123456789abcdef';
+
   final accounts = {account: 'Somebody'};
   final scripts = <String, FakeScript>{};
   String? subdomain;
@@ -221,8 +225,8 @@ class FakeCloudflare {
         if (json['secret'] != script.bindings['SETUP_SECRET']) {
           return no(403, 'wrong_secret');
         }
-        key = 'key-1';
-        manage = 'manage-1';
+        key = accessKey(1);
+        manage = manageKey;
         credential = null;
         return _json(200, {'access_key': key, 'manage_key': manage, 'mcp_url': '$host/mcp'});
     }
@@ -241,7 +245,7 @@ class FakeCloudflare {
         folder = json['folder_id'] as int;
         return _json(200, const {'connected': true});
       case 'POST /api/rotate':
-        key = 'key-2';
+        key = accessKey(2);
         return _json(200, {'access_key': key, 'mcp_url': '$host/mcp'});
       case 'DELETE /api/links':
         linksEnded++;

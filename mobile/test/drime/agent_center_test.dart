@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/drime/agents/agent_center.dart';
 import 'package:immich_mobile/drime/agents/agent_format.dart';
+import 'package:immich_mobile/drime/agents/agent_phones.dart';
 import 'package:immich_mobile/drime/agents/cloudflare.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
@@ -80,11 +81,17 @@ void main() {
   late bool isNetworkFree;
   late List<int> waiting;
 
-  Future<void> startServer() async {
+  DrimeServer makeServer({
+    required MemoryStore tokens,
+    required Directory directory,
+    required _Vault vault,
+    required String device,
+  }) {
     final api = DrimeApi(tokens, site: drime.site, backoff: (_) => Duration.zero);
-    server = DrimeServer(
+    late final DrimeServer server;
+    return server = DrimeServer(
       api: api,
-      library: DrimeLibrary(api, device: 'Galaxy S25', directory: directory, now: () => now),
+      library: DrimeLibrary(api, device: device, directory: directory, now: () => now),
       secret: 'secret',
       directory: directory,
       isFree: () async => true,
@@ -113,19 +120,27 @@ void main() {
         now: () => now,
       ),
     );
+  }
+
+  Future<void> startServer() async {
+    server = makeServer(tokens: tokens, directory: directory, vault: vault, device: 'Galaxy S25');
     await server.start(0);
     service = DrimeService(Uri.parse('http://127.0.0.1:${server.port}'), 'secret');
   }
 
-  /// Starts the server and lets it read the library, as the app does when it opens
-  Future<void> open() async {
-    await startServer();
+  /// Lets a server read the library, as the app does when it opens
+  Future<void> read(DrimeServer server, DrimeService service) async {
     final client = HttpClient();
     final request = await client.getUrl(service.site.resolve('/api/users/me'));
     request.headers.set('Authorization', 'Bearer secret');
     await (await request.close()).drain<void>();
     client.close();
     await server.library.refresh();
+  }
+
+  Future<void> open() async {
+    await startServer();
+    await read(server, service);
   }
 
   setUp(() async {
@@ -173,9 +188,9 @@ void main() {
 
   String id(int photo) => 'p${photos[photo].id}';
 
-  Future<Map<String, dynamic>> settled() async {
+  Future<Map<String, dynamic>> settled([DrimeService? phone]) async {
     for (var i = 0; i < 1000; i++) {
-      final state = await service.agents();
+      final state = await (phone ?? service).agents();
       if (state['doing'] == null) {
         return state;
       }
@@ -228,7 +243,7 @@ void main() {
     for (final file in drime.files.values)
       if (file.parent == agentFolder().id && !file.folder && !file.trashed) file.name,
   ]..sort();
-  Map<String, dynamic> read(String start) {
+  Map<String, dynamic> readList(String start) {
     final file = drime.files.values.where((file) => file.name.startsWith(start) && !file.trashed).last;
     return jsonDecode(utf8.decode(ZLibCodec(raw: true).decode(file.data))) as Map<String, dynamic>;
   }
@@ -244,7 +259,7 @@ void main() {
     final state = await settled();
     expect(state['said'], contains('delete the token'));
     // the assistants keep their address and key
-    expect(state['link'], allOf(containsPair('hasSignIn', true), containsPair('key', 'key-1')));
+    expect(state['link'], allOf(containsPair('hasSignIn', true), containsPair('key', FakeCloudflare.accessKey(1))));
   });
 
   test('sets up a server, connects it and gives it a list', () async {
@@ -269,24 +284,24 @@ void main() {
     await service.agents('token', {'token': 'made in Drime'});
     final connected = await settled();
     expect(connected['said'], isNull);
-    expect(connected['link'], containsPair('key', 'key-1'));
+    expect(connected['link'], containsPair('key', FakeCloudflare.accessKey(1)));
     expect(cloudflare.credential, 'made in Drime');
     expect(cloudflare.folder, agentFolder().id);
     // nothing secret lies in a file
     final stored = File('${directory.path}/agents.json').readAsStringSync();
-    expect(stored, isNot(contains('key-1')));
-    expect(stored, isNot(contains('manage-1')));
+    expect(stored, isNot(contains(FakeCloudflare.accessKey(1))));
+    expect(stored, isNot(contains(FakeCloudflare.manageKey)));
 
     await service.agents('sync');
-    final index = read('agent-index-v1');
+    final index = readList('agent-index-v1');
     expect(index['totals'], containsPair('items', 6));
     expect([for (final shard in index['shards'] as List) shard['key']], ['2024', '2025']);
     expect(index['allow_changes'], isFalse);
     expect(index['people'], isEmpty);
-    final items = read('agent-items-v1-2025')['items'] as List;
+    final items = readList('agent-items-v1-2025')['items'] as List;
     expect(items.first, containsPair('id', id(3)));
     expect(items.first, isNot(contains('unknown_faces')));
-    expect(read('agent-text-v1-2025')['text'], {id(5): 'Invoice from the bakery'});
+    expect(readList('agent-text-v1-2025')['text'], {id(5): 'Invoice from the bakery'});
 
     // the same again is not written again
     final before = drime.files.length;
@@ -298,13 +313,13 @@ void main() {
     await service.agents('sharing', {'people': true, 'changes': true, 'pictures': 2});
     now = now.add(const Duration(minutes: 3));
     await service.agents('sync');
-    final people = read('agent-index-v1')['people'] as List;
+    final people = readList('agent-index-v1')['people'] as List;
     expect(people, hasLength(1));
     expect(people.single, containsPair('photos', 3));
     expect(people.single, containsPair('fit', '1'));
-    expect((read('agent-fits-v1')['people'] as Map).values.single['inside'], hasLength(3));
-    expect((read('agent-items-v1-2025')['items'] as List).first, containsPair('unknown_faces', 1));
-    expect(read('agent-pictures-v1-2025')['pictures'], hasLength(2));
+    expect((readList('agent-fits-v1')['people'] as Map).values.single['inside'], hasLength(3));
+    expect((readList('agent-items-v1-2025')['items'] as List).first, containsPair('unknown_faces', 1));
+    expect(readList('agent-pictures-v1-2025')['pictures'], hasLength(2));
     // the lists they replaced are deleted for good, nothing else is
     expect(drime.erased, isNotEmpty);
     expect(photos.every((photo) => drime.files.containsKey(photo.id) && !photo.trashed), isTrue);
@@ -314,13 +329,13 @@ void main() {
     await service.agents('sharing', {'people': true, 'changes': true, 'originals': true});
     now = now.add(const Duration(minutes: 3));
     await service.agents('sync');
-    expect((read('agent-files-v1-2025')['files'] as Map).keys, contains(id(5)));
+    expect((readList('agent-files-v1-2025')['files'] as Map).keys, contains(id(5)));
     final links = cloudflare.linksEnded;
     await server.library.edit((now) => server.library.hidden.set(server.library.entry(photos[5].id)!, true, now));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     await service.agents('sync');
-    expect(read('agent-index-v1')['totals'], containsPair('items', 5));
-    expect((read('agent-files-v1-2025')['files'] as Map).keys, isNot(contains(id(5))));
+    expect(readList('agent-index-v1')['totals'], containsPair('items', 5));
+    expect((readList('agent-files-v1-2025')['files'] as Map).keys, isNot(contains(id(5))));
     expect(cloudflare.linksEnded, links + 1);
 
     // disconnecting takes everything away but the server
@@ -334,11 +349,18 @@ void main() {
   });
 
   /// A change an assistant left in Drime
-  void leave(String change, List<Map<String, Object?>> ops) => drime.file(
+  /// [base]: the generation of the list the assistant saw
+  void leave(String change, List<Map<String, Object?>> ops, {int? base}) => drime.file(
     '$change.json',
     drime.named(AgentFormat.changesFolder).single,
     utf8.encode(
-      jsonEncode({'format': 'homeroll-agent-change', 'version': AgentFormat.version, 'id': change, 'ops': ops}),
+      jsonEncode({
+        'format': 'homeroll-agent-change',
+        'version': AgentFormat.version,
+        'id': change,
+        'base': ?base,
+        'ops': ops,
+      }),
     ),
   );
 
@@ -363,12 +385,12 @@ void main() {
     await later();
     expect(pictureNames(), hasLength(5));
     expect(pictureNames(), everyElement(endsWith('.1.bin')));
-    expect(read('agent-pictures-v1-2025')['pictures'], hasLength(2));
+    expect(readList('agent-pictures-v1-2025')['pictures'], hasLength(2));
 
     // the missing one follows
     await later();
     expect(pictureNames(), hasLength(6));
-    expect(read('agent-pictures-v1-2025')['pictures'], hasLength(3));
+    expect(readList('agent-pictures-v1-2025')['pictures'], hasLength(3));
   });
 
   test('on a network the backup may not use, only what has to leave the list is sent', () async {
@@ -385,7 +407,7 @@ void main() {
 
     await service.agents('sharing', {'originals': false});
     await later();
-    expect(read('agent-index-v1'), containsPair('shares_originals', false));
+    expect(readList('agent-index-v1'), containsPair('shares_originals', false));
   });
 
   test('brings the list up to date when the app is left', () async {
@@ -493,7 +515,7 @@ void main() {
     expect(cloudflare.credential, isA<Map>());
     expect((await signIn('update'))['said'], contains('up to date'));
     expect(cloudflare.scripts['fotos-agents']!.bindings['SETUP_SECRET'], secret);
-    expect((await service.agents('rotate'))['link'], containsPair('key', 'key-2'));
+    expect((await service.agents('rotate'))['link'], containsPair('key', FakeCloudflare.accessKey(2)));
     expect((await service.agents('look'))['hasUpdate'], isFalse);
 
     expect((await signIn('remove'))['ask'], {'kind': 'remove', 'name': 'fotos-agents'});
@@ -539,6 +561,242 @@ void main() {
     cloudflare.scripts[host] = FakeScript(code: 'somebody else’s')..isOpen = true;
     expect((await signIn('remove'))['said'], contains('does not touch it'));
     expect(cloudflare.scripts[host]!.code, 'somebody else’s');
+  });
+
+  group('two phones on one server', () {
+    late DrimeServer other;
+    late DrimeService second;
+    late Directory otherDirectory;
+
+    setUp(() async {
+      otherDirectory = await Directory.systemTemp.createTemp('agents-second');
+      other = makeServer(
+        tokens: MemoryStore(
+          DrimeTokens(
+            access: drime.access,
+            refresh: drime.refresh,
+            expires: DateTime.now().add(const Duration(hours: 1)),
+            scope: 'files.write folders.write analytics.read',
+          ),
+        ),
+        directory: otherDirectory,
+        vault: _Vault(),
+        device: 'Pixel 9',
+      );
+      await other.start(0);
+      second = DrimeService(Uri.parse('http://127.0.0.1:${other.port}'), 'secret');
+      await read(other, second);
+    });
+
+    tearDown(() async {
+      await other.stop();
+      await otherDirectory.delete(recursive: true);
+    });
+
+    Iterable<FakeFile> inAgentFolder(String start) => drime.files.values.where(
+      (file) => file.parent == agentFolder().id && file.name.startsWith(start) && !file.trashed,
+    );
+    String writerFile() => utf8.decode(inAgentFolder(AgentWriter.prefix).single.data);
+
+    Future<String> code() async => (await service.agents('joinCode'))['code'] as String;
+
+    Future<Map<String, dynamic>> join(String code) async {
+      await second.agents('join', {'code': code});
+      return settled(second);
+    }
+
+    Future<void> connectBoth() async {
+      await connect();
+      await later();
+      expect((await join(await code()))['said'], isNull);
+    }
+
+    const favorite = 'chg_favorite0000000001';
+    const deletion = 'chg_delete000000000001';
+
+    test('a second phone joins with the code, and the first one goes on writing', () async {
+      await connect();
+      await later();
+      await service.agents('sharing', {'changes': true});
+      final copied = await code();
+      expect(copied, startsWith(AgentJoinCode.prefix));
+      expect(await service.agents(), allOf(containsPair('turn', 'mine'), containsPair('isShared', false)));
+
+      final calls = cloudflare.calls.length;
+      final joined = await join(copied);
+      expect(joined['said'], isNull);
+      expect(joined['link'], containsPair('key', FakeCloudflare.accessKey(1)));
+      expect(
+        joined,
+        allOf(
+          containsPair('turn', 'another'),
+          containsPair('writerName', 'Galaxy S25'),
+          containsPair('isShared', true),
+        ),
+      );
+      // joining sets nothing up anew
+      expect(
+        cloudflare.calls.skip(calls).where((call) => call.contains('/api/setup') || call.contains('/api/connect')),
+        isEmpty,
+      );
+      // the code holds the keys: neither is written to Drime
+      expect(writerFile(), allOf(isNot(contains('hrk_')), isNot(contains('hrm_'))));
+
+      // only the first phone writes the list and takes the changes
+      leave(favorite, [
+        {
+          'op': 'set_favorite',
+          'items': [id(0)],
+          'value': true,
+        },
+      ]);
+      final list = inAgentFolder(AgentFormat.index).single.id;
+      await second.agents('sharing', {'changes': true});
+      now = now.add(const Duration(hours: 4));
+      expect((await second.agents('sync'))['syncProblem'], isNull);
+      expect(inAgentFolder(AgentFormat.index).single.id, list);
+      expect(drime.named('$favorite.json').single.trashed, isFalse);
+
+      await later();
+      final first = await service.agents();
+      expect(first, allOf(containsPair('turn', 'mine'), containsPair('isShared', true)));
+      expect((first['history'] as List).single['status'], 'applied');
+      expect((await second.agents())['history'], isEmpty);
+    });
+
+    test('another phone takes over only when asked, and the first one stands down', () async {
+      await connect();
+      await service.agents('sharing', {'changes': true});
+      await later();
+      leave(deletion, [
+        {
+          'op': 'delete_items',
+          'items': [id(4)],
+        },
+      ]);
+      await later();
+      expect((await service.agents())['requests'], hasLength(1));
+      await join(await code());
+      await second.agents('sharing', {'changes': true});
+
+      now = now.add(const Duration(minutes: 3));
+      expect(await second.agents('takeOver'), containsPair('turn', 'mine'));
+      expect(writerFile(), allOf(contains('"name":"Pixel 9"'), contains('"since":')));
+      final taken = await second.agents('sync');
+      expect(taken['syncProblem'], isNull);
+      expect(taken['lastExport'], isNotNull);
+
+      // what waited on the first phone is withdrawn
+      final first = await service.agents('sync');
+      expect(first, allOf(containsPair('turn', 'another'), containsPair('writerName', 'Pixel 9')));
+      expect(first['lastExport'], isNull);
+      expect(first['requests'], isEmpty);
+      expect((first['history'] as List).single['status'], 'cancelled');
+      expect(waiting, [1, 0]);
+
+      // made looking at the first phone's list
+      leave(favorite, [
+        {
+          'op': 'set_favorite',
+          'items': [id(0)],
+          'value': true,
+        },
+      ], base: 1);
+      final history = (await second.agents('sync'))['history'] as List;
+      expect(history.single['status'], 'rejected');
+      expect(history.single['results'].single['reasons'], ['The list now comes from another phone. Ask again.']);
+    });
+
+    test('removing the server from one phone leaves it to the others', () async {
+      await connectBoth();
+      final gone = await second.agents('leave');
+      expect(gone['link'], isNull);
+      expect(gone['said'], contains('forgot the server'));
+      expect(cloudflare.credential, isNotNull);
+      expect(inAgentFolder(AgentFormat.index), hasLength(1));
+
+      // the phone that writes takes its list along, and then nobody is named
+      final left = await service.agents('leave');
+      expect(left['link'], isNull);
+      expect(cloudflare.credential, isNotNull);
+      expect(lists(), [AgentWriter.fileName]);
+      expect(writerFile(), allOf(isNot(contains('"writer":')), contains('"shared":true')));
+
+      // who joins then takes over only when asked
+      final again = AgentJoinCode(
+        url: 'https://fotos-agents.${cloudflare.subdomain}.workers.dev/mcp',
+        access: FakeCloudflare.accessKey(1),
+        manage: FakeCloudflare.manageKey,
+        folder: agentFolder().id,
+      );
+      expect(await join(again.text), allOf(containsPair('turn', 'another'), containsPair('writerName', null)));
+      expect(lists(), [AgentWriter.fileName]);
+    });
+
+    test('signing out of a phone keeps a shared server', () async {
+      await connectBoth();
+      await later();
+      final client = HttpClient();
+      final request = await client.postUrl(service.site.resolve('/api/auth/logout'));
+      request.headers.set('Authorization', 'Bearer secret');
+      await (await request.close()).drain<void>();
+      client.close();
+      expect(cloudflare.credential, isNotNull);
+      expect((await second.agents('sync'))['isTakenOver'], isFalse);
+    });
+
+    test('disconnecting all phones ends the server for the other one too', () async {
+      await connectBoth();
+      await service.agents('disconnect');
+      await settled();
+      expect(cloudflare.credential, isNull);
+      expect(lists(), isEmpty);
+
+      final refused = await second.agents('sync');
+      expect(refused['isTakenOver'], isTrue);
+      expect(lists(), isEmpty);
+      expect((await second.agents('leave'))['link'], isNull);
+    });
+
+    test('refuses a code that is wrong, old or for another folder', () async {
+      await connect();
+      await later();
+      await expectLater(second.agents('join', {'code': 'fotos-join-1:nonsense'}), throwsA(isA<DrimeException>()));
+      final old = await code();
+      await service.agents('rotate');
+      expect((await join(old))['said'], 'This code no longer works. Show a new one on the other phone.');
+
+      for (final folder in [drime.folder('Elsewhere').id, 999999]) {
+        final foreign = AgentJoinCode(
+          url: 'https://fotos-agents.${cloudflare.subdomain}.workers.dev/mcp',
+          access: FakeCloudflare.accessKey(2),
+          manage: FakeCloudflare.manageKey,
+          folder: folder,
+        );
+        expect((await join(foreign.text))['said'], contains('another Drime account'));
+      }
+      expect((await second.agents())['link'], isNull);
+    });
+
+    test('the real server takes the keys of a code, and its assistants see the library of whoever writes', () async {
+      await cloudflare.useReal(drime.site, drime.storage);
+      await connectBoth();
+      now = now.add(const Duration(minutes: 3));
+      expect(await second.agents('takeOver'), containsPair('turn', 'mine'));
+      final state = await second.agents('sync');
+      expect(state['syncProblem'], isNull);
+      final link = state['link'] as Map<String, dynamic>;
+      expect(await _tool(cloudflare, link, 'library_stats'), containsPair('items', 6));
+      expect(await service.agents('sync'), allOf(containsPair('turn', 'another'), containsPair('isTakenOver', false)));
+    }, skip: FakeCloudflare.packages == null ? 'FOTOS_WORKER is not set' : false);
+
+    test('a connection from before there was a writer file names its phone', () async {
+      await connect();
+      await later();
+      inAgentFolder(AgentWriter.prefix).single.trashed = true;
+      await later();
+      expect(writerFile(), allOf(contains('"name":"Galaxy S25"'), isNot(contains('"since"'))));
+    });
   });
 
   test(

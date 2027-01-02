@@ -19,7 +19,11 @@ Future<void> main(List<String> args) async {
             picture.uri.pathSegments.last,
             folder,
             picture.readAsBytesSync(),
-            taken: DateTime.utc(2026, 11, 20).subtract(Duration(days: index ~/ perDay * 9, minutes: index % perDay * 20)),
+            taken: DateTime.utc(
+              2026,
+              11,
+              20,
+            ).subtract(Duration(days: index ~/ perDay * 9, minutes: index % perDay * 20)),
             pictured: true,
           )
           .picture = File(
