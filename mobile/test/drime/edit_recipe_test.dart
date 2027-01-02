@@ -43,7 +43,7 @@ void main() {
 
   test('what this version can’t read is an edit all the same', () {
     for (final json in [
-      {'version': 2, 'rotation': 90},
+      {'version': 3, 'rotation': 90},
       {'look': 'one of a later version'},
       {'grain': 0.4},
       {'left': 0.8, 'right': 0.2},
@@ -82,6 +82,24 @@ void main() {
     // tones come on top of the look
     final both = after(EditRecipe.colors(EditLook.mono, const EditTones(brightness: 0.5))!, [200, 100, 50]);
     expect(both[0], closeTo(mono[0] * 1.3, 0.01));
+  });
+
+  test('a recipe asks for no newer app than it needs', () {
+    expect(const EditRecipe(look: EditLook.mono).toJson()['version'], 1);
+    expect(const EditRecipe(look: EditLook.noir).toJson()['version'], 2);
+    final weaker = const EditRecipe(look: EditLook.mono, filterAmount: 0.4).toJson();
+    expect(weaker['version'], 2);
+    expect(EditRecipe.of(jsonDecode(jsonEncode(weaker)))!.filterAmount, 0.4);
+    // without a look there is nothing to weaken
+    final nothing = const EditRecipe(rotation: 90, filterAmount: 0.4).toJson();
+    expect((nothing['version'], nothing.containsKey('filterAmount')), (1, false));
+  });
+
+  test('a look can be weaker', () {
+    final full = after(EditRecipe.colors(EditLook.mono, const EditTones())!, [200, 100, 50]);
+    final half = after(EditRecipe.colors(EditLook.mono, const EditTones(), filterAmount: 0.5)!, [200, 100, 50]);
+    expect(half[0], closeTo((200 + full[0]) / 2, 0.01));
+    expect(EditRecipe.colors(EditLook.mono, const EditTones(), filterAmount: 0), isNull);
   });
 
   test('every edit has its own mark, long enough to be read as a picture', () {

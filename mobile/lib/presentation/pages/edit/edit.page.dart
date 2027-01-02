@@ -97,6 +97,7 @@ class _EditImagePageState extends ConsumerState<EditImagePage> with TickerProvid
             title: Text(context.t.edit),
             leading: ImmichCloseButton(onPressed: () => Navigator.of(context).maybePop()),
             actions: [
+              const _HistoryButtons(),
               const _ResetEditsButton(),
               _SaveEditsButton(onSave: _saveEditedImage),
             ],
@@ -221,10 +222,12 @@ class _LookControls extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final (look, tones) = ref.watch(editorStateProvider.select((state) => (state.look, state.tones)));
+    final (look, tones, amount) = ref.watch(
+      editorStateProvider.select((state) => (state.look, state.tones, state.filterAmount)),
+    );
     final primary = ref.watch(immichThemeProvider).dark.primary;
 
-    return SizedBox(
+    final looks = SizedBox(
       height: 132,
       child: ListView(
         scrollDirection: Axis.horizontal,
@@ -255,6 +258,12 @@ class _LookControls extends ConsumerWidget {
                     Text(switch (choice) {
                       EditLook.none => context.t.editor_look_none,
                       EditLook.vivid => context.t.editor_look_vivid,
+                      EditLook.vividWarm => context.t.editor_look_vivid_warm,
+                      EditLook.vividCool => context.t.editor_look_vivid_cool,
+                      EditLook.dramatic => context.t.editor_look_dramatic,
+                      EditLook.dramaticWarm => context.t.editor_look_dramatic_warm,
+                      EditLook.dramaticCool => context.t.editor_look_dramatic_cool,
+                      EditLook.noir => context.t.editor_look_noir,
                       EditLook.warm => context.t.editor_look_warm,
                       EditLook.cool => context.t.editor_look_cool,
                       EditLook.soft => context.t.editor_look_soft,
@@ -268,6 +277,30 @@ class _LookControls extends ConsumerWidget {
             ),
         ],
       ),
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        looks,
+        if (look != EditLook.none)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Row(
+              children: [
+                SizedBox(width: 96, child: Text(context.t.editor_strength)),
+                Expanded(
+                  child: Slider(
+                    value: amount,
+                    onChanged: ref.read(editorStateProvider.notifier).setFilterAmount,
+                    semanticFormatterCallback: (to) => '${(to * 100).round()}',
+                  ),
+                ),
+                SizedBox(width: 36, child: Text('${(amount * 100).round()}', textAlign: TextAlign.end)),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
@@ -464,6 +497,34 @@ class _SaveEditsButton extends ConsumerWidget {
   }
 }
 
+class _HistoryButtons extends ConsumerWidget {
+  const _HistoryButtons();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (canUndo, canRedo, isApplying) = ref.watch(
+      editorStateProvider.select((state) => (state.canUndo, state.canRedo, state.isApplyingEdits)),
+    );
+    final notifier = ref.read(editorStateProvider.notifier);
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          icon: const Icon(Icons.undo_rounded),
+          tooltip: context.t.undo,
+          onPressed: canUndo && !isApplying ? notifier.undo : null,
+        ),
+        IconButton(
+          icon: const Icon(Icons.redo_rounded),
+          tooltip: context.t.redo,
+          onPressed: canRedo && !isApplying ? notifier.redo : null,
+        ),
+      ],
+    );
+  }
+}
+
 class _ResetEditsButton extends ConsumerWidget {
   const _ResetEditsButton();
 
@@ -494,6 +555,12 @@ class _EditorPreview extends ConsumerStatefulWidget {
 class _EditorPreviewState extends ConsumerState<_EditorPreview> with TickerProviderStateMixin {
   late final CropController cropController;
 
+  /// While an earlier step is put back, what the frame reports is not a change somebody made
+  bool _isRestoring = false;
+
+  /// The finger rests on the photo: it is shown as it was taken
+  bool _showsOriginal = false;
+
   @override
   void initState() {
     super.initState();
@@ -504,7 +571,7 @@ class _EditorPreviewState extends ConsumerState<_EditorPreview> with TickerProvi
   }
 
   void onCrop() {
-    if (!mounted || cropController.crop == ref.read(editorStateProvider).crop) {
+    if (!mounted || _isRestoring || cropController.crop == ref.read(editorStateProvider).crop) {
       return;
     }
 
@@ -524,6 +591,8 @@ class _EditorPreviewState extends ConsumerState<_EditorPreview> with TickerProvi
     final editorNotifier = ref.watch(editorStateProvider.notifier);
 
     ref.listen(editorStateProvider, (previous, current) {
+      _isRestoring = previous?.restores != current.restores;
+
       // Only re-apply the aspect ratio when it changes, otherwise the crop rect will shrink on every rotation
       if (previous?.aspectRatio != current.aspectRatio) {
         double? ratio;
@@ -543,6 +612,7 @@ class _EditorPreviewState extends ConsumerState<_EditorPreview> with TickerProvi
       if (cropController.crop != current.crop) {
         cropController.crop = current.crop;
       }
+      _isRestoring = false;
     });
 
     return LayoutBuilder(
@@ -551,7 +621,7 @@ class _EditorPreviewState extends ConsumerState<_EditorPreview> with TickerProvi
         final baseWidth = constraints.maxWidth * 0.9;
         final baseHeight = constraints.maxHeight * 0.95;
 
-        return Center(
+        final edited = Center(
           child: AnimatedRotation(
             turns: editorState.rotationAngle / 360,
             duration: editorState.animationDuration,
@@ -573,10 +643,37 @@ class _EditorPreviewState extends ConsumerState<_EditorPreview> with TickerProvi
                 width: (editorState.rotationAngle % 180 == 0) ? baseWidth : baseHeight,
                 height: (editorState.rotationAngle % 180 == 0) ? baseHeight : baseWidth,
                 child: _Colored(
-                  colors: EditRecipe.colors(editorState.look, editorState.tones),
+                  colors: EditRecipe.colors(
+                    editorState.look,
+                    editorState.tones,
+                    filterAmount: editorState.filterAmount,
+                  ),
                   child: CropImage(controller: cropController, image: widget.image, gridColor: Colors.white),
                 ),
               ),
+            ),
+          ),
+        );
+
+        return Semantics(
+          onLongPressHint: context.t.editor_show_original,
+          child: GestureDetector(
+            onLongPressStart: (_) => setState(() => _showsOriginal = true),
+            onLongPressEnd: (_) => setState(() => _showsOriginal = false),
+            onLongPressCancel: () => setState(() => _showsOriginal = false),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                edited,
+                if (_showsOriginal)
+                  ColoredBox(
+                    color: Colors.black,
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Image(image: widget.image.image, fit: BoxFit.contain),
+                    ),
+                  ),
+              ],
             ),
           ),
         );

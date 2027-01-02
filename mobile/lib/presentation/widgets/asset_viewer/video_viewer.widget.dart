@@ -12,7 +12,7 @@ import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
-import 'package:immich_mobile/providers/asset_viewer/is_motion_video_playing.provider.dart';
+import 'package:immich_mobile/providers/asset_viewer/motion_playback.provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/video_player_provider.dart';
 import 'package:immich_mobile/providers/asset_viewer/viewer_sound.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
@@ -41,7 +41,7 @@ class NativeVideoViewer extends ConsumerStatefulWidget {
   final bool isCurrent;
   final Widget image;
 
-  /// Overrides the user's configured loop video setting
+  /// Overrides the user's configured loop video setting, and that a motion photo plays once
   final bool? loopOverride;
   final VideoSound sound;
 
@@ -116,6 +116,11 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
   @override
   void didUpdateWidget(NativeVideoViewer oldWidget) {
     super.didUpdateWidget(oldWidget);
+
+    // a finger on a motion photo that moves by itself: from then on it loops, with sound
+    if (_controller != null && (widget.sound != oldWidget.sound || widget.loopOverride != oldWidget.loopOverride)) {
+      unawaited(_applySoundAndLoop());
+    }
 
     if (widget.isCurrent == oldWidget.isCurrent || _controller == null) {
       return;
@@ -340,7 +345,7 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
     _notifier.onNativePlaybackEnded();
 
     if (_controller?.playbackInfo?.status == PlaybackStatus.stopped) {
-      ref.read(isPlayingMotionVideoProvider.notifier).playing = false;
+      ref.read(motionPlaybackProvider.notifier).state = null;
     }
   }
 
@@ -451,7 +456,7 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
     if (widget.asset.isMotionPhoto) {
       // The photo itself is there, that is enough.
       _notifier.onTrouble(null);
-      ref.read(isPlayingMotionVideoProvider.notifier).playing = false;
+      ref.read(motionPlaybackProvider.notifier).state = null;
       return;
     }
     setState(() => _isVideoReady = false);
@@ -527,15 +532,25 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
     });
 
     // Grab refs to prevent reading after dispose
-    final loopVideo = widget.loopOverride ?? ref.read(appConfigProvider).viewer.loopVideo;
+    final loopVideo = _isLooping;
     final localNotifier = _notifier;
 
     if (!widget.asset.isMotionPhoto) {
       unawaited(_findFrameRate(source, localNotifier));
     }
     await localNotifier.load(source);
-    await localNotifier.setLoop(!widget.asset.isMotionPhoto && loopVideo);
+    await localNotifier.setLoop(loopVideo);
     await localNotifier.setVolume(_isMuted ? 0 : 1);
+  }
+
+  bool get _isLooping =>
+      widget.loopOverride ?? (!widget.asset.isMotionPhoto && ref.read(appConfigProvider).viewer.loopVideo);
+
+  Future<void> _applySoundAndLoop() async {
+    final notifier = _notifier;
+    final isMuted = _isMuted;
+    await notifier.setLoop(_isLooping);
+    await notifier.setVolume(isMuted ? 0 : 1);
   }
 
   @visibleForTesting

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:crop_image/crop_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -54,6 +55,23 @@ void main() {
     final recipe = ref.read(editorStateProvider).recipe;
     expect((recipe.rotation, recipe.look, recipe.isWhole), (90, EditLook.vivid, true));
     expect(recipe.tones.brightness, greaterThan(0));
+
+    // the photo as it was taken, while a finger rests on it
+    final finger = await tester.startGesture(tester.getCenter(find.byType(CropImage)));
+    await tester.pump(const Duration(seconds: 1));
+    final original = find.byWidgetPredicate((widget) => widget is Image && widget.fit == BoxFit.contain);
+    expect(original, findsOneWidget);
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(original, findsNothing);
+
+    await tester.tap(find.byIcon(Icons.undo_rounded));
+    await tester.pumpAndSettle();
+    expect(ref.read(editorStateProvider).recipe.look, EditLook.warm);
+    await tester.tap(find.byIcon(Icons.redo_rounded));
+    await tester.pumpAndSettle();
+    expect(ref.read(editorStateProvider).recipe.toJson(), recipe.toJson());
+    expect(tester.takeException(), isNull);
 
     await tester.tap(find.byIcon(Icons.done_rounded));
     await tester.pump(const Duration(seconds: 1));
