@@ -33,6 +33,7 @@ import 'package:immich_mobile/providers/offline_previews.provider.dart';
 import 'package:immich_mobile/providers/optimize_storage.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/api.service.dart';
+import 'package:immich_mobile/services/backup_gate.dart';
 import 'package:immich_mobile/services/backup_glance.dart';
 import 'package:immich_mobile/services/backup_notices.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
@@ -380,6 +381,12 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
   Future<BackgroundRun> _handleBackup({required Future<bool> remoteSync, bool Function()? isTimeUp}) async {
     final result = await runZonedGuarded<Future<BackgroundRun>>(() async {
       if (_isCleanedUp) {
+        return .done;
+      }
+
+      // it goes on at a later wake-up
+      if (CurrentPlatform.isAndroid && (await _ref?.read(batterySaverProvider)() ?? false)) {
+        _logger.info("Battery saver is on. Nothing is sent in the background");
         return .done;
       }
 

@@ -8,6 +8,7 @@ import 'package:immich_mobile/domain/models/asset/asset_metadata.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart' hide AssetVisibility;
 import 'package:immich_mobile/domain/models/backup_rules.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
+import 'package:immich_mobile/domain/utils/upload_pool.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -82,8 +83,7 @@ final foregroundUploadServiceProvider = Provider((ref) {
 
 /// Service for handling foreground HTTP uploads
 ///
-/// This service handles synchronous uploads using HTTP client with
-/// concurrent worker pools. Used for manual backups, auto backups
+/// This service handles synchronous uploads using HTTP client, a few at a time. Used for manual backups, auto backups
 /// (foreground mode), and share intent uploads.
 class ForegroundUploadService {
   ForegroundUploadService(
@@ -113,6 +113,9 @@ class ForegroundUploadService {
   final AssetService _assetService;
   final Logger _logger = Logger('ForegroundUploadService');
 
+  /// With the app open, as the iPhone app sends them
+  static const _atATime = 2;
+
   int _generation = 0;
 
   /// Whatever runs now begins no further file.
@@ -120,8 +123,11 @@ class ForegroundUploadService {
 
   void refreshIssues() => _backupRepository.refreshIssues();
 
-  Future<({int total, int remainder, int processing})> getBackupCounts(String userId) {
-    return _backupRepository.getAllCounts(userId);
+  /// What the backup page counts: [left] holds the ids of the photos still to be sent.
+  Future<({int total, Set<String> left, int processing})> getBackupCounts(String userId) async {
+    final counts = await _backupRepository.getAllCounts(userId);
+    final left = await _backupRepository.getLeft(userId);
+    return (total: counts.total, left: left, processing: counts.processing);
   }
 
   Future<List<LocalAsset>> getBackupCandidates(String userId, {bool onlyHashed = true}) {
@@ -249,12 +255,13 @@ class ForegroundUploadService {
       if (candidates.isEmpty) {
         break;
       }
-      await _executeWithWorkerPool<LocalAsset>(
-        items: useSequentialUpload ? BackupRules.forShortTime(candidates) : candidates,
+      await runInPool<LocalAsset>(
+        useSequentialUpload ? BackupRules.forShortTime(candidates) : candidates,
         shouldStop: shouldStop,
-        processItem: process,
+        run: process,
+        isHeavy: (asset) => asset.isVideo,
         // more than one at a time may cause issues in the background
-        concurrentWorkers: useSequentialUpload ? 1 : 3,
+        atATime: useSequentialUpload ? 1 : _atATime,
       );
     }
     return !isUnfinished && !cancelToken.isCompleted && !isOver();
@@ -332,10 +339,12 @@ class ForegroundUploadService {
     var hasEnded = false;
     final generation = _generation;
     await _storageRepository.clearCache();
-    await _executeWithWorkerPool<LocalAsset>(
-      items: localAssets,
+    await runInPool<LocalAsset>(
+      localAssets,
+      isHeavy: (asset) => asset.isVideo,
+      atATime: _atATime,
       shouldStop: () => hasEnded || generation != _generation || (cancelToken?.isCompleted ?? false),
-      processItem: (asset) async {
+      run: (asset) async {
         final outcome = await uploadSingleAsset(asset, cancelToken, callbacks: callbacks, instead: instead[asset.id]);
         hasEnded |= outcome.isCancelled || _endsAll(outcome.status);
         if (outcome.failure case final failure?) {
@@ -345,44 +354,6 @@ class ForegroundUploadService {
         }
       },
     );
-  }
-
-  /// Generic worker pool for concurrent uploads
-  ///
-  /// [items] - List of items to process
-  /// [shouldStop] - Whether to begin no further item
-  /// [processItem] - Function to process each item with an HTTP client
-  /// [concurrentWorkers] - Number of concurrent workers (default: 3)
-  Future<void> _executeWithWorkerPool<T>({
-    required List<T> items,
-    required bool Function() shouldStop,
-    required Future<void> Function(T item) processItem,
-    int concurrentWorkers = 3,
-  }) async {
-    int currentIndex = 0;
-
-    Future<void> worker() async {
-      while (true) {
-        if (shouldStop()) {
-          break;
-        }
-
-        final index = currentIndex;
-        if (index >= items.length) {
-          break;
-        }
-        currentIndex++;
-
-        await processItem(items[index]);
-      }
-    }
-
-    final workerFutures = <Future<void>>[];
-    for (int i = 0; i < concurrentWorkers; i++) {
-      workerFutures.add(worker());
-    }
-
-    await Future.wait(workerFutures);
   }
 
   @visibleForTesting

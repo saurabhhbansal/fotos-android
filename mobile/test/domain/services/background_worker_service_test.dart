@@ -19,6 +19,7 @@ import 'package:immich_mobile/infrastructure/repositories/settings.repository.da
 import 'package:immich_mobile/providers/infrastructure/sync.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
+import 'package:immich_mobile/services/backup_gate.dart';
 import 'package:immich_mobile/services/backup_glance.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:mocktail/mocktail.dart';
@@ -45,6 +46,7 @@ void main() {
   late MockForegroundUploadService mockForegroundUploadService;
   late MockSyncLinkedAlbumService mockSyncLinkedAlbumService;
   late int albumSteps;
+  var isSavingBattery = false;
   late Drift db;
 
   setUpAll(() async {
@@ -81,6 +83,7 @@ void main() {
     when(() => mockBackgroundUploadService.uploadBackupCandidates(any())).thenAnswer((_) async {});
     when(() => mockBackgroundUploadService.resume()).thenAnswer((_) async {});
     albumSteps = 0;
+    isSavingBattery = false;
     when(
       () => mockSyncLinkedAlbumService.syncLinkedAlbums(any(), cancellation: any(named: 'cancellation')),
     ).thenAnswer((_) async => albumSteps += 1);
@@ -108,6 +111,7 @@ void main() {
         backgroundUploadServiceProvider.overrideWithValue(mockBackgroundUploadService),
         backupGlanceProvider.overrideWithValue(glance),
         syncLinkedAlbumServiceProvider.overrideWithValue(mockSyncLinkedAlbumService),
+        batterySaverProvider.overrideWithValue(() async => isSavingBattery),
       ],
     );
   });
@@ -134,6 +138,23 @@ void main() {
         return true;
       });
     }
+
+    test('sends nothing while battery saver is on', () async {
+      stubUploads((callbacks) async => callbacks.onSuccess?.call('local-1', 'remote-1'));
+      isSavingBattery = true;
+
+      await sut.onAndroidUpload(20);
+
+      verifyNever(
+        () => mockForegroundUploadService.uploadCandidates(
+          any(),
+          any(),
+          callbacks: any(named: 'callbacks'),
+          useSequentialUpload: true,
+          isTimeUp: any(named: 'isTimeUp'),
+        ),
+      );
+    });
 
     test('syncs again and adds the uploads to their albums when the run ends', () async {
       stubUploads((callbacks) async => callbacks.onSuccess?.call('local-1', 'remote-1'));

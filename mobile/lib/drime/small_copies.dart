@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/freed_asset.model.dart';
+import 'package:immich_mobile/drime/catalog_rules.dart';
 import 'package:immich_mobile/infrastructure/repositories/freed_asset.repository.dart';
 import 'package:immich_mobile/platform/smart_api.g.dart';
 import 'package:path_provider/path_provider.dart';
@@ -16,6 +17,9 @@ typedef HeldCopy = ({FreedAsset asset, SmallCopyState state});
 /// own, shows it twice or backs it up.
 class SmallCopies {
   static const marker = ' (Drime preview)';
+
+  /// Names of small copies in a database query, also as other apps rename them (`_` stands for the space or the "_")
+  static const namePattern = '%(Drime_preview)%';
   static const folder = 'Fotos previews';
   static const edge = 2048;
 
@@ -236,7 +240,7 @@ class SmallCopies {
   ]);
 
   /// Whether this file of the phone is all that is left of its photo: a small copy counts as a photo only then.
-  static bool isAlone(String name) => name.contains(marker);
+  static bool isAlone(String name) => CatalogRules.copiedName(name) != null;
 
   static String _stem(String name) {
     final dot = name.lastIndexOf('.');

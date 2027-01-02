@@ -23,6 +23,12 @@ abstract final class DrimeMedia {
     'avi': 'video/x-msvideo',
     'mkv': 'video/x-matroska',
     'webm': 'video/webm',
+    '3g2': 'video/3gpp2',
+    'mts': 'video/mp2t',
+    'm2ts': 'video/mp2t',
+    'mpg': 'video/mpeg',
+    'mpeg': 'video/mpeg',
+    'wmv': 'video/x-ms-wmv',
   };
   static const _images = {
     'jpg': 'image/jpeg',
@@ -38,6 +44,17 @@ abstract final class DrimeMedia {
     'tiff': 'image/tiff',
     'dng': 'image/x-adobe-dng',
     'jxl': 'image/jxl',
+    // RAW files of cameras
+    'arw': 'image/x-sony-arw',
+    'cr2': 'image/x-canon-cr2',
+    'cr3': 'image/x-canon-cr3',
+    'nef': 'image/x-nikon-nef',
+    'nrw': 'image/x-nikon-nrw',
+    'orf': 'image/x-olympus-orf',
+    'raf': 'image/x-fuji-raf',
+    'rw2': 'image/x-panasonic-rw2',
+    'pef': 'image/x-pentax-pef',
+    'srw': 'image/x-samsung-srw',
   };
 
   static String mime(String name) {
@@ -50,7 +67,9 @@ abstract final class DrimeMedia {
       (entry.mime?.startsWith('video/') ?? false) ||
       _videos.containsKey(DrimeApi.extension(entry.name));
 
+  /// (also by the ending: Drime holds files that were sent without their type)
   static bool isMedia(DrimeEntry entry) =>
+      mime(entry.name) != 'application/octet-stream' ||
       entry.type == 'image' ||
       entry.type == 'video' ||
       (entry.mime?.startsWith('image/') ?? false) ||
@@ -158,21 +177,75 @@ class DrimeItem {
     }
 
     final checksums = <String>{};
-    return _asOne([
-      for (final file in all)
-        if (file.$1 case final entry)
-          DrimeItem(
-            entry: entry,
-            folder: file.$2,
-            isVideo: DrimeMedia.isVideo(entry),
-            isMotion: used.contains(entry.id),
-            motionId: motionOf[entry.id],
-            isHidden: hidden.hides(entry) || DrimeMedia.isVideo(entry) && hiddenKeys.contains(key(file)),
-            isTrashed: file.$3,
-            // a file in the trash is no backup: the same photo on this phone is shown, and backed up again
-            checksum: file.$3 ? _own(entry) : _checksum(entry, checksums),
-          ),
-    ]);
+    return _withSmallCopies(
+      _asOne([
+        for (final file in all)
+          if (file.$1 case final entry)
+            DrimeItem(
+              entry: entry,
+              folder: file.$2,
+              isVideo: DrimeMedia.isVideo(entry),
+              isMotion: used.contains(entry.id),
+              motionId: motionOf[entry.id],
+              isHidden: hidden.hides(entry) || DrimeMedia.isVideo(entry) && hiddenKeys.contains(key(file)),
+              isTrashed: file.$3,
+              // a file in the trash is no backup: the same photo on this phone is shown, and backed up again
+              checksum: file.$3 ? _own(entry) : _checksum(entry, checksums),
+            ),
+      ]),
+    );
+  }
+
+  /// A small copy in Drime ("… (Drime preview)", put there by another app) is part of its original, as in the iPhone app:
+  /// same name, taken at the same moment. Without that original it is a photo of its own.
+  static List<DrimeItem> _withSmallCopies(List<DrimeItem> files) {
+    String? originalOf(DrimeItem file) => CatalogRules.copiedName(file.entry.name);
+    bool isPicture(DrimeItem file) => !file.isVideo && !file.isMotion && file.copyOf == null;
+    final small = [
+      for (final file in files)
+        if (isPicture(file) && originalOf(file) != null) file,
+    ];
+    if (small.isEmpty) {
+      return files;
+    }
+    final originals = <(String, bool), List<DrimeItem>>{};
+    for (final file in files) {
+      if (isPicture(file) && originalOf(file) == null) {
+        (originals[(CatalogRules.stem(file.entry.name), file.isTrashed)] ??= []).add(file);
+      }
+    }
+    final found = <int, List<DrimeItem>>{};
+    for (final file in small) {
+      // (".x": a dot in the name is not an ending)
+      final key = (CatalogRules.stem('${originalOf(file)}.x'), file.isTrashed);
+      final original = originals[key]?.where((other) => CatalogRules.sameMoment(other.taken, file.taken)).firstOrNull;
+      if (original != null) {
+        (found[original.entry.id] ??= []).add(file);
+      }
+    }
+    return _join(files, found);
+  }
+
+  /// [others] of a photo (by its number) are shown as that photo from now on. When one of them is hidden, it is hidden.
+  static List<DrimeItem> _join(List<DrimeItem> files, Map<int, List<DrimeItem>> others) {
+    if (others.isEmpty) {
+      return files;
+    }
+    final byId = {for (final file in files) file.entry.id: file};
+    for (final MapEntry(key: id, value: added) in others.entries) {
+      final photo = byId[id]!;
+      final all = [
+        ...photo.copies,
+        for (final other in added) ...[other, ...other.copies],
+      ];
+      final isHidden = photo.isHidden || all.any((file) => file.isHidden);
+      final copies = [for (final file in all) file._with(isHidden: isHidden, copyOf: id)];
+      byId[id] = photo._with(isHidden: isHidden, copies: copies);
+      for (final copy in copies) {
+        byId[copy.entry.id] = copy;
+      }
+    }
+    return byId.values.toList();
   }
 
   /// Files with the same content are one photo, a Live Photo only with the same motion. The one with the lowest number
@@ -453,24 +526,7 @@ class DrimeLibrary {
         }
       }
     }
-    if (forms.isEmpty) {
-      return files;
-    }
-    final byId = {for (final file in files) file.entry.id: file};
-    for (final MapEntry(key: id, value: others) in forms.entries) {
-      final photo = byId[id]!;
-      final all = [
-        ...photo.copies,
-        for (final other in others) ...[other, ...other.copies],
-      ];
-      final isHidden = photo.isHidden || all.any((file) => file.isHidden);
-      final copies = [for (final file in all) file._with(isHidden: isHidden, copyOf: id)];
-      byId[id] = photo._with(isHidden: isHidden, copies: copies);
-      for (final copy in copies) {
-        byId[copy.entry.id] = copy;
-      }
-    }
-    return byId.values.toList();
+    return DrimeItem._join(files, forms);
   }
 
   /// Photo → its edited picture, and those of earlier edits that are still there. They are not photos of their own, as

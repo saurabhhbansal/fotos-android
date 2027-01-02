@@ -7,6 +7,15 @@ abstract final class CatalogRules {
     return dot <= 0 ? name : name.substring(0, dot);
   }
 
+  static final _copyMark = RegExp(r'[ _]?\(drime[ _]preview\)', caseSensitive: false);
+
+  /// The name of the original, without its ending, when [name] is that of a small copy: "IMG_1 (Drime preview).jpg", also
+  /// as other apps rename it ("…_(Drime_preview) (1).jpg"). null for any other file.
+  static String? copiedName(String name) {
+    final mark = _copyMark.firstMatch(name);
+    return mark == null ? null : name.substring(0, mark.start);
+  }
+
   static final _numbered = RegExp(r' \(\d+\)$');
   static final _edited = RegExp(r'^img_e(\d*)$');
 

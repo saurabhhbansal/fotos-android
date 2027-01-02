@@ -10,6 +10,8 @@ import android.provider.MediaStore
 object SmallCopies {
   /** In the name of every one of them (`SmallCopies.marker`) */
   const val MARKER = " (Drime preview)"
+  /** Their names in a query, also as other apps rename them (`_` stands for the space or the "_") */
+  private const val NAME_PATTERN = "%(Drime_preview)%"
   private const val ALONE = "alone"
 
   private fun prefs(context: Context) = context.getSharedPreferences("small-copies-shown", Context.MODE_PRIVATE)
@@ -26,6 +28,6 @@ object SmallCopies {
     val name = MediaStore.MediaColumns.DISPLAY_NAME
     val alone = prefs(context).getStringSet(ALONE, emptySet()).orEmpty()
     val shown = if (alone.isEmpty()) "" else " OR ${MediaStore.MediaColumns._ID} IN (${alone.joinToString(",")})"
-    return "($name IS NULL OR $name NOT LIKE '%$MARKER%'$shown)"
+    return "($name IS NULL OR $name NOT LIKE '$NAME_PATTERN'$shown)"
   }
 }
