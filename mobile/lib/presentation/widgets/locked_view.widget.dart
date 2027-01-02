@@ -53,11 +53,13 @@ class _LockedViewState extends ConsumerState<LockedView> with WidgetsBindingObse
     });
   }
 
+  /// The page stays under the cover: a question of Android or the notification shade is no leaving, and an action that asked
+  /// the question goes on afterwards, at the same place in the page.
   @override
-  Widget build(BuildContext context) => _showOverlay || !_isShielded
+  Widget build(BuildContext context) => !_isShielded
       ? const SizedBox()
       : PopScope(
           onPopInvokedWithResult: (didPop, _) => didPop ? ref.read(authProvider.notifier).lockPinCode() : null,
-          child: widget.child,
+          child: Offstage(offstage: _showOverlay, child: widget.child),
         );
 }

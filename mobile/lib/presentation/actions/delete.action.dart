@@ -93,15 +93,17 @@ class DeleteAction extends AssetActionBuilder {
     final assetService = ref.read(assetServiceProvider);
     final toastService = ref.read(toastServiceProvider);
     final clearSelection = ref.read(clearSelectionProvider(source));
+    // (the page can be gone when Android has asked)
+    final t = context.t;
 
     try {
       if (hiddenHere.isNotEmpty) {
         final count = await _deleteHiddenHere(context, ref, hiddenHere);
-        if (count == 0 || !context.mounted) {
+        if (count == 0) {
           return;
         }
-        if (remote.isEmpty) {
-          toastService.success(context.t.cleanup_deleted_assets(count: count));
+        if (remote.isEmpty || !context.mounted) {
+          toastService.success(t.cleanup_deleted_assets(count: count));
           clearSelection();
           return;
         }
@@ -174,12 +176,9 @@ class DeleteAction extends AssetActionBuilder {
     List<String> localIds, {
     required bool isLocalOnly,
   }) async {
+    final t = context.t;
     final count = await _cleanupLocalAssets(context, ref, localIds, isLocalOnly: isLocalOnly);
-    if (count <= 0 || !context.mounted) {
-      return null;
-    }
-
-    return context.t.cleanup_deleted_assets(count: count);
+    return count <= 0 ? null : t.cleanup_deleted_assets(count: count);
   }
 
   /// All files of a photo go together: those on the phone, and the one in Drime. What stays on the phone stays in Drime,

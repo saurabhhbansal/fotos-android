@@ -362,6 +362,32 @@ void main() {
       verifyNever(() => assetService.trash(any()));
     });
 
+    testWidgets('hidden photos go together, those in Drime and those that are only here', (tester) async {
+      final here = LocalAssetFactory.create();
+      final inDrime = owned(visibility: .locked);
+      when(() => assetService.getPhoneFiles([here])).thenAnswer((_) async => [here.id]);
+      when(() => cleanupService.deleteLocalAssets(any(), trash: false)).thenAnswer((_) async {
+        // (Android asks: the app is not in front while it does)
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        return 1;
+      });
+      await tester.pumpTestAction(
+        context,
+        const DeleteAction(source: .timeline),
+        overrides: [
+          ...context.selected({here, inDrime}),
+          inLockedViewProvider.overrideWithValue(true),
+        ],
+      );
+      await tester.pumpUntilFound(find.text(StaticTranslations.instance.delete_hidden_here(count: 1)));
+      await tester.tap(find.text(StaticTranslations.instance.delete_permanently));
+      await tester.pumpAndSettle();
+
+      verify(() => cleanupService.deleteLocalAssets([here.id], trash: false)).called(1);
+      verify(() => assetService.trash([inDrime.id])).called(1);
+    });
+
     group('permanent', () {
       testWidgets('permanently deletes when the trash feature is disabled', (tester) async {
         final asset = owned();
