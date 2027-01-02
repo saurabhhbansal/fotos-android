@@ -128,13 +128,6 @@ class LogService {
     if (accessToken != null) {
       redacted = redacted.replaceAll(accessToken, '[ACCESS TOKEN]');
     }
-    // as a header map prints it, so a short value like "1" can't match other text
-    for (final header in _settingsRepository.appConfig.network.customHeaders.entries) {
-      redacted = redacted.replaceAll(
-        RegExp('${RegExp.escape(header.key)}:\\s+${RegExp.escape(header.value)}'),
-        '${header.key}: [HEADER VALUE]',
-      );
-    }
     return redacted;
   }
 
@@ -158,16 +151,6 @@ class LogService {
       return '[OTHER URL]';
     }
 
-    // a server url that is also a switching entry gets the entry's label
-    final network = _settingsRepository.appConfig.network;
-    for (var i = 0; i < network.externalEndpointList.length; i++) {
-      if (_isSameAddress(url, network.externalEndpointList[i])) {
-        return '[EXTERNAL ENDPOINT ${i + 1}]';
-      }
-    }
-    if (_isSameAddress(url, network.localEndpoint)) {
-      return '[LOCAL ENDPOINT]';
-    }
     if (_isSameAddress(url, _storeService.tryGet(StoreKey.serverUrl)) ||
         _isSameAddress(url, _storeService.tryGet(StoreKey.serverEndpoint))) {
       return '[SERVER URL]';

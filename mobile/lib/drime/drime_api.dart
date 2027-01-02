@@ -120,6 +120,9 @@ class DrimeException implements Exception {
   /// Status of an upload that can't go anywhere: the folder the person chose for it is no longer there
   static const folderIsGone = 461;
 
+  /// Status of a check before originals leave the phone: the library is on a cloud this version can't check
+  static const unknownCloud = 462;
+
   /// Status of an upload for which Drime has no space left
   static const isFull = 507;
 

@@ -22,13 +22,6 @@ enum SettingsKey<T> {
   viewerAutoPlayVideo<bool>(),
   viewerTapToNavigate<bool>(),
 
-  // Network
-  networkAutoEndpointSwitching<bool>(),
-  networkExternalEndpointList<List<String>>(codec: ListCodec(PrimitiveCodec.string)),
-  networkCustomHeaders<Map<String, String>>(codec: MapCodec(PrimitiveCodec.string, PrimitiveCodec.string)),
-  networkPreferredWifiName<String?>(),
-  networkLocalEndpoint<String?>(),
-
   // Album
   albumSortMode<AlbumSortMode>(codec: EnumCodec(AlbumSortMode.values)),
   albumIsReverse<bool>(),
@@ -89,10 +82,7 @@ enum SettingsKey<T> {
   slideshowRepeat<bool>(),
   slideshowDuration<int>(),
   slideshowLook<SlideshowLook>(codec: EnumCodec(SlideshowLook.values)),
-  slideshowDirection<SlideshowDirection>(codec: EnumCodec(SlideshowDirection.values)),
-
-  // Server
-  supportedFileExtensions<Set<String>?>(codec: SetCodec(PrimitiveCodec.string));
+  slideshowDirection<SlideshowDirection>(codec: EnumCodec(SlideshowDirection.values));
 
   final ValueCodec<T>? _codecOverride;
 

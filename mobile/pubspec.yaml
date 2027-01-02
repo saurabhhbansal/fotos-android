@@ -13,7 +13,6 @@ dependencies:
   auto_route: ^11.1.0
   background_downloader: ^9.5.6
   collection: ^1.19.1
-  connectivity_plus: ^7.3.0
   crop_image: ^1.0.17
   crypto: ^3.0.7
   device_info_plus: ^12.4.0
@@ -55,13 +54,11 @@ dependencies:
   package_info_plus: ^8.3.1
   path: ^1.9.1
   path_provider: ^2.1.6
-  path_provider_foundation: ^2.6.0
   permission_handler: ^11.4.0
   photo_manager: 3.9.0
   pinput: ^5.0.2
   punycode: ^1.0.0
   scroll_date_picker: ^3.8.0
-  scrollable_positioned_list: ^0.3.8
   share_handler: ^0.0.25
   share_plus: ^10.1.4
   sliver_tools: ^0.2.12
@@ -79,11 +76,6 @@ dependencies:
     git:
       url: https://github.com/mertalev/socket.io-client-dart
       ref: 'e1d813a240b5d5b7e2f141b2b605c5429b7cd006' # https://github.com/rikulo/socket.io-client-dart/pull/435
-  cupertino_http:
-    git:
-      url: https://github.com/mertalev/http
-      ref: '58b03c756b81d16b3975a8ae4b91d25360123bb5'
-      path: pkgs/cupertino_http/
   ok_http:
     path: './packages/ok_http'
   freezed_annotation: ^3.1.0
@@ -106,13 +98,6 @@ dev_dependencies:
   mocktail: ^1.0.5
   # Type safe platform code
   pigeon: ^27.3.0
-
-dependency_overrides:
-  objective_c:
-    git:
-      url: https://github.com/mertalev/native
-      ref: '2915556701f4734a784222f290a82adb1b101682' # https://github.com/dart-lang/native/pull/3458
-      path: pkgs/objective_c/
 
 flutter:
   uses-material-design: true

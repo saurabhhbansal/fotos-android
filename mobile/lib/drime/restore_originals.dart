@@ -613,7 +613,10 @@ class RestoreOriginals {
       }
       // from here, what arrived of a large file is kept for the next try
       isHalf = isLarge;
-      await _place.download(item.id, file, resume: isLarge);
+      // One that arrived whole before the app ended is not asked for again: there is no rest of it to send.
+      if (!isLarge || !file.existsSync() || await file.length() < item.size) {
+        await _place.download(item.id, file, resume: isLarge);
+      }
       final length = await file.length();
       isHalf = isLarge && length < item.size;
       final hash = base64Encode((await sha256.bind(file.openRead()).first).bytes);

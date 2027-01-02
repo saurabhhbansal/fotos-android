@@ -8,13 +8,10 @@ import 'package:immich_mobile/domain/services/background_worker.service.dart';
 import 'package:immich_mobile/domain/utils/background_sync.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
-import 'package:immich_mobile/models/auth/login_response.model.dart';
-import 'package:immich_mobile/providers/api.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/repositories/auth.repository.dart';
 import 'package:immich_mobile/repositories/auth_api.repository.dart';
-import 'package:immich_mobile/services/api.service.dart';
 import 'package:immich_mobile/services/backup_notices.dart';
 import 'package:immich_mobile/services/view_intent.service.dart';
 import 'package:logging/logging.dart';
@@ -23,7 +20,6 @@ final authServiceProvider = Provider(
   (ref) => AuthService(
     ref.watch(authApiRepositoryProvider),
     ref.watch(authRepositoryProvider),
-    ref.watch(apiServiceProvider),
     ref.watch(backgroundSyncProvider),
     ref.watch(viewIntentServiceProvider),
     ref.watch(backgroundWorkerFgServiceProvider),
@@ -33,7 +29,6 @@ final authServiceProvider = Provider(
 class AuthService {
   final AuthApiRepository _authApiRepository;
   final AuthRepository _authRepository;
-  final ApiService _apiService;
   final BackgroundSyncManager _backgroundSyncManager;
   final ViewIntentService _shortcuts;
   final BackgroundWorkerFgService _worker;
@@ -42,31 +37,10 @@ class AuthService {
   AuthService(
     this._authApiRepository,
     this._authRepository,
-    this._apiService,
     this._backgroundSyncManager,
     this._shortcuts,
     this._worker,
   );
-
-  /// Validates the provided server URL by resolving and setting the endpoint.
-  /// Also sets the device info header and stores the valid URL.
-  ///
-  /// [url] - The server URL to be validated.
-  ///
-  /// Returns the validated and resolved server URL as a [String].
-  ///
-  /// Throws an exception if the URL cannot be resolved or set.
-  Future<String> validateServerUrl(String url) async {
-    final validUrl = await _apiService.resolveAndSetEndpoint(url);
-    await _apiService.setDeviceInfoHeader();
-    await Store.put(StoreKey.serverUrl, validUrl);
-
-    return validUrl;
-  }
-
-  Future<LoginResponse> login(String email, String password) {
-    return _authApiRepository.login(email, password);
-  }
 
   /// Performs user logout operation by making a server request and clearing local data.
   ///
@@ -97,7 +71,6 @@ class AuthService {
   /// - Authentication repository data
   /// - Current user information
   /// - Access token
-  /// - Server-specific endpoint configuration
   ///
   /// All deletions are executed in parallel using [Future.wait].
   Future<void> clearLocalData() async {
@@ -116,13 +89,7 @@ class AuthService {
       _clearPictures(),
       // (names of albums)
       _shortcuts.setShortcuts(const []),
-      SettingsRepository.instance.clear(const [
-        .networkAutoEndpointSwitching,
-        .networkPreferredWifiName,
-        .networkLocalEndpoint,
-        .networkExternalEndpointList,
-        .backupPausedUntil,
-      ]),
+      SettingsRepository.instance.clear(const [.backupPausedUntil]),
     ]);
   }
 

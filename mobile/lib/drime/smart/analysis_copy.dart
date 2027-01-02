@@ -302,6 +302,8 @@ class AnalysisCopy {
     var isNew = false;
     final over = <String>{};
     final lists = <String, List<Object?>>{};
+    // of each device the parts that were read before, newest first
+    final passed = <String, List<_File>>{};
     for (final file in sorted) {
       if (over.contains(file.device)) {
         // a newer one holds it all
@@ -309,6 +311,7 @@ class AnalysisCopy {
         continue;
       }
       if (!read.isDue(file.entry.id, wanted)) {
+        (passed[file.device] ??= []).add(file);
         continue;
       }
       final bytes = await _load(file.entry);
@@ -328,11 +331,11 @@ class AnalysisCopy {
       if (part['base'] == true) {
         over.add(file.device);
       }
-      // every list of people is whole: only the newest one of a device
+      // every list of people is whole: only the newest one of a device, also where its part was read before
       List<Object?>? people;
       if (withPeople) {
         if (part['people'] case final List list) {
-          people = lists[file.device] ??= list.cast();
+          people = lists[file.device] ??= await _newestPeople(passed[file.device] ?? const []) ?? list.cast();
         }
       }
       isNew = await _adopt(part, here, people) || isNew;
@@ -344,6 +347,21 @@ class AnalysisCopy {
     _read = now();
     await _save();
     return isNew;
+  }
+
+  /// The list of people of the first of [files] that has one; null: none does
+  Future<List<Object?>?> _newestPeople(List<_File> files) async {
+    for (final file in files) {
+      final bytes = await _load(file.entry);
+      if (bytes == null) {
+        continue;
+      }
+      final part = await Isolate.run(() => AnalysisParts.unpack(bytes));
+      if (part?['people'] case final List list) {
+        return list.cast();
+      }
+    }
+    return null;
   }
 
   /// [people]: the list of its device; null: nothing about people is taken over

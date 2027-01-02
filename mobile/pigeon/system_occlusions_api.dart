@@ -3,8 +3,6 @@ import 'package:pigeon/pigeon.dart';
 @ConfigurePigeon(
   PigeonOptions(
     dartOut: 'lib/platform/system_occlusions_api.g.dart',
-    swiftOut: 'ios/Runner/Core/SystemOcclusions.g.swift',
-    swiftOptions: SwiftOptions(includeErrorClass: false),
     dartOptions: DartOptions(),
     dartPackageName: 'immich_mobile',
   ),

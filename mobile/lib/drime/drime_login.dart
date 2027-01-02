@@ -181,7 +181,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
 
   Future<void> _enter() async {
     invalidateAllApiRepositoryProviders(ref);
-    await NetworkRepository.setHeaders(const {}, [_drime.endpoint], token: _drime.secret);
+    await NetworkRepository.setSession(_drime.endpoint, _drime.secret);
     if (!await ref.read(authProvider.notifier).saveAuthInfo(accessToken: _drime.secret)) {
       throw const DrimeException(0, 'Your Drime account could not be read. Please try again.');
     }

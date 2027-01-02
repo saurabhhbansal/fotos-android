@@ -132,6 +132,9 @@ class ShareInboxSender extends Notifier<int> {
   /// Smaller ones go over mobile data, too
   static const _small = DrimeApi.multipartCutoff;
 
+  /// A failure without a status can be the file or the connection. This many in a row are the connection.
+  static const _givingUp = 3;
+
   final _log = Logger('ShareInboxSender');
 
   /// Sent at this moment
@@ -184,13 +187,16 @@ class ShareInboxSender extends Notifier<int> {
       if (network.isEmpty) {
         return;
       }
+      var unreached = 0;
       for (final item in waiting) {
         if (_busy.contains(item.id) || !await _mayGo(item, network)) {
           continue;
         }
         final result = await sendOne(item);
-        if (!result.isSuccess && const {null, 0, 401, DrimeException.isFull}.contains(result.statusCode)) {
-          // the next ones would fail as well
+        final status = result.statusCode;
+        unreached = !result.isSuccess && (status == null || status == 0) ? unreached + 1 : 0;
+        // the next ones would fail as well
+        if (result.isCancelled || status == 401 || status == DrimeException.isFull || unreached == _givingUp) {
           break;
         }
       }

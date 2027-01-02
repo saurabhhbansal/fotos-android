@@ -14,7 +14,6 @@ import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.drift.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup_scope_sql.dart';
-import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 
 @DriftAccessor()
 class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMixin {
@@ -252,23 +251,4 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
 
   /// "Recent" is no folder but everything (`isAll`)
   static const cameraFolders = {'camera', '100andro', '100media', 'recent', 'recents'};
-
-  Future<bool> markIfUnsupported(String assetId, String extension) async {
-    // TODO: Move to a base backup service once the upload services are refactored
-    final supported = SettingsRepository.instance.appConfig.supportedFileExtensions;
-    if (supported == null || supported.contains(extension.toLowerCase())) {
-      return false;
-    }
-
-    await _db.managers.localAssetEntity
-        .filter((e) => e.id.equals(assetId))
-        .update((o) => o(unsupported: const Value(true)));
-    return true;
-  }
-
-  Future<void> clearUnsupported() {
-    return _db.managers.localAssetEntity
-        .filter((e) => e.unsupported.equals(true))
-        .update((o) => o(unsupported: const Value(false)));
-  }
 }

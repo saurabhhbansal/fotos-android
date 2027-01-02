@@ -8,7 +8,6 @@ import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/utils/background_sync.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/main.dart' as app;
-import 'package:immich_mobile/services/api.service.dart';
 import 'package:immich_mobile/utils/bootstrap.dart';
 import 'package:immich_mobile/wm_executor.dart';
 import 'package:integration_test/integration_test.dart';
@@ -33,7 +32,7 @@ void main() {
   setUp(() async {
     await workerManagerPatch.init(dynamicSpawning: true);
     server = await FakeImmichServer.start();
-    await ApiService().resolveAndSetEndpoint(server.endpoint);
+    await Store.put(StoreKey.serverEndpoint, '${server.endpoint}/api');
     await drift.delete(drift.userEntity).go();
     await Store.delete(StoreKey.syncMigrationStatus);
   });

@@ -22,7 +22,6 @@ import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/storage.provider.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
 import 'package:immich_mobile/repositories/upload.repository.dart';
-import 'package:immich_mobile/services/api.service.dart';
 import 'package:immich_mobile/utils/debug_print.dart';
 import 'package:logging/logging.dart';
 import 'package:openapi/api.dart' as api;
@@ -305,11 +304,6 @@ class BackgroundUploadService {
     // Some apps (e.g. DJI/Fusion) return names without an extension; fall back to the asset name for those.
     final extension = p.extension(file.path).isNotEmpty ? p.extension(file.path) : p.extension(asset.name);
     final originalFileName = p.setExtension(fileName, extension);
-    if (await _backupRepository.markIfUnsupported(asset.id, extension)) {
-      _logger.info("Skipping ${asset.id}, the server does not accept its type");
-      return null;
-    }
-
     final String metadata = UploadTaskMetadata(
       localAssetId: asset.id,
       isLivePhotos: entity.isLivePhoto,
@@ -410,7 +404,6 @@ class BackgroundUploadService {
   }) async {
     final serverEndpoint = Store.get(StoreKey.serverEndpoint);
     final url = Uri.parse('$serverEndpoint/assets').toString();
-    final headers = ApiService.getRequestHeaders();
     final (baseDirectory, directory, filename) = await Task.split(filePath: file.path);
     final fieldsMap = {
       'filename': originalFileName ?? filename,
@@ -439,7 +432,6 @@ class BackgroundUploadService {
       displayName: originalFileName ?? filename,
       httpRequestMethod: 'POST',
       url: url,
-      headers: headers,
       filename: filename,
       fields: fieldsMap,
       baseDirectory: baseDirectory,

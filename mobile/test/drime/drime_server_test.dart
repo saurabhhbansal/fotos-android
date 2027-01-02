@@ -1887,6 +1887,34 @@ void main() {
       expect(proven, {id(same)});
     });
 
+    test('no original may leave while the library is on a cloud this version does not know', () async {
+      final same = drime.file('same.jpg', iPhone, [1, 2, 3]);
+      await syncNow();
+      final files = {
+        id(same): phoneFile('1', [1, 2, 3]).path,
+      };
+      final sha = {
+        id(same): '${sha256.convert([1, 2, 3])}',
+      };
+      List<int> library(Map<String, Object?> cloud) => utf8.encode(
+        jsonEncode({
+          'version': 1,
+          'clouds': [cloud],
+        }),
+      );
+      final listed = drime.file('fotos-library.json', root, library({'cloudId': 'c', 'kind': 'pcloud'}));
+
+      final refused = await client.post(uri('/api/drime/prove'), body: jsonEncode({'files': files}));
+      expect(refused.statusCode, DrimeException.unknownCloud);
+      expect(refused.body, contains('Update Fotos'));
+      final still = await client.post(uri('/api/drime/still'), body: jsonEncode({'files': sha}));
+      expect(still.statusCode, DrimeException.unknownCloud);
+
+      // taken out of the library again
+      listed.data = Uint8List.fromList(library({'cloudId': 'c', 'kind': 'pcloud', 'removedAt': 1}));
+      expect(await prove(files), {id(same)});
+    });
+
     test('a large file is compared with the checksum of the storage, without loading it', () async {
       final whole = drime.file('whole.mp4', iPhone, bytes(3000), mime: 'video/mp4');
       final inParts = drime.file('parts.mp4', iPhone, bytes(3001), mime: 'video/mp4')
@@ -3901,6 +3929,49 @@ void main() {
         expect(await index.copy!.write(), true);
         expect(broken.trashed, false);
         expect(parts().map((file) => AnalysisParts.parse(file.name)!.part), unorderedEquals([2, 3]));
+      });
+
+      test('the newest list of people of a device counts, also when only an older part is read again', () async {
+        final folder = drime.folder('Fotos');
+        void part(int number, {required int photo, required List<String> names}) => drime.file(
+          AnalysisParts.name(two, number),
+          folder,
+          AnalysisParts.pack({
+            'version': 2,
+            'device': two,
+            'part': number,
+            'base': number == 1,
+            'items': {
+              sha(photo): {
+                'labels': <String, Object?>{},
+                'text': '',
+                'categories': <String>[],
+                'faces': 0,
+                'version': 1,
+              },
+            },
+            'people': [
+              for (final name in names) {'id': 'person-$name', 'name': name, 'created': 820000000.5},
+            ],
+          }),
+        );
+        part(1, photo: 1, names: ['Anna', 'Berta']);
+        part(2, photo: 2, names: ['Anna']);
+        drime.folder('Shared', folder);
+        Iterable<String> named() => [
+          for (final person in index.store.people())
+            if (person.name.isNotEmpty) person.name,
+        ];
+        await people('keep');
+        await look();
+        expect(named(), ['Anna']);
+
+        // one of the older part is looked for again, as a photo that was just added to the phone is
+        index.store.forget([server.library.items.firstWhere((item) => item.entry.name == 'p1.jpg').entry.id]);
+        now = now.add(const Duration(days: 2));
+        await index.run();
+
+        expect(named(), ['Anna']);
       });
 
       test('from an iPhone comes who is on a photo, not what its models see', () async {

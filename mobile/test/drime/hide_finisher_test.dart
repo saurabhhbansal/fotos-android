@@ -19,6 +19,7 @@ class _Phone implements HidePlace {
   var saysNo = false;
   var isTaking = true;
   var isUploading = true;
+  var isCloudUnknown = false;
   final asked = <List<String>>[];
   final sent = <String>[];
 
@@ -43,6 +44,9 @@ class _Phone implements HidePlace {
     asked.add(localIds);
     if (!isOnline) {
       throw const DrimeException(0, 'gone');
+    }
+    if (isCloudUnknown) {
+      throw const DrimeException(DrimeException.unknownCloud, 'update');
     }
     final confirmed = localIds.where(inDrime.contains).toSet();
     if (!saysNo) {
@@ -221,5 +225,14 @@ void main() {
     now = now.add(const Duration(minutes: 11));
     await sut.resume();
     expect(phone.here, isEmpty);
+  });
+
+  test('a library on a cloud this version does not know keeps them, and says so', () async {
+    hide('1');
+    phone.isCloudUnknown = true;
+    final sut = open();
+    await sut.resume();
+    expect(sut.reasons, [(trouble: HideTrouble.cloud, count: 1)]);
+    expect(phone.here, isNotEmpty);
   });
 }

@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/models/server_info/server_config.model.dart';
 import 'package:immich_mobile/models/server_info/server_disk_info.model.dart';
 import 'package:immich_mobile/models/server_info/server_features.model.dart';
@@ -35,7 +34,6 @@ class ServerInfoNotifier extends StateNotifier<ServerInfo> {
     await getServerVersion();
     await getServerFeatures();
     await getServerConfig();
-    await _serverInfoService.refreshSupportedFileExtensions();
     return state;
   }
 
@@ -43,30 +41,18 @@ class ServerInfoNotifier extends StateNotifier<ServerInfo> {
     try {
       final serverVersion = await _serverInfoService.getServerVersion();
 
-      // using isClientOutOfDate since that will show to users regardless of if they are an admin
       if (serverVersion == null) {
         state = state.copyWith(versionStatus: VersionStatus.error);
         return;
       }
 
-      _setVersion(serverVersion);
+      // the server is part of this app, so the two always fit
+      state = state.copyWith(serverVersion: serverVersion, versionStatus: VersionStatus.upToDate);
     } catch (e, stackTrace) {
       _log.severe("Failed to get server version", e, stackTrace);
       state = state.copyWith(versionStatus: VersionStatus.error);
       return;
     }
-  }
-
-  void _setVersion(ServerVersion serverVersion, {ServerVersion? latestVersion}) {
-    state = state.copyWith(serverVersion: serverVersion, latestVersion: latestVersion ?? state.latestVersion);
-
-    // the server is part of this app, so the two always fit
-    state = state.copyWith(versionStatus: VersionStatus.upToDate);
-  }
-
-  void handleReleaseInfo(ServerVersion serverVersion, ServerVersion? latestVersion) {
-    // Update local server version
-    _setVersion(serverVersion, latestVersion: latestVersion);
   }
 
   Future<void> getServerFeatures() async {
@@ -88,13 +74,4 @@ class ServerInfoNotifier extends StateNotifier<ServerInfo> {
 
 final serverInfoProvider = StateNotifierProvider<ServerInfoNotifier, ServerInfo>((ref) {
   return ServerInfoNotifier(ref.read(serverInfoServiceProvider));
-});
-
-final versionWarningPresentProvider = Provider.family<bool, UserDto?>((ref, user) {
-  final serverInfo = ref.watch(serverInfoProvider);
-  return switch (serverInfo.versionStatus) {
-    VersionStatus.clientOutOfDate || VersionStatus.error => true,
-    VersionStatus.serverOutOfDate => serverInfo.latestVersion != null && (user?.isAdmin ?? false),
-    VersionStatus.upToDate => false,
-  };
 });
