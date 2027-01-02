@@ -178,6 +178,9 @@ class DrimeServer {
   /// Originals are being restored to the phone
   bool isResting = false;
 
+  /// The backup may send over mobile data; the app says so
+  bool usesMobileData = false;
+
   File get _stateFile => File('${directory.path}/state.json');
 
   /// Throws a [SocketException] when [port] is taken.
@@ -239,6 +242,7 @@ class DrimeServer {
       final json = jsonDecode(await _stateFile.readAsString()) as Map<String, dynamic>;
       _synced = (json['synced'] as Map?)?.cast<String, String>();
       _wasTold = json['told'] == true;
+      usesMobileData = json['mobileData'] == true;
       _pin = json['pin'] as String?;
       _wrongPins = json['wrongPins'] as int? ?? 0;
       _pinAgain = DateTime.tryParse('${json['pinAgain']}');
@@ -258,6 +262,7 @@ class DrimeServer {
       jsonEncode({
         'synced': _synced,
         'told': _wasTold,
+        'mobileData': usesMobileData,
         'pin': _pin,
         'wrongPins': _wrongPins,
         'pinAgain': _pinAgain?.toIso8601String(),
@@ -453,6 +458,10 @@ class DrimeServer {
         }
         final (:ids, :checksums) = hearts.wanted;
         return _reply(request, {'ids': ids, 'checksums': checksums});
+      case 'POST /api/drime/network':
+        usesMobileData = (await _body(request))['mobileData'] == true;
+        await _save();
+        return _reply(request, const <String, Object?>{});
       case 'POST /api/drime/account':
         return _aboutAccount(request);
       case 'POST /api/drime/state':

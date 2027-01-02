@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/drime/agents/agent_center.dart';
+import 'package:immich_mobile/drime/agents/agent_format.dart';
 import 'package:immich_mobile/drime/agents/cloudflare.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
@@ -76,6 +77,8 @@ void main() {
   late DateTime now;
   late List<FakeFile> photos;
   final code = File('assets/agent-server.js').readAsBytesSync();
+  late bool isNetworkFree;
+  late List<int> waiting;
 
   Future<void> startServer() async {
     final api = DrimeApi(tokens, site: drime.site, backoff: (_) => Duration.zero);
@@ -90,7 +93,8 @@ void main() {
         host: host,
         vault: vault,
         directory: directory,
-        isFree: () async => true,
+        mayUseNetwork: () async => isNetworkFree,
+        onWaiting: waiting.add,
         code: AgentServerCode(code),
         app: '1.0 (test)',
         send: cloudflare.send,
@@ -113,8 +117,21 @@ void main() {
     service = DrimeService(Uri.parse('http://127.0.0.1:${server.port}'), 'secret');
   }
 
+  /// Starts the server and lets it read the library, as the app does when it opens
+  Future<void> open() async {
+    await startServer();
+    final client = HttpClient();
+    final request = await client.getUrl(service.site.resolve('/api/users/me'));
+    request.headers.set('Authorization', 'Bearer secret');
+    await (await request.close()).drain<void>();
+    client.close();
+    await server.library.refresh();
+  }
+
   setUp(() async {
     now = DateTime.utc(2026, 12, 26, 12);
+    isNetworkFree = true;
+    waiting = [];
     drime = FakeDrime();
     await drime.start();
     cloudflare = FakeCloudflare();
@@ -142,13 +159,7 @@ void main() {
         text: [if (i == 5) 'Invoice from the bakery'],
       );
     }
-    await startServer();
-    final client = HttpClient();
-    final request = await client.getUrl(service.site.resolve('/api/users/me'));
-    request.headers.set('Authorization', 'Bearer secret');
-    await (await request.close()).drain<void>();
-    client.close();
-    await server.library.refresh();
+    await open();
     await service.look(1);
   });
 
@@ -306,6 +317,123 @@ void main() {
     expect(lists(), isEmpty);
     expect(vault.text, isNull);
     expect(photos.every((photo) => !photo.trashed), isTrue);
+  });
+
+  /// A change an assistant left in Drime
+  void leave(String change, List<Map<String, Object?>> ops) => drime.file(
+    '$change.json',
+    drime.named(AgentFormat.changesFolder).single,
+    utf8.encode(
+      jsonEncode({'format': 'homeroll-agent-change', 'version': AgentFormat.version, 'id': change, 'ops': ops}),
+    ),
+  );
+
+  List<String> pictureNames() {
+    final folder = drime.named(AgentFormat.picturesFolder).single;
+    return [
+      for (final file in drime.files.values)
+        if (file.parent == folder.id && !file.trashed) file.name,
+    ];
+  }
+
+  Future<void> later([Duration passed = const Duration(minutes: 3)]) async {
+    now = now.add(passed);
+    expect((await service.agents('sync'))['syncProblem'], isNull);
+  }
+
+  test('a picture that cannot be sent does not hold back the others', () async {
+    await connect();
+    await later();
+    await service.agents('sharing', {'pictures': 6});
+    drime.failures['s3/simple/presign'] = [422];
+    await later();
+    expect(pictureNames(), hasLength(5));
+    expect(pictureNames(), everyElement(endsWith('.1.bin')));
+    expect(read('agent-pictures-v1-2025')['pictures'], hasLength(2));
+
+    // the missing one follows
+    await later();
+    expect(pictureNames(), hasLength(6));
+    expect(read('agent-pictures-v1-2025')['pictures'], hasLength(3));
+  });
+
+  test('on a network the backup may not use, only what has to leave the list is sent', () async {
+    await connect();
+    await service.agents('sharing', {'originals': true});
+    await later();
+    isNetworkFree = false;
+    await server.library.edit(
+      (now) => server.library.notes.setPhoto(server.library.entry(photos[0].id)!, 'favorite', true, now),
+    );
+    final sent = drime.files.keys.toSet();
+    await later(const Duration(hours: 4));
+    expect(drime.files.keys.toSet(), sent);
+
+    await service.agents('sharing', {'originals': false});
+    await later();
+    expect(read('agent-index-v1'), containsPair('shares_originals', false));
+  });
+
+  test('brings the list up to date when the app is left', () async {
+    await connect();
+    await later();
+    await server.library.edit(
+      (now) => server.library.notes.setPhoto(server.library.entry(photos[0].id)!, 'favorite', true, now),
+    );
+    now = now.add(const Duration(minutes: 40));
+    final sent = drime.files.keys.toSet();
+    await service.agents('wake');
+    expect(drime.files.keys.toSet(), sent);
+    await service.agents('wake', {'isLeaving': true});
+    expect(drime.files.keys.toSet(), isNot(sent));
+  });
+
+  test('tells how many proposals wait for the person', () async {
+    await connect();
+    await service.agents('sharing', {'changes': true});
+    await later();
+    leave('chg_delete000000000001', [
+      {
+        'op': 'delete_items',
+        'items': [id(4)],
+      },
+    ]);
+    await later();
+    expect(waiting, [1]);
+
+    final request = ((await service.agents())['requests'] as List).single as Map;
+    await service.agents('resolve', {'id': request['id'], 'isDeclined': true});
+    expect(waiting, [1, 0]);
+  });
+
+  test('makes an album once, also when the app ended before it could note that', () async {
+    await connect();
+    await service.agents('sharing', {'changes': true});
+    await later();
+    final stored = File('${directory.path}/agents.json');
+    final before = stored.readAsStringSync();
+    void ask() => leave('chg_album0000000000001', [
+      {
+        'op': 'create_album',
+        'album': 'new-beach',
+        'name': 'Beach',
+        'items': [id(0)],
+      },
+    ]);
+    ask();
+    await later();
+
+    // the album is there, but what was done is not noted
+    await server.stop();
+    stored.writeAsStringSync(before);
+    await open();
+    ask();
+    await later();
+    expect(server.library.notes.sets('albums').single['name'], 'Beach');
+
+    final change = ((await service.agents())['history'] as List).single as Map;
+    await service.agents('undo', {'id': change['id']});
+    expect(server.library.notes.sets('albums'), isEmpty);
   });
 
   test('goes on with a set-up after the app was closed', () async {

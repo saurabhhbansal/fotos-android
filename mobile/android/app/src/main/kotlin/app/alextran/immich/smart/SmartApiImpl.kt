@@ -2,6 +2,8 @@ package app.alextran.immich.smart
 
 import android.app.ActivityManager
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -19,6 +21,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.PersistableBundle
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.MediaStore
@@ -481,6 +484,13 @@ class SmartApiImpl(context: Context) : SmartApi {
   }
 
   override fun freeSpace(): Long = StatFs(Environment.getExternalStorageDirectory().path).availableBytes
+
+  override fun copySecret(text: String) {
+    val clip = ClipData.newPlainText(null, text)
+    // ClipDescription.EXTRA_IS_SENSITIVE, which older phones know by the same words
+    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
+  }
 
   override fun phoneState(): PhoneState {
     val battery = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager

@@ -82,6 +82,10 @@ class AgentRow {
   /// The edited version is made on the phone. It is not a file in Drime.
   final bool isEdited;
 
+  /// Of what the photo looks like: another one after an edit, so that its small picture is made again. In the picture's
+  /// name; "1" is the photo as it came.
+  final String version;
+
   const AgentRow({
     required this.id,
     required this.isVideo,
@@ -105,6 +109,7 @@ class AgentRow {
     this.text = '',
     this.motion,
     this.isEdited = false,
+    this.version = '1',
   });
 }
 
@@ -449,14 +454,17 @@ abstract final class AgentFiles {
   /// A list of this export by its whole name, also with the number Drime adds. Only these are ever deleted for good.
   static bool isList(String name) => _list.hasMatch(name);
 
+  static String pictureName(String item, String version) => '$item.$version.bin';
+
   /// Which small pictures are there, which are missing and which have to go. Wanted are those of the newest [limit]; ones
   /// that slipped a little out of that range stay, so that a new photo does not throw out an old picture every time.
   static ({Map<String, int> keep, List<String> missing, List<int> stale}) pictures(
-    List<String> items,
+    Map<String, String> versions,
     int limit,
     List<({int id, String name})> there,
   ) {
-    final wanted = {for (final id in items.reversed.take(limit + limit ~/ 4)) '$id.1.bin': id};
+    final items = versions.keys.toList();
+    final wanted = {for (final id in items.reversed.take(limit + limit ~/ 4)) pictureName(id, versions[id]!): id};
     final keep = <String, int>{};
     final stale = <int>[];
     for (final entry in there.toList()..sort((a, b) => b.id.compareTo(a.id))) {

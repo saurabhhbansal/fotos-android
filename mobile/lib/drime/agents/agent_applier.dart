@@ -16,7 +16,9 @@ abstract interface class AgentLibrary {
 
   Future<void> setFavorite(List<String> items, bool value);
   Future<void> setCaptions(Map<String, String> captions);
-  Future<String> createAlbum(String name, List<String> items);
+
+  /// [request]: the assistant's own ID for the album. Asked twice, there is still one.
+  Future<String> createAlbum(String name, List<String> items, {required String request});
   Future<void> renameAlbum(String album, String name);
   Future<void> addToAlbum(String album, List<String> items);
   Future<void> removeFromAlbum(String album, List<String> items);
@@ -219,7 +221,7 @@ class AgentApplier {
         if (_album(op.album) != null) {
           result.already++;
         } else {
-          final made = await library.createAlbum(name, there);
+          final made = await library.createAlbum(name, there, request: op.album!);
           state.albumIds[op.album!] = made;
           result.applied = 1;
           undo = back('take_album_back', {'items': there, 'album': made, 'name': name});

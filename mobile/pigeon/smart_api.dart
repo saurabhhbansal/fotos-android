@@ -168,6 +168,9 @@ abstract class SmartApi {
   /// Space left for photos, in bytes
   int freeSpace();
 
+  /// Onto the clipboard, marked as a secret: Android does not show it, and keyboards do not keep it
+  void copySecret(String text);
+
   PhoneState phoneState();
 
   /// Android's ID for this app on this phone. It stays when the app is installed again.

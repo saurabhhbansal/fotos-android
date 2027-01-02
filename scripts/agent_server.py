@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Makes mobile/assets/agent-server.js, the server for AI assistants that people put into their own Cloudflare account.
 
-It is that of the iPhone app (https://github.com/saurabhhbansal/fotos, Resources/agent-server.js, GPL-3.0), with the words
-for assistants changed where they speak of an iPhone. The code is the same.
+It is that of the iPhone app (https://github.com/saurabhhbansal/fotos, Resources/agent-server.js), with the words for
+assistants changed where they speak of an iPhone. The code is the same.
 
     python3 scripts/agent_server.py path/to/fotos/Resources/agent-server.js
+    python3 scripts/agent_server.py --check    # warns if the iPhone app has a newer one
 """
 
 import hashlib
@@ -12,6 +13,10 @@ import json
 import pathlib
 import re
 import sys
+import urllib.request
+
+NEWEST = "https://raw.githubusercontent.com/saurabhhbansal/fotos/main/Resources/agent-server.js"
+TARGET = pathlib.Path(__file__).parents[1] / "mobile/assets/agent-server.js"
 
 WORDS = [
     ("with a preview on the iPhone", ""),
@@ -24,8 +29,7 @@ WORDS = [
 ]
 
 
-def main() -> None:
-    text = pathlib.Path(sys.argv[1]).read_text()
+def for_android(text: str) -> str:
     for old, new in WORDS:
         text = text.replace(old, new)
     text = text.replace("only in Drime ,", "only in Drime,")
@@ -40,8 +44,20 @@ def main() -> None:
     about["build"] = hashlib.sha256(rest.encode()).hexdigest()[:12]
     lines[at] = "// about: " + json.dumps(about, separators=(",", ":"))
     lines[at - 1] = "// Made by worker/scripts/app-bundle.mjs from worker/src, and by scripts/agent_server.py of fotos-android."
-    target = pathlib.Path(__file__).parents[1] / "mobile/assets/agent-server.js"
-    target.write_text("\n".join(lines))
+    return "\n".join(lines)
+
+
+def main() -> None:
+    if sys.argv[1:] != ["--check"]:
+        TARGET.write_text(for_android(pathlib.Path(sys.argv[1]).read_text()))
+        return
+    with urllib.request.urlopen(NEWEST, timeout=30) as response:
+        newest = response.read().decode()
+    if for_android(newest) != TARGET.read_text():
+        print(
+            "::warning file=mobile/assets/agent-server.js::The iPhone app has a newer server for AI assistants. "
+            "Run scripts/agent_server.py with it."
+        )
 
 
 main()

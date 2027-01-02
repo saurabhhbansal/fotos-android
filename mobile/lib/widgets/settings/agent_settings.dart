@@ -10,6 +10,7 @@ import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/services/secret_clipboard.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_mobile/widgets/settings/agent_activity.dart';
 import 'package:immich_mobile/widgets/settings/agent_request.page.dart';
@@ -465,7 +466,7 @@ class AgentCopyTile extends StatelessWidget {
     ),
     trailing: const Icon(Icons.copy_rounded),
     onTap: () async {
-      await Clipboard.setData(ClipboardData(text: value));
+      await (isSecret ? SecretClipboard.instance.copy(value) : Clipboard.setData(ClipboardData(text: value)));
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.t.copied_to_clipboard)));
       }

@@ -96,10 +96,14 @@ class _AgentSide implements AgentHost {
   };
 
   @override
-  Future<String> createAlbum(String name, List<String> items) async {
-    late final String id;
+  Future<String> createAlbum(String name, List<String> items, {required String request}) async {
+    final id = AgentText.madeAlbum(request);
     await _edit((now) {
-      id = _notes.create(DrimeNotes.albums, now).id;
+      // made before the app ended and could note it: the person may have changed it since
+      if (_notes.has(DrimeNotes.albums, id)) {
+        return;
+      }
+      _notes.create(DrimeNotes.albums, now, id: id);
       _notes.setField(DrimeNotes.albums, id, 'name', name, now);
       for (final item in _there(items)) {
         server.library.setMember(DrimeNotes.albums, id, item.entry.id, true, now);
@@ -306,8 +310,12 @@ class _AgentSide implements AgentHost {
       final seen = labels[entry.id] ?? const <String>[];
       final ending = entry.name.split('.').last.toLowerCase();
       final isShot = '${item.folder ?? ''}/${entry.name}'.toLowerCase().contains('screenshot');
+      final recipe = server._editOf(entry)?.recipe;
       return AgentRow(
         id: idOf(entry.id),
+        version: recipe == null
+            ? '1'
+            : 'e${sha256.convert(utf8.encode(jsonEncode(recipe.toJson()))).toString().substring(0, 12)}',
         isVideo: item.isVideo,
         taken: server._taken(item),
         offset: _offset(item),

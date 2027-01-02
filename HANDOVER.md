@@ -51,7 +51,7 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 | Media details, geocoding, trips, featured, media types and utilities | `mobile/lib/drime/drime_media_details.dart`, `drime_place_names.dart`, `trip_rules.dart`, `featured_rules.dart`, `category_rules.dart` |
 | Shared albums & links | `mobile/lib/drime/shared_albums.dart`, `drime_sharing.dart` |
 | On-device search / people / OCR | `mobile/lib/drime/smart/` + ONNX models built by `scripts/models.py` |
-| AI assistants (Cloudflare Worker) | `mobile/lib/drime/agents/`, `scripts/agent_server.py` |
+| AI assistants (Cloudflare Worker) | `mobile/lib/drime/agents/`, `scripts/agent_server.py` (run it whenever the iPhone app's `Resources/agent-server.js` changes; the Android build warns when it is behind) |
 | Update checker | `mobile/lib/drime/app_update.dart` |
 | Unit tests | `mobile/test/drime/` (includes `fake_drime.dart` and `serve_fake_drime.dart`) |
 | Live Drime check | `live_check/` (`.github/workflows/drime-live.yml`) |
