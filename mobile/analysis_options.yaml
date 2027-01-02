@@ -90,11 +90,11 @@ analyzer:
     - lib/**/*.g.dart
     - lib/**/*.drift.dart
     - android/**
-    - ios/**
     - web/**
     - windows/**
     - macos/**
     - linux/**
+    - ios/**
 
   # NOTE: We explicitly do not use riverpod_lint as there are analyzer version conflicts between
   # our Flutter version and the required old riverpod_lint 2.x

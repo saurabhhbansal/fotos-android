@@ -39,7 +39,6 @@ test/drift/main/generated/
 
 # Pigeon related
 /lib/platform/*.g.dart
-/ios/**/*.g.swift
 /android/**/*.g.kt
 
 # Web related
