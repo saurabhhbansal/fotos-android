@@ -2310,7 +2310,6 @@
   "unstack_action_prompt": "{count} istiflenmemiş",
   "unstacked_assets_count": "{count, plural, one {# öğenin} other {# öğelerin}} yığını kaldırıldı",
   "unsupported_field_type": "Desteklenmeyen alan türü",
-  "unsupported_file_type": "{type} dosya türü desteklenmediği için {file} dosyası yüklenemiyor.",
   "untagged": "Etiketlenmemiş",
   "up_next": "Sıradaki",
   "update_location_action_prompt": "Seçilen {count} öğenin konumunu şu şekilde güncelleyin:",

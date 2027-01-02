@@ -2207,7 +2207,6 @@
   "unstack_action_prompt": "{count}টি আনস্ট্যাক করা হয়েছে",
   "unstacked_assets_count": "{count, plural, one {#টি অ্যাসেট} other {#টি অ্যাসেট}} আনস্ট্যাক করা হয়েছে",
   "unsupported_field_type": "অসমর্থিত ফিল্ড ধরন",
-  "unsupported_file_type": "{file} ফাইলটি আপলোড করা যাবে না কারণ এর ফাইলের ধরন {type} সমর্থিত নয়।",
   "untagged": "ট্যাগবিহীন",
   "up_next": "পরবর্তীতে",
   "update_location_action_prompt": "{count}টি নির্বাচিত অ্যাসেটের অবস্থান আপডেট করুন এটি দিয়ে:",

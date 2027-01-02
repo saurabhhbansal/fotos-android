@@ -2267,7 +2267,6 @@
   "unstack_action_prompt": "{count} αποσυσσωρεύτηκαν",
   "unstacked_assets_count": "Αποστοιβάξατε {count, plural, one {# στοιχείο} other {# στοιχεία}}",
   "unsupported_field_type": "Μη υποστηριζόμενος τύπος πεδίου",
-  "unsupported_file_type": "Το αρχείο {file} δεν μπορεί να μεταφορτωθεί επειδή ο τύπος αρχείου {type} δεν υποστηρίζεται.",
   "untagged": "Χωρίς ετικέτα",
   "up_next": "Ακολουθεί",
   "update_location_action_prompt": "Ενημέρωση τοποθεσίας για {count} επιλεγμένα στοιχεία με:",

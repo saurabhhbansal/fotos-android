@@ -2307,7 +2307,6 @@
   "unstack_action_prompt": "{count} neîmpachetate",
   "unstacked_assets_count": "Nestivuit {count, plural, one {# resursă} other {# resurse}}",
   "unsupported_field_type": "Tip de câmp neacceptat",
-  "unsupported_file_type": "Fișierul {file} nu poate fi încărcat deoarece extensia sa {type} nu este suportată.",
   "untagged": "Neetichetat",
   "up_next": "Mai departe",
   "update_location_action_prompt": "Actualizează locația pentru {count} resurse selectate cu:",

@@ -2307,7 +2307,6 @@
   "unstack_action_prompt": "{count} gan chruachadh",
   "unstacked_assets_count": "Gan chruachadh {count, plural, one {# sócmhainn} other {# sócmhainní}}",
   "unsupported_field_type": "Cineál réimse nach dtacaítear leis",
-  "unsupported_file_type": "Ní féidir an comhad {file} a uaslódáil mar nach dtacaítear lena chineál comhaid {type}.",
   "untagged": "Gan Chlib",
   "up_next": "Ar aghaidh",
   "update_location_action_prompt": "Nuashonraigh suíomh na sócmhainní roghnaithe {count} le:",

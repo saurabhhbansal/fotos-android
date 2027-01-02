@@ -2314,7 +2314,6 @@
   "unstack_action_prompt": "{count} separati",
   "unstacked_assets_count": "{count, plural, one {Separata # risorsa} other {Separate # risorse}}",
   "unsupported_field_type": "Tipo di campo non supportato",
-  "unsupported_file_type": "Il file {file} non può essere caricato perché il tipo di file {type} non è supportato.",
   "untagged": "Senza tag",
   "up_next": "Prossimo",
   "update_location_action_prompt": "Aggiorna la posizione di {count} risorse selezionate con:",

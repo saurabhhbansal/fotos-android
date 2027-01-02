@@ -2310,7 +2310,6 @@
   "unstack_action_prompt": "{count} seskupených zrušeno",
   "unstacked_assets_count": "{count, plural, one {Rozložená # položka} few {Rozložené # položky} other {Rozložených # položek}}",
   "unsupported_field_type": "Nepodporovaný typ pole",
-  "unsupported_file_type": "Soubor {file} nelze nahrát, protože jeho typ {type} není podporován.",
   "untagged": "Neoznačeno",
   "up_next": "To je prozatím vše",
   "update_location_action_prompt": "Aktualizovat polohu {count} vybraných položek pomocí:",

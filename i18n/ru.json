@@ -2316,7 +2316,6 @@
   "unstack_action_prompt": "Объекты разгруппированы ({count} шт.)",
   "unstacked_assets_count": "{count, plural, one {Разгруппирован # объект} many {Разгруппировано # объектов} other {Разгруппировано # объекта}}",
   "unsupported_field_type": "Неподдерживаемый тип поля",
-  "unsupported_file_type": "Файл {file} не может быть загружен, тип {type} не поддерживается.",
   "untagged": "Без тегов",
   "up_next": "Следующее",
   "update_location_action_prompt": "Установить следующие координаты у выбранных объектов ({count} шт.):",

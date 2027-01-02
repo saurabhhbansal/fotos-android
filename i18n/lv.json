@@ -2307,7 +2307,6 @@
   "unstack_action_prompt": "Kaudzes izjauktas: {count}",
   "unstacked_assets_count": "No kaudzes {count, plural, one {izņemts # vienums} other {izņemti # vienumi}}",
   "unsupported_field_type": "Neatbalstīts lauka tips",
-  "unsupported_file_type": "Datni {file} nevar augšupielādēt, jo tās tips {type} netiek atbalstīts.",
   "untagged": "Bez birkas",
   "up_next": "Nākamais",
   "update_location_action_prompt": "Atlasīto vienumu ({count}) atrašanās vietu atjaunināt uz:",

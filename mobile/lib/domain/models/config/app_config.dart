@@ -40,7 +40,6 @@ abstract class AppConfig with _$AppConfig {
     @Default(BackupConfig()) BackupConfig backup,
     @Default(NetworkConfig()) NetworkConfig network,
     @Default(ShareConfig()) ShareConfig share,
-    Set<String>? supportedFileExtensions,
   }) = _AppConfig;
 
   T read<T>(SettingsKey<T> key) =>
@@ -105,7 +104,6 @@ abstract class AppConfig with _$AppConfig {
             .slideshowDuration => slideshow.duration,
             .slideshowLook => slideshow.look,
             .slideshowDirection => slideshow.direction,
-            .supportedFileExtensions => supportedFileExtensions,
           })
           as T;
 
@@ -176,7 +174,6 @@ abstract class AppConfig with _$AppConfig {
       .slideshowDuration => copyWith(slideshow: slideshow.copyWith(duration: value as int)),
       .slideshowLook => copyWith(slideshow: slideshow.copyWith(look: value as SlideshowLook)),
       .slideshowDirection => copyWith(slideshow: slideshow.copyWith(direction: value as SlideshowDirection)),
-      .supportedFileExtensions => copyWith(supportedFileExtensions: value as Set<String>?),
     };
   }
 }

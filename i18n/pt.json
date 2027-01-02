@@ -2307,7 +2307,6 @@
   "unstack_action_prompt": "{count} desempilhados",
   "unstacked_assets_count": "Desempilhados {count, plural, one {# ficheiro} other {# ficheiros}}",
   "unsupported_field_type": "Tipo de campo não suportado",
-  "unsupported_file_type": "O ficheiro {file} não pôde ser carregado porque o tipo de ficheiro {type} não é suportado.",
   "untagged": "Sem etiqueta",
   "up_next": "A seguir",
   "update_location_action_prompt": "Atualize a localização de {count} ficheiros selecionados com:",

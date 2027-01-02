@@ -2320,7 +2320,6 @@
   "unstack_action_prompt": "{count} rozdzielono",
   "unstacked_assets_count": "Rozdzielono {count, plural, one {# zasób} few {# zasoby} other {# zasobów}}",
   "unsupported_field_type": "Nieobsługiwany typ pola",
-  "unsupported_file_type": "Nie można przesłać pliku {file}, ponieważ jego typ {type} nie jest obsługiwany.",
   "untagged": "Nieoznaczone",
   "up_next": "Do następnego",
   "update_location_action_prompt": "Zaktualizuj lokalizację {count} wybranych zasobów na:",

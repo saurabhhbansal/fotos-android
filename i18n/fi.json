@@ -2063,7 +2063,6 @@
   "unstack_action_prompt": "{count} purettu pinosta",
   "unstacked_assets_count": "Poistettu pinosta {count, plural, one {# kohde} other {# kohdetta}}",
   "unsupported_field_type": "Ei-tuettu kentän tyyppi",
-  "unsupported_file_type": "Tiedostoa {file} ei voi ladata, koska sen tiedostotyyppi {type} ei ole tuettu.",
   "untagged": "Ilman tunnistetta",
   "up_next": "Seuraavaksi",
   "update_location_action_prompt": "Päivitä {count} kohteen sijaintia:",

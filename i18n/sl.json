@@ -2308,7 +2308,6 @@
   "unstack_action_prompt": "{count} razloženih",
   "unstacked_assets_count": "Razloži {count, plural, one {# sredstvo} two {# sredstvi} few {# sredstva} other {# sredstev}}",
   "unsupported_field_type": "Nepodprta vrsta polja",
-  "unsupported_file_type": "Datoteke {file} ni mogoče naložiti, ker njena vrsta datoteke {type} ni podprta.",
   "untagged": "Neoznačeno",
   "up_next": "Naslednja",
   "update_location_action_prompt": "Posodobi lokacijo izbranih sredstev {count} s/z:",

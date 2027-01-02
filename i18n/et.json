@@ -2319,7 +2319,6 @@
   "unstack_action_prompt": "{count} eraldatud",
   "unstacked_assets_count": "{count, plural, one {# üksus} other {# üksust}} eraldatud",
   "unsupported_field_type": "Mittetoetatud välja tüüp",
-  "unsupported_file_type": "Faili {file} ei saa üles laadida, kuna selle tüüp {type} ei ole toetatud.",
   "untagged": "Sildistamata",
   "up_next": "Järgmine",
   "update_location_action_prompt": "Uuenda {count} valitud üksuse asukoht:",

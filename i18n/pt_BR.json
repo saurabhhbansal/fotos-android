@@ -2310,7 +2310,6 @@
   "unstack_action_prompt": "{count} desempilhados",
   "unstacked_assets_count": "Desempilhado {count, plural, one {# arquivo} other {# arquivos}}",
   "unsupported_field_type": "Tipo de campo não suportado",
-  "unsupported_file_type": "O arquivo {file} não foi enviado porque o formato {type} não é suportado.",
   "untagged": "Marcador removido",
   "up_next": "A seguir",
   "update_location_action_prompt": "Atualizar a localização de {count} arquivos selecionados para:",

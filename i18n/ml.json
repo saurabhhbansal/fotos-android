@@ -2151,7 +2151,6 @@
   "unstack_action_prompt": "{count} എണ്ണം അൺ-സ്റ്റാക്ക് ചെയ്തു",
   "unstacked_assets_count": "{count, plural, one {# അസറ്റ്} other {# അസറ്റുകൾ}} അൺ-സ്റ്റാക്ക് ചെയ്തു",
   "unsupported_field_type": "പിന്തുണയ്ക്കാത്ത ഫീൽഡ് തരം",
-  "unsupported_file_type": "{file} ഫയൽ അപ്‌ലോഡ് ചെയ്യാൻ കഴിയില്ല കാരണം അതിൻ്റെ ഫയൽ തരം {type} പിന്തുണയ്ക്കുന്നില്ല.",
   "untagged": "ടാഗ് ചെയ്തിട്ടില്ല",
   "up_next": "അടുത്തത്",
   "update_location_action_prompt": "തിരഞ്ഞെടുത്ത {count} അസറ്റുകളുടെ സ്ഥാനം ഇതുപയോഗിച്ച് അപ്ഡേറ്റ് ചെയ്യുക:",

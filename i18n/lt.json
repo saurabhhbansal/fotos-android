@@ -2280,7 +2280,6 @@
   "unstack_action_prompt": "{count} išgrupuota",
   "unstacked_assets_count": "{count, plural, one {Išgrupuotas # elementas} few {Išgrupuoti # elementai} other {Išgrupuota # elementų}}",
   "unsupported_field_type": "Nepalaikomas laukelio tipas",
-  "unsupported_file_type": "Failas {file} negali būti išsiųstas, nes failo tipas {type} yra nepalaikomas.",
   "untagged": "Nepažymėta",
   "up_next": "Seknatis",
   "update_location_action_prompt": "Atnaujinti {count} {count, plural, one {pasirinkto elemento} few {pasirinktų elementų} other {pasirinktų elementų}} vietovę naudojant:",

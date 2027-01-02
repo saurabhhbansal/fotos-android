@@ -2307,7 +2307,6 @@
   "unstack_action_prompt": "항목 {count}개 스택 풀림",
   "unstacked_assets_count": "항목 {count, plural, one {#개} other {#개}}의 스택을 풀었습니다.",
   "unsupported_field_type": "지원되지 않는 필드 유형",
-  "unsupported_file_type": "{file} 파일은 {type} 유형이 지원되지 않아 업로드할 수 없었습니다.",
   "untagged": "태그 해제됨",
   "up_next": "다음",
   "update_location_action_prompt": "선택한 {count}개 항목 위치 업데이트:",

@@ -2166,7 +2166,6 @@
   "unstack_action_prompt": "{count} razloženo",
   "unstacked_assets_count": "{count, plural, one {Razdvojena # stavka} few {Razvdvojene # stavke} other {Razdvojeno # stavki}}",
   "unsupported_field_type": "Nepodržana vrsta polja",
-  "unsupported_file_type": "Datoteka {file} se ne može učitati jer njezina vrsta {type} nije podržana.",
   "untagged": "Bez oznaka",
   "up_next": "Sljedeće",
   "update_location_action_prompt": "Ažuriraj lokaciju ({count, plural, one {# odabrane stavke} few {# odabrane stavke} other {# odabranih stavki}}) s:",

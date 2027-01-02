@@ -2175,7 +2175,6 @@
   "unstack_action_prompt": "{count} вынята са стоса",
   "unstacked_assets_count": "{count, plural, one {# аб’ект выняты} few {# аб’екты выняты} many {# аб’ектаў вынята} other {# аб’екта вынята}} са стоса",
   "unsupported_field_type": "Тып поля не падтрымліваецца",
-  "unsupported_file_type": "Файл {file} нельга запампаваць, бо тып файла {type} не падтрымліваецца.",
   "untagged": "Без тэга",
   "up_next": "Далей",
   "update_location_action_prompt": "Абнавіць месцазнаходжанне выбраных аб’ектаў ({count}) на:",

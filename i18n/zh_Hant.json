@@ -2273,7 +2273,6 @@
   "unstack_action_prompt": "{count} 個取消堆疊",
   "unstacked_assets_count": "已解除堆疊 {count, plural, other {# 個檔案}}",
   "unsupported_field_type": "不支援的欄位類型",
-  "unsupported_file_type": "不支援 {type} 類型的檔案，無法上傳 {file} 檔案。",
   "untagged": "無標籤",
   "up_next": "下一個",
   "update_location_action_prompt": "更新 {count} 個所選項目的位置：",

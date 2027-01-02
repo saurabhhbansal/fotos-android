@@ -2223,7 +2223,6 @@
   "unstack_action_prompt": "{count} از گروه خارج شد",
   "unstacked_assets_count": "خروج از گروه {count, plural, one {# دارایی} other {# دارایی}}",
   "unsupported_field_type": "نوع فیلد پشتیبانی‌نشده",
-  "unsupported_file_type": "فایل {file} قابل بارگذاری نیست زیرا نوع فایل {type} پشتیبانی نمی‌شود.",
   "untagged": "بدون برچسب",
   "up_next": "بعدی",
   "update_location_action_prompt": "مکان {count} دارایی انتخاب‌شده را با موارد زیر به‌روزرسانی کن:",

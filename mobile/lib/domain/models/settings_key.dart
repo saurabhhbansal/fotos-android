@@ -89,10 +89,7 @@ enum SettingsKey<T> {
   slideshowRepeat<bool>(),
   slideshowDuration<int>(),
   slideshowLook<SlideshowLook>(codec: EnumCodec(SlideshowLook.values)),
-  slideshowDirection<SlideshowDirection>(codec: EnumCodec(SlideshowDirection.values)),
-
-  // Server
-  supportedFileExtensions<Set<String>?>(codec: SetCodec(PrimitiveCodec.string));
+  slideshowDirection<SlideshowDirection>(codec: EnumCodec(SlideshowDirection.values));
 
   final ValueCodec<T>? _codecOverride;
 

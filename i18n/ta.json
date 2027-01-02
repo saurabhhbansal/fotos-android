@@ -1997,7 +1997,6 @@
   "unstack_action_prompt": "{count} தடையின்றி",
   "unstacked_assets_count": "அடுக்கப்படாத {count, plural, one {# சொத்து} other {# சொத்துக்கள்}}",
   "unsupported_field_type": "ஆதரிக்கப்படாத புல வகை",
-  "unsupported_file_type": "கோப்பை {file} பதிவேற்ற முடியாது, ஏனெனில் அதன் கோப்பு வகை {type} ஆதரிக்கப்படவில்லை.",
   "untagged": "அவிழ்க்கப்படாதது",
   "up_next": "அடுத்து",
   "update_location_action_prompt": "{count} தேர்ந்தெடுக்கப்பட்ட சொத்துக்களின் இருப்பிடத்தைப் புதுப்பிக்கவும்:",

@@ -2341,7 +2341,6 @@
   "unstack_action_prompt": "{count} entstapelt",
   "unstacked_assets_count": "{count, plural, one {# Datei} other {# Dateien}} entstapelt",
   "unsupported_field_type": "Nicht unterstützter Feldtyp",
-  "unsupported_file_type": "Die Datei {file} kann nicht hochgeladen werden, da der Dateityp {type} nicht unterstützt wird.",
   "untagged": "Ohne Tag",
   "up_next": "Weiter",
   "update_location_action_prompt": "Aktualisiere den Ort von {count} ausgewählten Dateien mit:",
