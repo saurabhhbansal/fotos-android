@@ -277,7 +277,7 @@ class BackgroundUploadService {
   Future<UploadTask?> getUploadTask(LocalAsset asset, {String group = kBackupGroup, int? priority}) async {
     final entity = await _storageRepository.getAssetEntityForAsset(asset);
     if (entity == null) {
-      _logger.warning("Asset entity not found for ${asset.id} - ${asset.name}");
+      _logger.warning("Asset entity not found for ${asset.id}");
       return null;
     }
 
@@ -297,7 +297,7 @@ class BackgroundUploadService {
     }
 
     if (file == null) {
-      _logger.warning("Failed to get file for asset ${asset.id} - ${asset.name}");
+      _logger.warning("Failed to get file for asset ${asset.id}");
       return null;
     }
 
@@ -306,7 +306,7 @@ class BackgroundUploadService {
     final extension = p.extension(file.path).isNotEmpty ? p.extension(file.path) : p.extension(asset.name);
     final originalFileName = p.setExtension(fileName, extension);
     if (await _backupRepository.markIfUnsupported(asset.id, extension)) {
-      _logger.info("Skipping ${asset.id}, the server does not accept $originalFileName");
+      _logger.info("Skipping ${asset.id}, the server does not accept its type");
       return null;
     }
 

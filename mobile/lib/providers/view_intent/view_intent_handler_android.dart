@@ -63,7 +63,7 @@ class AndroidViewIntentHandler implements ViewIntentHandler {
   @override
   Future<void> handle(ViewIntentPayload attachment) async {
     _logger.info(
-      'handle attachment, mimeType:${attachment.mimeType}, localAssetId=${attachment.localAssetId}, path=${attachment.path}, isAuthenticated:${_ref.read(authProvider).isAuthenticated}',
+      'handle attachment, mimeType:${attachment.mimeType}, localAssetId=${attachment.localAssetId}, isAuthenticated:${_ref.read(authProvider).isAuthenticated}',
     );
 
     if (!_ref.read(authProvider).isAuthenticated) {

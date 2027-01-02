@@ -150,7 +150,7 @@ class AssetMediaRepository {
             await file.delete(recursive: true);
           }
         } catch (e) {
-          _log.warning("Failed to delete temporary file: ${file.path}", e);
+          _log.warning("Failed to delete a temporary file", e);
         }
       }),
     );
@@ -195,7 +195,7 @@ class AssetMediaRepository {
   Future<_ShareFile?> _getLocalShareFile(BaseAsset asset, String localId, String displayName) async {
     final file = await _storageRepository.getFileForAsset(localId);
     if (file == null || !file.existsSync()) {
-      _log.warning("Local original file not found for sharing: $asset");
+      _log.warning("Local original file not found for sharing: ${asset.heroTag}");
       return null;
     }
 
@@ -316,7 +316,7 @@ class AssetMediaRepository {
 
     final remoteId = asset.remoteId;
     if (remoteId == null) {
-      _log.warning("Asset has no remote ID for sharing: $asset");
+      _log.warning("Asset has no remote ID for sharing: ${asset.heroTag}");
       return null;
     }
 

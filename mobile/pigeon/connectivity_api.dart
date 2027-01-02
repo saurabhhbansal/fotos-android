@@ -31,6 +31,16 @@ class PhoneLimits {
   final bool isBackgroundRestricted;
 }
 
+/// How an earlier run of the app ended, as Android keeps it
+class AppExit {
+  const AppExit({required this.at, required this.reason, this.note});
+
+  /// In milliseconds since 1970
+  final int at;
+  final String reason;
+  final String? note;
+}
+
 /// Android tells the open app
 @FlutterApi()
 abstract class PhoneEvents {
@@ -43,6 +53,9 @@ abstract class ConnectivityApi {
   List<NetworkCapability> getCapabilities();
 
   PhoneLimits getLimits();
+
+  /// The ends of earlier runs after [since] (milliseconds since 1970), the oldest first
+  List<AppExit> exits(int since);
 
   /// `PhoneEvents` from now on, for as long as this app is open. For the open app only.
   void watch();

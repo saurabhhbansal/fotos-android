@@ -36,6 +36,10 @@ final _kWarnLog = LogMessage(
   logger: 'Warn Logger',
 );
 
+/// Every line that was stored, in order
+List<LogMessage> _stored(LogRepository repository) =>
+    verify(() => repository.insertAll(captureAny())).captured.expand((lines) => lines as List<LogMessage>).toList();
+
 void main() {
   late LogService sut;
   late LogRepository mockLogRepo;
@@ -61,7 +65,7 @@ void main() {
     when(() => mockLogRepo.truncate(limit: any(named: 'limit'))).thenAnswer((_) async => {});
     when(() => mockSettingsRepository.appConfig).thenReturn(const AppConfig(logLevel: LogLevel.fine));
     when(() => mockSettingsRepository.write<LogLevel, LogLevel>(SettingsKey.logLevel, any())).thenAnswer((_) async {});
-    when(() => mockLogRepo.getAll()).thenAnswer((_) async => []);
+    when(() => mockLogRepo.getAll(limit: any(named: 'limit'))).thenAnswer((_) async => []);
     when(() => mockLogRepo.insert(any())).thenAnswer((_) async => true);
     when(() => mockLogRepo.insertAll(any())).thenAnswer((_) async => true);
 
@@ -119,10 +123,29 @@ void main() {
         final logger = Logger(_kInfoLog.logger!);
         logger.info(_kInfoLog.message);
         expect(await sut.getMessages(), hasLength(1));
-        logger.warning(_kWarnLog.message);
+        logger.fine(_kWarnLog.message);
         expect(await sut.getMessages(), hasLength(2));
         time.elapse(const Duration(seconds: 6));
         expect(await sut.getMessages(), isEmpty);
+      });
+    });
+
+    test('Stores a warning at once, with what came before it', () {
+      TestUtils.fakeAsync((time) async {
+        sut = await LogService.create(
+          logRepository: mockLogRepo,
+          settingsRepository: mockSettingsRepository,
+          storeService: StoreService.I,
+          shouldBuffer: true,
+        );
+
+        final logger = Logger(_kInfoLog.logger!);
+        logger.info(_kInfoLog.message);
+        logger.warning(_kWarnLog.message);
+
+        // (the service of `setUp` hears the same lines)
+        final stored = verify(() => mockLogRepo.insertAll(captureAny())).captured.last as List<LogMessage>;
+        expect(stored.map((m) => m.message), [_kInfoLog.message, _kWarnLog.message]);
       });
     });
 
@@ -175,12 +198,12 @@ void main() {
 
   group("Log Service Get messages:", () {
     setUp(() {
-      when(() => mockLogRepo.getAll()).thenAnswer((_) async => [_kInfoLog]);
+      when(() => mockLogRepo.getAll(limit: any(named: 'limit'))).thenAnswer((_) async => [_kInfoLog]);
     });
 
     test('Fetches result from DB', () async {
       expect(await sut.getMessages(), hasLength(1));
-      verify(() => mockLogRepo.getAll()).called(1);
+      verify(() => mockLogRepo.getAll(limit: any(named: 'limit'))).called(1);
     });
 
     test('Combines result from both DB + Buffer', () {
@@ -193,7 +216,7 @@ void main() {
         );
 
         final logger = Logger(_kWarnLog.logger!);
-        logger.warning(_kWarnLog.message);
+        logger.info(_kWarnLog.message);
         expect(await sut.getMessages(), hasLength(2)); // 1 - DB, 1 - Buff
 
         final messages = await sut.getMessages();
@@ -230,7 +253,7 @@ void main() {
         'Received Authorization URL: https://auth.example.org/authorize':
             'Received Authorization URL: [OTHER URL]/authorize',
         'Causing statement: INSERT INTO "store_entity", parameters: 11, $accessToken':
-            'Causing statement: INSERT INTO "store_entity", parameters: 11, [ACCESS TOKEN]',
+            'Causing statement: INSERT INTO <name>, parameters: 11, [ACCESS TOKEN]',
         'Could not enqueue task DownloadTask{headers: {X-Proxy-Key: cf-secret-abcdef0123, X-Debug: 1}, retries: 1}':
             'Could not enqueue task DownloadTask{headers: {X-Proxy-Key: [HEADER VALUE], X-Debug: [HEADER VALUE]}, retries: 1}',
         'X-Proxy-Key:\tcf-secret-abcdef0123': 'X-Proxy-Key: [HEADER VALUE]',
@@ -270,7 +293,7 @@ void main() {
       Logger('Test').severe('Error validating auxiliary endpoint', unknownHostError);
       await sut.flush();
 
-      final stored = verify(() => mockLogRepo.insertAll(captureAny())).captured.single as List<LogMessage>;
+      final stored = _stored(mockLogRepo);
       expect(
         stored.first.error,
         'ApiException 400: HTTP connection failed: GET /server/ping (Inner exception: ClientException: '
@@ -280,7 +303,7 @@ void main() {
       );
       expect(
         stored.last.error,
-        'ClientException: java.net.UnknownHostException: Unable to resolve host "[OTHER URL]": '
+        'ClientException: java.net.UnknownHostException: Unable to resolve host <name>: '
         'No address associated with hostname, uri=[OTHER URL]/api/users/me',
       );
     });
@@ -308,7 +331,7 @@ void main() {
       }
       await sut.flush();
 
-      final stored = verify(() => mockLogRepo.insertAll(captureAny())).captured.single as List<LogMessage>;
+      final stored = _stored(mockLogRepo);
       expect(stored.map((m) => m.error), [
         for (final row in rows.values) 'ClientException: $row, uri=[OTHER URL]/api/assets',
       ]);

@@ -14,10 +14,12 @@ class LogRepository {
     return true;
   }
 
-  Future<List<LogMessage>> getAll({int limit = 250}) async {
-    final query = _db.logMessageEntity.select()
-      ..orderBy([(row) => OrderingTerm.desc(row.createdAt)])
-      ..limit(limit);
+  /// The newest first; [limit] null: all
+  Future<List<LogMessage>> getAll({int? limit = 250}) async {
+    final query = _db.logMessageEntity.select()..orderBy([(row) => OrderingTerm.desc(row.createdAt)]);
+    if (limit != null) {
+      query.limit(limit);
+    }
 
     return query.map((log) => log.toDto()).get();
   }

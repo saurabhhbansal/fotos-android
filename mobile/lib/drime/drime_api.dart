@@ -105,6 +105,9 @@ class DrimeEntry {
 typedef DrimeAccount = ({int id, String email, String name});
 typedef DrimeUsage = ({int used, int total});
 
+/// What kind of thing went wrong, for the log. An error's own words can hold names out of the library.
+String errorKind(Object error) => error is DrimeException ? 'Drime ${error.status}' : '${error.runtimeType}';
+
 class DrimeException implements Exception {
   /// HTTP status; 0 when Drime could not be reached or sent something unexpected
   final int status;

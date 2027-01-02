@@ -44,10 +44,12 @@ void main() {
       );
     });
 
-    expect(
-      shared.split('\n').first,
-      endsWith('| SqliteException(2067): UNIQUE constraint failed, parameters: 14, someone@example.com |'),
-    );
+    // how the app stands comes first; what this test has no phone for is a dash
+    expect(shared, startsWith('app: –\n'));
+    final log = shared.split('== Log\n').last;
+    expect(log.split('\n').last, isEmpty);
+    // cleaned once more: lines were not always cleaned when they were stored
+    expect(log, endsWith('| SqliteException(2067): UNIQUE constraint failed, parameters: 14, <mail> |\n'));
     expect(
       shared,
       contains('| Failed to connect to old.example.net/203.0.113.9:443, uri=https://old.example.net/api |'),

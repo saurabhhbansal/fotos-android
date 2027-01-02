@@ -110,7 +110,7 @@ extension _Devices on DrimeServer {
 
   /// Other folders, other names: what is shown and what is in Drime catches up.
   void _tellDevices() {
-    unawaited(library.refresh(force: true).then((_) => _tellChange(), onError: (_) {}));
+    _later('Reading the library', library.refresh(force: true).then((_) => _tellChange()));
   }
 
   // The folder for the backup

@@ -9,6 +9,7 @@ import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/infrastructure/repositories/log.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/utils/debug_print.dart';
+import 'package:immich_mobile/utils/log_text.dart';
 import 'package:logging/logging.dart';
 import 'package:openapi/api.dart' show ApiException;
 
@@ -18,7 +19,7 @@ import 'package:openapi/api.dart' show ApiException;
 /// writes them to a persistent [LogRepository], and manages log levels via
 /// [SettingsRepository].
 class LogService {
-  static final _schemeAndHost = RegExp(r'''https?://[^\s/?#'"<>(),]*''');
+  static final _address = RegExp(r'''(https?://[^\s/?#'"<>(),]*)([^\s?#'"<>(),]*)(?:[?#][^\s'"<>(),]*)?''');
   static final _ipAddress = RegExp(
     r'\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|'
     r'\[?\b(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:)+(?::[0-9a-f]{1,4})+)(?:%\w+)?\]?',
@@ -88,17 +89,22 @@ class LogService {
     );
 
     final record = LogMessage(
-      message: _redact(r.message),
+      message: LogText.message(_redact(r.message)),
       level: r.level.toLogLevel(),
       createdAt: r.time,
       logger: r.loggerName,
-      error: r.error == null ? null : _redactError(r.error!),
-      stack: r.stackTrace == null ? null : _redact(r.stackTrace.toString()),
+      error: r.error == null ? null : LogText.error(_redactError(r.error!)),
+      stack: r.stackTrace == null ? null : LogText.stack(_redact(r.stackTrace.toString())),
     );
 
     if (_shouldBuffer) {
       _msgBuffer.add(record);
-      _flushTimer ??= Timer(const Duration(seconds: 5), () => unawaited(_flushBuffer()));
+      // what goes wrong is stored at once: the app may not live five more seconds
+      if (r.level >= Level.WARNING) {
+        unawaited(flush());
+      } else {
+        _flushTimer ??= Timer(const Duration(seconds: 5), () => unawaited(_flushBuffer()));
+      }
     } else {
       unawaited(_logRepository.insert(record));
     }
@@ -109,13 +115,15 @@ class LogService {
     Logger.root.level = level.toLevel();
   }
 
-  Future<List<LogMessage>> getMessages() async {
-    final logsFromDb = await _logRepository.getAll();
+  /// The newest first, at most [limit]; null: all that are kept
+  Future<List<LogMessage>> getMessages({int? limit = 250}) async {
+    final logsFromDb = await _logRepository.getAll(limit: limit);
     return [..._msgBuffer.reversed, ...logsFromDb];
   }
 
   String _redact(String text) {
-    var redacted = text.replaceAllMapped(_schemeAndHost, (match) => _urlLabel(Uri.tryParse(match[0]!)));
+    // an address keeps what it is and the path; what follows can hold names and keys
+    var redacted = text.replaceAllMapped(_address, (match) => '${_urlLabel(Uri.tryParse(match[1]!))}${match[2]}');
     final accessToken = _storeService.tryGet(StoreKey.accessToken);
     if (accessToken != null) {
       redacted = redacted.replaceAll(accessToken, '[ACCESS TOKEN]');

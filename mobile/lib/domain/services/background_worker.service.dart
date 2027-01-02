@@ -500,6 +500,7 @@ Future<void> backgroundSyncNativeEntrypoint() async {
 
   final drime = await DrimeService.start(isInBackground: true);
   final (dataController, apiService) = await Bootstrap.initDomain(shouldBufferLogs: false, disableStoreWatching: true);
+  drime.forwardLogs();
   await drime.attach(apiService);
   await BackgroundWorkerBgService(dataController: dataController, apiService: apiService).init();
 }

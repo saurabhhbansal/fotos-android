@@ -1,6 +1,7 @@
 package app.alextran.immich.connectivity
 
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -48,6 +49,27 @@ class ConnectivityApiImpl(context: Context, messenger: BinaryMessenger) : Connec
     isPowerSaving = ctx.getSystemService(PowerManager::class.java).isPowerSaveMode,
     isBackgroundRestricted = ctx.getSystemService(ActivityManager::class.java).isBackgroundRestricted,
   )
+
+  override fun exits(since: Long): List<AppExit> =
+    ctx.getSystemService(ActivityManager::class.java)
+      .getHistoricalProcessExitReasons(null, 0, 20)
+      .filter { it.timestamp > since && it.processName == ctx.packageName }
+      .sortedBy { it.timestamp }
+      .map { AppExit(at = it.timestamp, reason = nameOf(it.reason), note = it.description) }
+
+  private fun nameOf(reason: Int) = when (reason) {
+    ApplicationExitInfo.REASON_CRASH -> "crashed"
+    ApplicationExitInfo.REASON_CRASH_NATIVE -> "crashed in native code"
+    ApplicationExitInfo.REASON_ANR -> "did not answer"
+    ApplicationExitInfo.REASON_LOW_MEMORY -> "ended for lack of memory"
+    ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "ended for using too much"
+    ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "did not start"
+    ApplicationExitInfo.REASON_SIGNALED -> "ended by a signal"
+    ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_USER_STOPPED -> "ended by the person"
+    ApplicationExitInfo.REASON_EXIT_SELF -> "ended itself"
+    ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "ended after a permission changed"
+    else -> "ended by Android ($reason)"
+  }
 
   override fun watch() = watch.start()
 
