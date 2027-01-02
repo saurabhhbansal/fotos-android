@@ -38,4 +38,9 @@ dependencies:
 Y
 cd "$work"
 dart pub get >/dev/null
-dart run bin/main.dart
+# `compile`: only whether it still builds, which needs no account. The Android build asks that of every change.
+if [ "${1:-}" = compile ]; then
+  dart analyze --no-fatal-warnings bin lib
+else
+  dart run bin/main.dart
+fi

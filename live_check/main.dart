@@ -110,14 +110,14 @@ Future<void> _assistants(
         ),
     ],
   );
-  Future<String> export(int count, String? last) => assistants.export(
+  Future<String> export(int count, String? last) async => (await assistants.export(
     catalog(count),
     generation: count,
     now: DateTime.now(),
     app: 'check',
     last: last,
     picture: null,
-  );
+  )).print;
   Future<List<DrimeEntry>> lists() async => [
     for (final entry in await api.children(assistants.folder))
       if (!entry.isFolder) entry,
