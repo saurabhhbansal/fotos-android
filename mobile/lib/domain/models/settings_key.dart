@@ -61,7 +61,6 @@ enum SettingsKey<T> {
 
   // Cleanup
   cleanupKeepFavorites<bool>(),
-  cleanupSmallCopies<bool>(),
   cleanupKeepMediaType<AssetKeepType>(codec: EnumCodec(AssetKeepType.values)),
   cleanupKeepAlbumIds<List<String>>(codec: ListCodec(PrimitiveCodec.string)),
   cleanupCutoffDaysAgo<int>(),

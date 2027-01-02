@@ -55,7 +55,12 @@ class SaveSharedService {
           already += 1;
           continue;
         }
-        final id = await _store(file.path, photo.name, photo.createdAt.millisecondsSinceEpoch, BackupScope.savedFolder);
+        final id = await _store(
+          file.path,
+          photo.name,
+          photo.createdAt.millisecondsSinceEpoch,
+          'DCIM/${BackupScope.savedFolder}',
+        );
         id == null ? failed += 1 : saved += 1;
       } catch (error, stack) {
         _log.warning('A photo of a shared album was not saved', error, stack);

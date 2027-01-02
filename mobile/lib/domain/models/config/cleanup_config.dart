@@ -9,7 +9,6 @@ abstract class CleanupConfig with _$CleanupConfig {
     @Default(true) bool keepFavorites,
 
     /// A small copy of a photo stays on the phone when the original is removed.
-    @Default(true) bool smallCopies,
     @Default(AssetKeepType.none) AssetKeepType keepMediaType,
     @Default([]) List<String> keepAlbumIds,
 

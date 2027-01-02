@@ -181,7 +181,6 @@ class OptimizeStorage {
     var bytes = 0;
     final (:deleted, kept: _) = await _cleanup.removeProven(
       still,
-      smallCopies: _config().smallCopies,
       onFreed: (size) => bytes += size,
     );
     if (deleted > 0) {

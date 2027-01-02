@@ -151,8 +151,17 @@ def shot(name):
     path.with_suffix('.txt').write_text('\n'.join(f'{box} {label}' for label, box, _ in nodes() if label))
 
 
+def camera_files():
+    return [name.strip() for name in shell('ls /sdcard/DCIM/Camera').splitlines()]
+
+
 def on_phone():
-    return {name for name in shell('ls /sdcard/DCIM/Camera').split() if name.startswith('PXL_')}
+    """The originals in the camera folder; small copies of freed photos lie there too"""
+    return {name for name in camera_files() if name.startswith('PXL_') and 'Drime preview' not in name}
+
+
+def small_copy_in_camera(name):
+    return f'{name.rsplit(".", 1)[0]} (Drime preview).jpg' in camera_files()
 
 
 def backed_up():
@@ -415,7 +424,7 @@ def edit():
     # the first time the app says why Android asks about the original
     tap('^Continue$', 30)
     check('the original leaves the gallery', until(lambda: 'PXL_0005.jpg' not in on_phone(), 40), ' '.join(sorted(on_phone())))
-    check('the edited photo takes its place there', until(lambda: 'PXL_0005' in shell('ls "/sdcard/DCIM/Fotos previews"'), 20))
+    check('the edited photo takes its place there', until(lambda: small_copy_in_camera('PXL_0005.jpg'), 20), ' '.join(camera_files()))
     files = lambda: [f['path'] for f in drime()['files'] if not f['trashed'] and 'PXL_0005' in f['path']]
     check('the edited picture lies in Drime, beside the original', until(lambda: len(files()) == 2, 40), ' '.join(files()))
     time.sleep(4)
@@ -483,6 +492,7 @@ def free_up():
     press(seek('^Continue', 4))
     time.sleep(5)
     shot('free-up-found')
+    before = on_phone()
     press(seek('^Move to device trash', 4))
     time.sleep(2)
     shot('free-up-asks')
@@ -494,6 +504,8 @@ def free_up():
     left = on_phone()
     check('the photo whose copy is damaged stays', 'PXL_0001.jpg' in left, ' '.join(left))
     check('the others leave the phone', left <= {'PXL_0001.jpg'}, ' '.join(left))
+    without = [name for name in before - left if name.endswith('.jpg') and not small_copy_in_camera(name)]
+    check('a small copy of each takes its place, in the same folder', not without, ' '.join(without))
     tap('^OK$|^Done$|^Close$|^Great', 5)
 
 

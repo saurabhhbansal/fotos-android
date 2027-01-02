@@ -12,7 +12,6 @@ import 'package:immich_mobile/presentation/actions/remove_from_phone.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
 import 'package:immich_mobile/providers/routes.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
@@ -435,14 +434,7 @@ class CleanupLocalAction extends AssetActionBuilder {
         return;
       }
 
-      var (:deleted, :kept) = open.isEmpty
-          ? (deleted: 0, kept: 0)
-          : await removeFromPhone(
-              context,
-              ref,
-              open,
-              smallCopies: ref.read(settingsProvider).appConfig.cleanup.smallCopies,
-            );
+      var (:deleted, :kept) = open.isEmpty ? (deleted: 0, kept: 0) : await removeFromPhone(context, ref, open);
       if (hidden.isNotEmpty && context.mounted) {
         final result = await removeFromPhone(context, ref, hidden, trash: false);
         (deleted, kept) = (deleted + result.deleted, kept + result.kept);
