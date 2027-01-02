@@ -3,6 +3,7 @@ import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/data_controller.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/log.service.dart';
+import 'package:immich_mobile/domain/services/small_copy_index.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -48,6 +49,11 @@ abstract final class Bootstrap {
     );
 
     final settingsRepo = await SettingsRepository.ensureInitialized(dataController.db);
+
+    // only the app itself draws pictures, and it is the one that watches the database
+    if (!disableStoreWatching) {
+      await SmallCopyIndex.instance.watch(dataController.db.freedAssetRepository.watchCopies());
+    }
 
     // TODO(rewrite): This is bad DB coupling and should be removed
     final endpoint = Store.tryGet(StoreKey.serverEndpoint);

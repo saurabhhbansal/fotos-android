@@ -26,7 +26,7 @@ void main() {
     exact = {};
     when(() => localAssets.getFavorites(any())).thenAnswer((_) async => const {});
     when(() => storage.getFileForAsset(any())).thenAnswer((call) async => File('/${call.positionalArguments.first}'));
-    when(() => service.prove(any())).thenAnswer(
+    when(() => service.prove(any(), readBack: any(named: 'readBack'))).thenAnswer(
       (call) => Stream.fromIterable([
         for (final MapEntry(:key, :value)
             in (call.positionalArguments.first as Map<String, String>).entries.toList().reversed)
@@ -126,7 +126,7 @@ void main() {
     exact = {for (final id in ids) '/$id'};
 
     expect((await sut.proven(ids)).keys, ids);
-    verify(() => service.prove(any())).called(3);
+    verify(() => service.prove(any(), readBack: any(named: 'readBack'))).called(3);
   });
 
   test('a favorite stays until Drime knows that it is one', () async {

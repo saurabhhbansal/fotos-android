@@ -28,6 +28,7 @@ import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/featured_rules.dart';
 import 'package:immich_mobile/drime/gallery_hearts.dart';
 import 'package:immich_mobile/drime/memory_rules.dart';
+import 'package:immich_mobile/drime/preview_cache.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/shared_hidden.dart';
 import 'package:immich_mobile/drime/shared_notes.dart';
@@ -153,14 +154,35 @@ class DrimeServer {
     this.places,
     this.videoPicture,
     this.edit,
+    this.shrink,
     this.smart,
     this.agents,
-    Future<bool> Function()? isFree,
+    this.isFree = _never,
     this.heartbeat = const Duration(seconds: 10),
     this.retryPause = const Duration(seconds: 2),
-  }) : details = DrimeDetailsStore(api, library, directory: directory, isFree: isFree ?? () async => false),
+  }) : details = DrimeDetailsStore(api, library, directory: directory, isFree: isFree),
        shared = SharedAlbums(api.personal, library, directory: directory),
        hearts = GalleryHearts(library, directory);
+
+  /// Writes a JPEG of the picture file [original] to [path], no larger than [edge] on either side. null: the phone can't.
+  final Future<bool> Function(String original, String path, int edge)? shrink;
+
+  /// The longer side of the picture that the large view shows of a photo that is only in Drime
+  static const previewEdge = 2048;
+
+  /// Originals up to this size are as good as a preview
+  static const _smallOriginal = 1 << 20;
+
+  late final PreviewCache previews = PreviewCache(Directory('${directory.path}/previews'));
+  final Map<int, Future<File?>> _shrinking = {};
+
+  /// Those no picture can be made of, so that they are not loaded for it again
+  final Set<int> _unshrinkable = {};
+
+  /// Whether the connection costs nothing (Wi-Fi)
+  final Future<bool> Function() isFree;
+
+  static Future<bool> _never() async => false;
 
   /// Between two tries to trade the code of a sign-in for the tokens
   final Duration retryPause;
@@ -1177,6 +1199,7 @@ class DrimeServer {
     // reads them now and then; what is new comes with the next sync
     _later('Reading shared albums', shared.refresh());
     _later('Tidying hidden pictures', _tidyHiddenPictures());
+    _later('Tidying previews', _tidyPreviews());
     final strangers = {for (final stranger in _strangers()) stranger['id']! as String: stranger}..remove(owner);
     // before the photos and albums that belong to them
     for (final stranger in strangers.values) {
@@ -1420,6 +1443,16 @@ class DrimeServer {
     }
   }
 
+  /// Removes those of photos that are gone for good
+  Future<void> _tidyPreviews() async {
+    if (library.isKnown) {
+      await previews.removeWhere((name) {
+        final id = int.tryParse(name.split('-').first);
+        return id == null || library.item(id) == null;
+      });
+    }
+  }
+
   Future<void> _picture(HttpRequest request, int id, DrimeEntry entry) async {
     final large = request.uri.queryParameters['size'] != 'thumbnail';
     if (request.uri.queryParameters['edited'] != 'false') {
@@ -1428,6 +1461,9 @@ class DrimeServer {
       }
     }
     if (large && !DrimeMedia.isVideo(entry)) {
+      if (request.uri.queryParameters['size'] == 'preview' && await _preview(request, entry)) {
+        return;
+      }
       return _original(request, id);
     }
     final path = entry.thumbnail;
@@ -1531,6 +1567,9 @@ class DrimeServer {
     if (_pictures.existsSync()) {
       await _pictures.delete(recursive: true);
     }
+    _shrinking.clear();
+    _unshrinkable.clear();
+    await previews.clear();
   }
 
   /// The address of an original, for those who know the [secret]
@@ -1548,7 +1587,62 @@ class DrimeServer {
     }
     final reply = await api.download(entry.hash, range: request.headers.value(HttpHeaders.rangeHeader));
     // Drime calls everything application/octet-stream
-    return _pass(request, reply, cache: true, type: entry.mime ?? DrimeMedia.mime(entry.name));
+    return _pass(request, reply, cache: !_isLargePhoto(entry), type: entry.mime ?? DrimeMedia.mime(entry.name));
+  }
+
+  /// A photo whose original would push many small pictures out of the app's cache
+  static bool _isLargePhoto(DrimeEntry entry) =>
+      entry.size > _smallOriginal &&
+      !DrimeMedia.isVideo(entry) &&
+      // a preview stands still
+      !const {'gif', 'webp'}.contains(DrimeApi.extension(entry.name));
+
+  /// Answers with the preview of a large photo, making it first. false: there is none, and the original has to do.
+  Future<bool> _preview(HttpRequest request, DrimeEntry entry) async {
+    if (shrink == null || !_isLargePhoto(entry) || _unshrinkable.contains(entry.id)) {
+      return false;
+    }
+    // (another size is another content)
+    final name = '${entry.id}-${entry.size}';
+    final file =
+        await previews.get(name) ??
+        // (removeWhere: remove would hand back this very future, which would then wait for itself)
+        await (_shrinking[entry.id] ??= _makePreview(
+          entry,
+          name,
+        ).whenComplete(() => _shrinking.removeWhere((id, _) => id == entry.id)));
+    if (file == null) {
+      return false;
+    }
+    // kept here, not a second time in the app's cache
+    request.response.headers
+      ..set(HttpHeaders.contentTypeHeader, 'image/jpeg')
+      ..set(HttpHeaders.cacheControlHeader, 'no-store')
+      ..contentLength = await file.length();
+    await request.response.addStream(file.openRead());
+    await request.response.close();
+    return true;
+  }
+
+  Future<File?> _makePreview(DrimeEntry entry, String name) async {
+    final original = File('${previews.directory.path}/$name.original');
+    try {
+      await previews.directory.create(recursive: true);
+      final reply = await api.download(entry.hash);
+      await reply.pipe(original.openWrite());
+      final file = await previews.put(name, (path) => shrink!(original.path, path, previewEdge));
+      if (file == null) {
+        _unshrinkable.add(entry.id);
+      }
+      return file;
+    } on FileSystemException {
+      // no room for it
+      return null;
+    } finally {
+      if (original.existsSync()) {
+        await original.delete();
+      }
+    }
   }
 
   static Future<void> _pass(HttpRequest request, HttpClientResponse from, {required bool cache, String? type}) async {
@@ -1578,7 +1672,9 @@ class DrimeServer {
   /// tells several files of one photo apart. The answer is a line per
   /// file, `id` and `proven`, and `sha256` of what is. Whatever fails counts as not proven.
   Future<void> _prove(HttpRequest request) async {
-    final files = ((await _body(request))['files'] as Map? ?? const {}).cast<String, String>().entries.toList();
+    final body = await _body(request);
+    final files = (body['files'] as Map? ?? const {}).cast<String, String>().entries.toList();
+    final readBack = body['readBack'] == true && await isFree();
     final response = request.response
       ..statusCode = HttpStatus.ok
       ..bufferOutput = false
@@ -1591,7 +1687,7 @@ class DrimeServer {
         String? hash;
         try {
           final entry = _entryId(id.split('#').first);
-          hash = entry == null ? null : await library.proof(entry, File(path));
+          hash = entry == null ? null : await library.proof(entry, File(path), readBack: readBack);
         } on Exception {
           hash = null;
         }
