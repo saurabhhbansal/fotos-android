@@ -75,8 +75,8 @@ class AgentRow {
   final List<String> labels;
   final String text;
 
-  /// The file in Drime, and the motion of a Live Photo
-  final AgentStored original;
+  /// The file in Drime, and the motion of a Live Photo. null: it is only on this phone, not backed up yet.
+  final AgentStored? original;
   final AgentStored? motion;
 
   /// The photo with its edit, as Drime has it
@@ -96,7 +96,7 @@ class AgentRow {
     required this.offset,
     required this.name,
     required this.size,
-    required this.original,
+    this.original,
     this.width = 0,
     this.height = 0,
     this.duration,
@@ -115,6 +115,8 @@ class AgentRow {
     this.isStale = false,
     this.version = '1',
   });
+
+  bool get isBackedUp => original != null;
 }
 
 typedef AgentGroup = ({String id, String name, Set<String> items});
@@ -221,7 +223,7 @@ class AgentCatalog {
     'people': ?_peopleOf[row.id],
     // "drime" would mean that it can't be in an album
     'where': row.isOnPhone ? 'phone' : 'freed',
-    'backed_up': true,
+    'backed_up': row.isBackedUp,
     if (sharing.locations && row.latitude != null && row.longitude != null) ...{
       'lat': row.latitude,
       'lon': row.longitude,
@@ -229,7 +231,7 @@ class AgentCatalog {
     'unknown_faces': ?unknown[row.id],
   };
 
-  Map<String, Object?> _files(AgentRow row) {
+  Map<String, Object?> _files(AgentRow row, AgentStored original) {
     Map<String, Object?> file(AgentStored stored) => {
       'hash': stored.hash,
       'name': stored.name,
@@ -237,7 +239,7 @@ class AgentCatalog {
       'mime': stored.mime,
     };
     return {
-      'original': file(row.original),
+      'original': file(original),
       if (row.motion case final motion?) 'live': file(motion),
       if (row.edited case final edited?) 'current': file(edited),
       if (row.isStale) 'stale': true,
@@ -277,7 +279,10 @@ class AgentCatalog {
       if (shown.isNotEmpty) 'pictures': AgentDraft('pictures', slice.key, {'pictures': shown}),
       if (sharing.originals)
         'files': AgentDraft('files', slice.key, {
-          'files': {for (final row in slice.rows) row.id: _files(row)},
+          'files': {
+            for (final row in slice.rows)
+              if (row.original case final original?) row.id: _files(row, original),
+          },
         }),
     };
   }
@@ -392,7 +397,7 @@ class AgentCatalog {
       'videos': rows.where((row) => row.isVideo).length,
       'live_photos': rows.where((row) => row.isLive).length,
       'favorites': rows.where((row) => row.isFavorite).length,
-      'backed_up': rows.length,
+      'backed_up': rows.where((row) => row.isBackedUp).length,
       if (rows.isNotEmpty) ...{'oldest': _time(rows.first), 'newest': _time(rows.last)},
       'per_year': years,
       'phone': part((row) => row.isOnPhone),
@@ -402,7 +407,7 @@ class AgentCatalog {
       'video': part((row) => row.isVideo),
       'screenshot': part((row) => row.kinds.contains('screenshot')),
       'in_drime': part((_) => true),
-      'can_be_freed': part((row) => row.isOnPhone),
+      'can_be_freed': part((row) => row.isOnPhone && row.isBackedUp),
     };
   }
 

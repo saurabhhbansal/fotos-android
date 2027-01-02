@@ -582,11 +582,17 @@ class DrimeLibrary {
     if (known != null && !known.isTrashed) {
       return known.copyOf ?? id;
     }
+    return withContent(set.hashOf(id) ?? entry(id)?.fileHash)?.entry.id ?? id;
+  }
+
+  /// The photo with this content (its SHA-256, in hex) that is not deleted
+  DrimeItem? withContent(String? hash) {
     final byContent = _byContent ??= {
       for (final item in items.reversed)
         if (!item.isTrashed && !item.isMotion) ?item.entry.fileHash: item.entry.id,
     };
-    return byContent[set.hashOf(id) ?? entry(id)?.fileHash] ?? id;
+    final id = byContent[hash];
+    return id == null ? null : file(id);
   }
 
   /// The photos in an album or stack. What was said last about a photo counts, under whichever number.

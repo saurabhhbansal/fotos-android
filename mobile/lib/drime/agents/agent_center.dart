@@ -305,7 +305,7 @@ class AgentCenter {
     'lastExport': _lastExport?.toUtc().toIso8601String(),
     'requests': [
       for (final request in _state.requests)
-        {...request.toJson(), 'id': request.id, 'items': request.items.where(host.exists).toList()},
+        {...request.toJson(), 'id': request.id, 'items': request.items.map(host.current).nonNulls.toList()},
     ],
     'history': [
       for (final batch in _state.batches.reversed)
@@ -1126,7 +1126,7 @@ class AgentCenter {
       now: now(),
       app: app,
       last: _fingerprint,
-      picture: withPictures ? (item) async => host.exists(item) ? await host.picture(item) : null : null,
+      picture: withPictures ? host.picture : null,
     );
     _fingerprint = print;
     _lastExport = now();

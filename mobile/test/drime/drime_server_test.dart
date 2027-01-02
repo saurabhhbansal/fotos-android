@@ -3126,6 +3126,25 @@ void main() {
     late FakeLooker eyes;
     late SmartIndex index;
 
+    PhonePhoto here(int first) => (
+      id: '$first',
+      checksum: base64Encode(sha256.convert([first, 9, 9]).bytes),
+      name: 'here$first.jpg',
+      size: 3,
+      isVideo: false,
+      taken: DateTime.utc(2026, 12, 20, first),
+      latitude: null,
+      longitude: null,
+      folder: 'Camera',
+      width: 300,
+      height: 400,
+      length: null,
+      isFavorite: false,
+      isLive: false,
+      isExcluded: false,
+      camera: null,
+    );
+
     setUp(() async {
       eyes = looker = FakeLooker();
       isFree = true;
@@ -3450,25 +3469,49 @@ void main() {
       expect((features?.smartSearch, features?.facialRecognition, features?.ocr), (true, true, true));
     });
 
-    test('photos that are only on the phone are found too, and not looked at again once they are backed up', () async {
-      PhonePhoto here(int first) => (
-        id: '$first',
-        checksum: base64Encode(sha256.convert([first, 9, 9]).bytes),
-        name: 'here$first.jpg',
-        size: 3,
-        isVideo: false,
-        taken: DateTime.utc(2026, 12, 20, first),
-        latitude: null,
-        longitude: null,
-        folder: 'Camera',
-        width: 300,
-        height: 400,
-        length: null,
-        isFavorite: false,
-        isLive: false,
-        isExcluded: false,
-        camera: null,
+    test('assistants see photos that are only on the phone, and are not told they are backed up', () async {
+      final host = server.agentHost;
+      Future<AgentCatalog> catalog() async => (await host.catalog(const AgentSharing(pictures: 100), {}))!;
+      Future<(Object?, Object?)> totals() async {
+        final all = await catalog();
+        final index = all.index(generation: 1, now: now, app: 'test')['totals']! as Map;
+        return (index['items'], index['backed_up']);
+      }
+
+      phone.only = [here(11)];
+      await look();
+      final name = 'l${sha256.convert([11, 9, 9])}';
+      final row = (await catalog()).rows.singleWhere((row) => row.id == name);
+      expect((row.isOnPhone, row.isBackedUp), (true, false));
+      expect(await totals(), (7, 6));
+      expect(host.visible, contains(name));
+      expect(await host.picture(name), isNotNull);
+      // nothing can be changed on it yet
+      expect((host.current(name), host.isOnlyOnPhone(name)), (null, true));
+
+      // backed up: it has the name of its file now, and the one from before still works
+      final folder = drime.files.values.firstWhere((file) => file.folder && file.name == 'iPhone');
+      final file = drime.file('here11.jpg', folder, [11, 9, 9], pictured: true)..metadata = null;
+      now = now.add(const Duration(hours: 1));
+      await look();
+      final ids = (await catalog()).rows.map((row) => row.id);
+      expect(ids, contains('p${file.id}'));
+      expect(ids, isNot(contains(name)));
+      expect(await totals(), (7, 7));
+      expect(host.visible, contains(name));
+      expect((host.current(name), host.isOnlyOnPhone(name)), ('p${file.id}', false));
+
+      await api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(
+          ids: [DrimeServer.assetId(file.id)],
+          visibility: const Optional.present(openapi.AssetVisibility.locked),
+        ),
       );
+      expect(host.visible, isNot(contains(name)));
+      expect((host.current(name), host.isOnlyOnPhone(name)), (null, false));
+    });
+
+    test('photos that are only on the phone are found too, and not looked at again once they are backed up', () async {
       eyes.pictures[11] = seen(kind: 11, faces: [seenFace(1, seed: 11)], text: ['Parking level 7']);
       eyes.pictures[12] = seen(kind: 5);
       phone.only = [here(11), here(12)];
