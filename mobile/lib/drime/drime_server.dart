@@ -476,10 +476,10 @@ class DrimeServer {
         return _reply(request, const <String, Object?>{});
       case 'POST /api/drime/unsent':
         // before somebody signs out: is there anything Drime doesn't have, also after one more try?
-        if (library.hasUnsent) {
+        if (_hasUnsent) {
           await _sendRest();
         }
-        return _reply(request, {'unsent': library.hasUnsent});
+        return _reply(request, {'unsent': _hasUnsent});
       case 'POST /api/drime/hearts':
         final body = await _body(request);
         if (body['wrote'] case final Map wrote) {
@@ -1001,8 +1001,14 @@ class DrimeServer {
     }
   }
 
-  /// Albums, captions and what is hidden, as far as Drime does not have them yet
-  Future<void> _sendRest() => library.share().timeout(const Duration(seconds: 5), onTimeout: () {}).catchError((_) {});
+  bool get _hasUnsent => library.hasUnsent || shared.hasUnsent;
+
+  /// Albums, captions and what is hidden, also in shared albums, as far as Drime does not have them yet
+  Future<void> _sendRest() async {
+    Future<void> attempt(Future<void> sending) =>
+        sending.timeout(const Duration(seconds: 5), onTimeout: () {}).catchError((_) {});
+    await Future.wait([attempt(library.share()), if (shared.hasUnsent) attempt(shared.shareHidden())]);
+  }
 
   /// Signs this phone out, at Drime as well. The other devices of the account stay signed in.
   Future<void> _forget() async {

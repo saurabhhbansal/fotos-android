@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
@@ -65,5 +67,40 @@ void main() {
     ]);
 
     expect(hidden.hides(file(7, 'a.jpg')), isTrue);
+  });
+
+  group('a photo that Drime does not have yet', () {
+    final sha = 'ab' * 32;
+    DrimeCopy copy(Map<String, dynamic> json, {int id = 1}) => (id: id, written: id.toDouble(), json: json);
+    bool hides(DrimeHidden hidden) => (jsonDecode(jsonEncode(hidden.toJson()))['hashes'] as List).contains(sha);
+
+    test('stays shown after it was hidden and shown again, also beside an older list', () {
+      final hidden = DrimeHidden()..setHash(sha, true, noon);
+      final older = jsonDecode(jsonEncode(hidden.toJson())) as Map<String, dynamic>;
+      expect(hides(DrimeHidden.read([copy(older)])), isTrue);
+
+      hidden.setHash(sha, false, noon.add(const Duration(minutes: 1)));
+      final newer = jsonDecode(jsonEncode(hidden.toJson())) as Map<String, dynamic>;
+      for (final copies in [
+        [copy(newer)],
+        [copy(older), copy(newer, id: 2)],
+        [copy(newer), copy(older, id: 2)],
+      ]) {
+        expect(hides(DrimeHidden.read(copies)), isFalse);
+      }
+    });
+
+    test('stays hidden when the list is of a version that does not say since when', () {
+      final hidden = DrimeHidden.read([
+        copy({
+          'version': 2,
+          'hashes': [sha],
+          'marks': <Object>[],
+        }),
+      ]);
+
+      expect(hides(hidden), isTrue);
+      expect(hides(DrimeHidden.read([copy(hidden.toJson())])), isTrue);
+    });
   });
 }

@@ -6,6 +6,7 @@ import 'package:immich_mobile/domain/services/optimize_storage.service.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
+import 'package:immich_mobile/providers/gallery_permission.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
@@ -30,6 +31,8 @@ class PhoneUpkeep {
   PhoneUpkeep(this._ref);
 
   Future<void> run() async {
+    // (first: all that follows relies on the records of what left)
+    await _try('removals that broke off', () => _ref.read(cleanupServiceProvider).settle());
     ({Set<String> gone, bool knowsAll})? gone;
     if (DrimeService.isRunning) {
       final freed = _ref.read(driftProvider).freedAssetRepository;
@@ -79,7 +82,9 @@ class PhoneUpkeep {
   }
 
   Future<void> _makeMissingCopies() async {
-    if (DrimeService.isRunning && await _isUnmetered()) {
+    // (a photo that the app may not see can still be there)
+    final access = await _ref.read(galleryPermissionNotifier.notifier).getGalleryPermissionStatus();
+    if (access == .granted && DrimeService.isRunning && await _isUnmetered()) {
       await _ref.read(cleanupServiceProvider).makeMissingCopies();
     }
   }

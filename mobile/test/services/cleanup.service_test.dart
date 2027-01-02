@@ -185,6 +185,25 @@ void main() {
       ]);
     });
 
+    test('when Android fails in between, the records stay until the photos were looked at again', () async {
+      answer(['a']);
+      when(() => freed.addAhead(any(), hidden: any(named: 'hidden'))).thenAnswer((_) async => {'a'});
+      final left = <String>[];
+      when(
+        () => freed.dropStillHere(except: any(named: 'except')),
+      ).thenAnswer((call) async => left.add('${call.namedArguments[#except]}'));
+      when(() => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash'))).thenAnswer((_) async {
+        // (the app comes to the front while Android asks)
+        await sut.settle();
+        throw Exception('gone');
+      });
+
+      await expectLater(sut.removeStoredInDrime(['a']), throwsException);
+      verifyNever(() => freed.remove(any()));
+      await sut.settle();
+      expect(left, ['{a}', '{}']);
+    });
+
     test('removes only what Drime confirmed', () async {
       answer(['a', 'c']);
 
@@ -574,7 +593,7 @@ void main() {
 
     test('makes the small copies that are missing, and gives up when it keeps failing', () async {
       final due = [
-        for (final id in ['a', 'offline', 'offline', 'offline', 'b']) taken(id, .smallCopy),
+        for (final id in ['c', 'a', 'offline', 'offline', 'offline', 'b']) taken(id, .smallCopy),
       ];
       final copy = (
         file: File('/nowhere/copy'),
@@ -583,6 +602,20 @@ void main() {
         folder: 'DCIM/Camera',
       );
       when(freed.getCopyDue).thenAnswer((_) async => due);
+      // (the app ended before it could note that this one has its copy)
+      final noted = FreedAsset(
+        id: 'copy:80',
+        remoteId: 'rc',
+        checksum: 'c',
+        name: 'c.jpg',
+        takenAt: DateTime(2026),
+        copyId: '80',
+        copySize: 5,
+      );
+      when(
+        () => smallCopies.look(any()),
+      ).thenAnswer((_) async => (copies: [(asset: noted, state: SmallCopyState.own)], unclear: const <String>{}));
+      when(() => freed.remove(any())).thenAnswer((_) async {});
       when(
         () => smallCopies.ofEdited(
           any(),
@@ -595,7 +628,11 @@ void main() {
       when(() => smallCopies.keep(copy)).thenAnswer((_) async => (id: '70', size: 1));
 
       await sut.makeMissingCopies();
-      verify(() => freed.setCopy('a', (id: '70', size: 1))).called(1);
+      verifyInOrder([
+        () => freed.remove(['copy:80']),
+        () => freed.setCopy('c', (id: '80', size: 5)),
+        () => freed.setCopy('a', (id: '70', size: 1)),
+      ]);
       verifyNever(
         () => smallCopies.ofEdited(
           any(),

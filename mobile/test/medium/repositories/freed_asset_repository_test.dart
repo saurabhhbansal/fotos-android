@@ -101,6 +101,28 @@ void main() {
     expect(await sut.get(['r2']), isEmpty);
   });
 
+  test('a removal that never happened is no removal, also once the photo is deleted by hand', () async {
+    await ctx.newUser(id: 'me');
+    for (final id in ['stays', 'went', 'asked', 'copied']) {
+      await ctx.newRemoteAsset(id: 'r $id', ownerId: 'me');
+      await ctx.newLocalAsset(id: id, checksum: id);
+      await sut.addAhead([
+        for (final record in await sut.describe({id: 'r $id'})) record.withCopyDue(),
+      ]);
+    }
+    await sut.setCopy('copied', (id: '70', size: 1));
+    await ctx.db.localAssetRepository.deleteAssets(['went']);
+
+    // the next start, while Android asks about another one
+    await sut.dropStillHere(except: {'asked'});
+    expect(await sut.getOriginalsTaken(), {'r went', 'r asked', 'r copied'});
+
+    // weeks later the person deletes them in the gallery
+    await ctx.db.localAssetRepository.deleteAssets(['stays']);
+    expect((await sut.getCopyDue()).map((asset) => asset.id), ['went']);
+    expect(await sut.countAway(), 1);
+  });
+
   test('tells which originals are only in Drime', () async {
     await ctx.newUser(id: 'me');
     for (final (id, isLocked) in [('a', false), ('b', false), ('c', true)]) {

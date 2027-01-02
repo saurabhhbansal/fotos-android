@@ -20,6 +20,9 @@ class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepos
   /// The start of the IDs of pictures of an edit that are kept beside an original which is on the phone
   static const editPrefix = 'edit:';
 
+  /// The start of the IDs of small copies that were found without a record of what left
+  static const copyPrefix = 'copy:';
+
   /// How long Free Up Space leaves alone what came back from Drime, or was changed since (`SaveToDevice.rest`)
   static const rest = Duration(days: 7);
 
@@ -92,6 +95,26 @@ class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepos
     for (final slice in ids.slices(kDriftMaxChunk)) {
       final query = _db.freedAssetEntity.delete()..where((row) => _isMine(row.accountId) & row.id.isIn(slice));
       await query.go();
+    }
+  }
+
+  /// Forgets records of files that are still on this phone, or back in it, and have no small copy. [except]: those that are
+  /// about to leave. Whoever is signed in: what is here did not leave.
+  Future<void> dropStillHere({Set<String> except = const {}}) async {
+    final (freed, local) = (_db.freedAssetEntity, _db.localAssetEntity);
+    final query = freed.selectOnly(distinct: true)
+      ..addColumns([freed.id])
+      ..where(
+        freed.copyId.isNull() &
+            existsQuery(
+              local.selectOnly()
+                ..addColumns([local.id])
+                ..where(local.id.equalsExp(freed.id)),
+            ),
+      );
+    final here = (await query.map((row) => row.read(freed.id)!).get()).toSet().difference(except);
+    for (final slice in here.slices(kDriftMaxChunk)) {
+      await (freed.delete()..where((row) => row.copyId.isNull() & row.id.isIn(slice))).go();
     }
   }
 
