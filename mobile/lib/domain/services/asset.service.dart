@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
-import 'package:immich_mobile/domain/models/asset_edit.model.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/phone_details.dart';
@@ -328,14 +327,6 @@ class AssetService {
 
     await _apiRepository.delete(remoteIds, true);
     await _remoteRepository.deleteAssets(remoteIds);
-  }
-
-  Future<void> applyEdits(String remoteId, List<AssetEdit> edits) async {
-    if (edits.isEmpty) {
-      await _apiRepository.removeEdits(remoteId);
-    } else {
-      await _apiRepository.editAsset(remoteId, edits);
-    }
   }
 
   Future<int> deleteLocal(List<String> localIds, {bool trash = true}) async {
