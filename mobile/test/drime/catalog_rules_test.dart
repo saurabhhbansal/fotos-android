@@ -72,7 +72,11 @@ void main() {
     expect(of(file(2, 'IMG_1234.MOV', null, folder: 'Other')), isNull);
     // a picture and its edit, each with its motion; a copy of the motion in another folder is no video either
     final pairs = CatalogRules.pairMotions(
-      [file(4, 'IMG_E1234.MOV', 0), file(3, 'IMG_1234.MOV', 0), file(5, 'IMG_1234.MOV', 0, folder: 'Album')],
+      [
+        file(4, 'IMG_E1234.MOV', 0),
+        file(3, 'IMG_1234.MOV', 0),
+        file(5, 'IMG_1234.MOV', 0, folder: 'Album'),
+      ],
       [picture, file(2, 'IMG_E1234.JPG', 0)],
     );
     expect(pairs.pictureOf, {3: 1, 4: 2, 5: 1});
