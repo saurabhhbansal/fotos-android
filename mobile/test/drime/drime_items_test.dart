@@ -49,4 +49,21 @@ void main() {
     expect(DrimeMedia.isVideo(file(1, 'a.MTS', type: 'text')), isTrue);
     expect(DrimeMedia.isMedia(file(1, 'notes.txt', type: 'text')), isFalse);
   });
+
+  test('a mark of the hidden list that cannot be read does not take the others with it', () {
+    final hidden = DrimeHidden.read([
+      (
+        id: 1,
+        written: 1,
+        json: {
+          'marks': [
+            {'e': 'seven', 't': 'now'},
+            {'e': 7, 't': 2, 's': 12},
+          ],
+        },
+      ),
+    ]);
+
+    expect(hidden.hides(file(7, 'a.jpg')), isTrue);
+  });
 }
