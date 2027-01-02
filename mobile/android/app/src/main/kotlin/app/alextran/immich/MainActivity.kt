@@ -50,7 +50,7 @@ class MainActivity : FlutterFragmentActivity() {
   companion object {
     fun registerPlugins(ctx: Context, flutterEngine: FlutterEngine) {
       HttpClientManager.initialize(ctx)
-      NativeVideoPlayerPlugin.dataSourceFactory = HttpClientManager::createDataSourceFactory
+      NativeVideoPlayerPlugin.dataSourceFactory = { HttpClientManager.createDataSourceFactory() }
       flutterEngine.plugins.add(NetworkApiPlugin())
 
       val messenger = flutterEngine.dartExecutor.binaryMessenger
@@ -66,7 +66,7 @@ class MainActivity : FlutterFragmentActivity() {
       NativeSyncApi.setUp(messenger, nativeSyncApiImpl)
       PermissionApi.setUp(messenger, permissionApiImpl)
       LocalImageApi.setUp(messenger, LocalImagesImpl(ctx))
-      RemoteImageApi.setUp(messenger, RemoteImagesImpl(ctx))
+      RemoteImageApi.setUp(messenger, RemoteImagesImpl())
       SmartApi.setUp(messenger, SmartApiImpl(ctx))
       PlaybackApi.setUp(messenger, PlaybackApiImpl(ctx, messenger))
 

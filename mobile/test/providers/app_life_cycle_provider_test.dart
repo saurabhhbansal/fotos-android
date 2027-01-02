@@ -35,7 +35,6 @@ class TestAuthNotifier extends AuthNotifier {
   TestAuthNotifier(Ref ref)
     : super(
         MockAuthService(),
-        MockApiService(),
         MockUserService(),
         MockSecureStorageService(),
         MockWidgetService(),

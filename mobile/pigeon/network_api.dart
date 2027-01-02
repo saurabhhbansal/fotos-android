@@ -1,21 +1,5 @@
 import 'package:pigeon/pigeon.dart';
 
-class ClientCertData {
-  Uint8List data;
-  String password;
-
-  ClientCertData(this.data, this.password);
-}
-
-class ClientCertPrompt {
-  String title;
-  String message;
-  String cancel;
-  String confirm;
-
-  ClientCertPrompt(this.title, this.message, this.cancel, this.confirm);
-}
-
 @ConfigurePigeon(
   PigeonOptions(
     dartOut: 'lib/platform/network_api.g.dart',
@@ -28,20 +12,9 @@ class ClientCertPrompt {
 )
 @HostApi()
 abstract class NetworkApi {
-  @async
-  void addCertificate(ClientCertData clientData);
-
-  @async
-  void selectCertificate(ClientCertPrompt promptText);
-
-  @async
-  void removeCertificate();
-
-  bool hasCertificate();
-
   int getClientPointer();
 
-  void setRequestHeaders(Map<String, String> headers, List<String> serverUrls, String? token);
+  void setSession(String serverUrl, String token);
 
   void clearCookies();
 

@@ -5,14 +5,15 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/background_worker.service.dart';
 import 'package:immich_mobile/domain/utils/background_sync.dart';
+import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/main.dart' as app;
 import 'package:immich_mobile/platform/background_worker_api.g.dart';
 import 'package:immich_mobile/providers/app_life_cycle.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
-import 'package:immich_mobile/services/api.service.dart';
 import 'package:immich_mobile/utils/bootstrap.dart';
 import 'package:immich_mobile/wm_executor.dart';
 import 'package:integration_test/integration_test.dart';
@@ -56,7 +57,7 @@ void main() {
       reason: 'init was ignored: a straggler from the previous test re-warmed the pool',
     );
     server = await FakeImmichServer.start();
-    await ApiService().resolveAndSetEndpoint(server.endpoint);
+    await Store.put(StoreKey.serverEndpoint, '${server.endpoint}/api');
     await drift.delete(drift.userEntity).go();
   });
 

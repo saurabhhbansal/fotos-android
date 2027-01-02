@@ -1,5 +1,4 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:immich_mobile/models/auth/login_response.model.dart';
 import 'package:immich_mobile/providers/api.provider.dart';
 import 'package:immich_mobile/repositories/api.repository.dart';
 import 'package:immich_mobile/services/api.service.dart';
@@ -11,14 +10,6 @@ class AuthApiRepository extends ApiRepository {
   final ApiService _apiService;
 
   AuthApiRepository(this._apiService);
-
-  Future<LoginResponse> login(String email, String password) async {
-    final loginResponseDto = await checkNull(
-      _apiService.authenticationApi.login(LoginCredentialDto(email: email, password: password)),
-    );
-
-    return LoginResponse.fromDto(loginResponseDto);
-  }
 
   Future<void> logout() async {
     if (_apiService.apiClient.basePath.isEmpty) {

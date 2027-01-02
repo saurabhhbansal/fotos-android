@@ -6,7 +6,6 @@ import 'package:http/http.dart' show ClientException;
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/config/app_config.dart';
-import 'package:immich_mobile/domain/models/config/network_config.dart';
 import 'package:immich_mobile/domain/models/log.model.dart';
 import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
@@ -232,31 +231,18 @@ void main() {
   group("Log Service Redaction:", () {
     const accessToken = 'Kq3Zr8WbN2xYp5aLm7cT9vQ4sD6fH1jE0gU2iO5wA8y';
 
-    test('Replaces urls, the access token and header values when a line is logged', () async {
+    test('Replaces urls and the access token when a line is logged', () async {
       await StoreService.I.put(StoreKey.serverUrl, 'https://immich.example.com');
       await StoreService.I.put(StoreKey.serverEndpoint, 'https://api.example.com/api');
       await StoreService.I.put(StoreKey.accessToken, accessToken);
-      when(() => mockSettingsRepository.appConfig).thenReturn(
-        const AppConfig(
-          network: NetworkConfig(
-            localEndpoint: 'http://192.168.1.5:2283',
-            externalEndpointList: ['https://immich.example.com', 'http://nas.lan:2283'],
-            customHeaders: {'X-Proxy-Key': 'cf-secret-abcdef0123', 'X-Debug': '1'},
-          ),
-        ),
-      );
       const rows = {
-        'Resuming session at https://immich.example.com/api': 'Resuming session at [EXTERNAL ENDPOINT 1]/api',
-        'GET http://nas.lan:2283/api/server/ping': 'GET [EXTERNAL ENDPOINT 2]/api/server/ping',
-        'GET http://192.168.1.5:2283/api/server/ping': 'GET [LOCAL ENDPOINT]/api/server/ping',
+        'Resuming session at https://immich.example.com/api': 'Resuming session at [SERVER URL]/api',
+        'GET http://192.168.1.5:2283/api/server/ping': 'GET [OTHER URL]/api/server/ping',
         'Using server URL: https://api.example.com/api': 'Using server URL: [SERVER URL]/api',
         'Received Authorization URL: https://auth.example.org/authorize':
             'Received Authorization URL: [OTHER URL]/authorize',
         'Causing statement: INSERT INTO "store_entity", parameters: 11, $accessToken':
             'Causing statement: INSERT INTO <name>, parameters: 11, [ACCESS TOKEN]',
-        'Could not enqueue task DownloadTask{headers: {X-Proxy-Key: cf-secret-abcdef0123, X-Debug: 1}, retries: 1}':
-            'Could not enqueue task DownloadTask{headers: {X-Proxy-Key: [HEADER VALUE], X-Debug: [HEADER VALUE]}, retries: 1}',
-        'X-Proxy-Key:\tcf-secret-abcdef0123': 'X-Proxy-Key: [HEADER VALUE]',
         'Uploaded 1 assets in 1.2s': 'Uploaded 1 assets in 1.2s',
       };
       for (final row in rows.keys) {
@@ -269,9 +255,7 @@ void main() {
     });
 
     test('Hides the host and ip in http client errors', () async {
-      when(
-        () => mockSettingsRepository.appConfig,
-      ).thenReturn(const AppConfig(network: NetworkConfig(externalEndpointList: ['http://immich:2283'])));
+      await StoreService.I.put(StoreKey.serverEndpoint, 'http://immich:2283');
       final connectError = ClientException(
         'java.net.ConnectException: Failed to connect to immich/192.168.1.5:2283',
         Uri.parse('http://immich:2283/api/server/ping'),
@@ -297,8 +281,8 @@ void main() {
       expect(
         stored.first.error,
         'ApiException 400: HTTP connection failed: GET /server/ping (Inner exception: ClientException: '
-        'java.net.ConnectException: Failed to connect to [EXTERNAL ENDPOINT 1]/[IP ADDRESS]:2283, '
-        'uri=[EXTERNAL ENDPOINT 1]/api/server/ping)\n\n'
+        'java.net.ConnectException: Failed to connect to [SERVER URL]/[IP ADDRESS]:2283, '
+        'uri=[SERVER URL]/api/server/ping)\n\n'
         '#0 ApiService._isEndpointAvailable (package:immich_mobile/services/api.service.dart)',
       );
       expect(
@@ -340,7 +324,7 @@ void main() {
     test('Keeps the labels of a line logged before a logout', () async {
       final settings = await SettingsRepository.ensureInitialized(db);
       addTearDown(SettingsRepository.reset);
-      await settings.write(SettingsKey.networkExternalEndpointList, ['https://immich.example.com']);
+      await StoreService.I.put(StoreKey.serverEndpoint, 'https://immich.example.com/api');
       await StoreService.I.put(StoreKey.accessToken, accessToken);
       await sut.dispose();
       sut = await LogService.create(
@@ -350,20 +334,15 @@ void main() {
       );
 
       Logger('Test').info('Resuming session at https://immich.example.com/api with $accessToken');
-      // the store and settings changes of AuthService.clearLocalData
+      // the store changes of a sign-out
       await StoreService.I.delete(StoreKey.accessToken);
-      await settings.clear(const [
-        .networkAutoEndpointSwitching,
-        .networkPreferredWifiName,
-        .networkLocalEndpoint,
-        .networkExternalEndpointList,
-      ]);
+      await StoreService.I.delete(StoreKey.serverEndpoint);
       Logger('Test').info('Resuming session at https://immich.example.com/api');
       await sut.flush();
 
       final stored = verify(() => mockLogRepo.insertAll(captureAny())).captured.single as List<LogMessage>;
       expect(stored.map((m) => m.message), [
-        'Resuming session at [EXTERNAL ENDPOINT 1]/api with [ACCESS TOKEN]',
+        'Resuming session at [SERVER URL]/api with [ACCESS TOKEN]',
         'Resuming session at [OTHER URL]/api',
       ]);
     });

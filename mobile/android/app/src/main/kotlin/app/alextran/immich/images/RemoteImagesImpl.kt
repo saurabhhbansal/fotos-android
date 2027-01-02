@@ -1,6 +1,5 @@
 package app.alextran.immich.images
 
-import android.content.Context
 import android.graphics.ImageDecoder
 import android.os.Build
 import android.os.CancellationSignal
@@ -13,17 +12,9 @@ import app.alextran.immich.NativeByteBuffer
 import app.alextran.immich.NativeImage
 import app.alextran.immich.core.HttpClientManager
 import kotlinx.coroutines.*
-import okhttp3.Cache
-import okhttp3.Call
-import okhttp3.Callback
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
 import org.chromium.net.CronetException
 import org.chromium.net.UrlRequest
 import org.chromium.net.UrlResponseInfo
-import java.io.EOFException
-import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
@@ -90,12 +81,8 @@ private fun decodeInCore(
   )
 }
 
-class RemoteImagesImpl(context: Context) : RemoteImageApi {
+class RemoteImagesImpl : RemoteImageApi {
   private val requestMap = ConcurrentHashMap<Long, RemoteRequest>()
-
-  init {
-    ImageFetcherManager.initialize(context)
-  }
 
   companion object {
     val CANCELLED = Result.success<Map<String, Long>?>(null)
@@ -116,7 +103,7 @@ class RemoteImagesImpl(context: Context) : RemoteImageApi {
     val signal = CancellationSignal()
     requestMap[requestId] = RemoteRequest(signal)
 
-    ImageFetcherManager.fetch(
+    ImageFetcher.fetch(
       url,
       signal,
       onSuccess = { buffer, contentType ->
@@ -230,7 +217,7 @@ class RemoteImagesImpl(context: Context) : RemoteImageApi {
   override fun clearCache(callback: (Result<Long>) -> Unit) {
     CoroutineScope(Dispatchers.IO).launch {
       try {
-        ImageFetcherManager.clearCache(callback)
+        ImageFetcher.clearCache(callback)
       } catch (e: Exception) {
         callback(Result.failure(e))
       }
@@ -238,72 +225,13 @@ class RemoteImagesImpl(context: Context) : RemoteImageApi {
   }
 }
 
-private object ImageFetcherManager {
-  private lateinit var cacheDir: File
-  private lateinit var fetcher: ImageFetcher
-  private var initialized = false
-
-  fun initialize(context: Context) {
-    if (initialized) return
-    synchronized(this) {
-      if (initialized) return
-      cacheDir = context.cacheDir
-      fetcher = build()
-      HttpClientManager.addClientChangedListener(::invalidate)
-      initialized = true
-    }
-  }
-
-  fun fetch(
-    url: String,
-    signal: CancellationSignal,
-    onSuccess: (NativeByteBuffer, String?) -> Unit,
-    onFailure: (Exception) -> Unit,
-  ) {
-    fetcher.fetch(url, signal, onSuccess, onFailure)
-  }
-
-  fun clearCache(onCleared: (Result<Long>) -> Unit) {
-    fetcher.clearCache(onCleared)
-  }
-
-  private fun invalidate() {
-    synchronized(this) {
-      val oldFetcher = fetcher
-      fetcher = build()
-      oldFetcher.drain()
-    }
-  }
-
-  private fun build(): ImageFetcher {
-    return if (HttpClientManager.isMtls) {
-      OkHttpImageFetcher.create(cacheDir)
-    } else {
-      CronetImageFetcher()
-    }
-  }
-}
-
-private sealed interface ImageFetcher {
-  fun fetch(
-    url: String,
-    signal: CancellationSignal,
-    onSuccess: (NativeByteBuffer, String?) -> Unit,
-    onFailure: (Exception) -> Unit,
-  )
-
-  fun drain()
-
-  fun clearCache(onCleared: (Result<Long>) -> Unit)
-}
-
-private class CronetImageFetcher : ImageFetcher {
+private object ImageFetcher {
   private val stateLock = Any()
   private var activeCount = 0
   private var draining = false
   private var onCacheCleared: ((Result<Long>) -> Unit)? = null
 
-  override fun fetch(
+  fun fetch(
     url: String,
     signal: CancellationSignal,
     onSuccess: (NativeByteBuffer, String?) -> Unit,
@@ -320,9 +248,7 @@ private class CronetImageFetcher : ImageFetcher {
     val callback = FetchCallback(onSuccess, onFailure, ::onComplete)
     val requestBuilder = HttpClientManager.cronetEngine!!
       .newUrlRequestBuilder(url, callback, HttpClientManager.cronetExecutor)
-    HttpClientManager.getAuthHeaders(url).forEach { (key, value) ->
-      requestBuilder.addHeader(key, value)
-    }
+    HttpClientManager.cookieHeader(url)?.let { requestBuilder.addHeader("Cookie", it) }
     val request = requestBuilder.build()
     // Cronet's disk cache can still use a read buffer after onCanceled, so only cancel between reads.
     signal.setOnCancelListener {
@@ -342,7 +268,7 @@ private class CronetImageFetcher : ImageFetcher {
     }
   }
 
-  override fun drain() {
+  private fun drain() {
     val didDrain = synchronized(stateLock) {
       if (draining) return
       draining = true
@@ -367,7 +293,7 @@ private class CronetImageFetcher : ImageFetcher {
     }
   }
 
-  override fun clearCache(onCleared: (Result<Long>) -> Unit) {
+  fun clearCache(onCleared: (Result<Long>) -> Unit) {
     synchronized(stateLock) {
       if (onCacheCleared != null) {
         return onCleared(Result.success(-1))
@@ -459,124 +385,4 @@ private class CronetImageFetcher : ImageFetcher {
     }
   }
 
-}
-
-private class OkHttpImageFetcher private constructor(
-  private val client: OkHttpClient,
-) : ImageFetcher {
-  private val stateLock = Any()
-  private var activeCount = 0
-  private var draining = false
-
-  companion object {
-    fun create(cacheDir: File): OkHttpImageFetcher {
-      val dir = File(cacheDir, "okhttp")
-
-      val client = HttpClientManager.getClient().newBuilder()
-        .cache(Cache(File(dir, "thumbnails"), HttpClientManager.MEDIA_CACHE_SIZE_BYTES))
-        .build()
-
-      return OkHttpImageFetcher(client)
-    }
-  }
-
-  private fun onComplete() {
-    val shouldClose = synchronized(stateLock) {
-      activeCount--
-      draining && activeCount == 0
-    }
-    if (shouldClose) {
-      client.cache?.close()
-    }
-  }
-
-  override fun fetch(
-    url: String,
-    signal: CancellationSignal,
-    onSuccess: (NativeByteBuffer, String?) -> Unit,
-    onFailure: (Exception) -> Unit,
-  ) {
-    synchronized(stateLock) {
-      if (draining) {
-        return onFailure(IllegalStateException("Client is draining"))
-      }
-      activeCount++
-    }
-
-    val requestBuilder = Request.Builder().url(url)
-    val call = client.newCall(requestBuilder.build())
-    signal.setOnCancelListener(call::cancel)
-
-    call.enqueue(object : Callback {
-      override fun onFailure(call: Call, e: IOException) {
-        onFailure(e)
-        onComplete()
-      }
-
-      override fun onResponse(call: Call, response: Response) {
-        response.use {
-          if (!response.isSuccessful) {
-            return onFailure(IOException("HTTP ${response.code}: ${response.message}")).also { onComplete() }
-          }
-
-          val body = response.body
-            ?: return onFailure(IOException("Empty response body")).also { onComplete() }
-
-          if (call.isCanceled()) {
-            onFailure(OperationCanceledException())
-            return onComplete()
-          }
-
-          body.source().use { source ->
-            val length = body.contentLength().toInt()
-            val buffer = NativeByteBuffer(if (length > 0) length else INITIAL_BUFFER_SIZE)
-            try {
-              if (length > 0) {
-                val wrapped = NativeBuffer.wrap(buffer.pointer, length)
-                while (wrapped.hasRemaining()) {
-                  if (call.isCanceled()) throw OperationCanceledException()
-                  if (source.read(wrapped) == -1) throw EOFException()
-                }
-                buffer.advance(length)
-              } else {
-                while (true) {
-                  if (call.isCanceled()) throw OperationCanceledException()
-                  val bytesRead = source.read(buffer.wrapRemaining())
-                  if (bytesRead == -1) break
-                  buffer.advance(bytesRead)
-                  buffer.ensureHeadroom()
-                }
-              }
-              onSuccess(buffer, response.header("Content-Type"))
-            } catch (e: Exception) {
-              buffer.free()
-              onFailure(e)
-            }
-            onComplete()
-          }
-        }
-      }
-    })
-  }
-
-  override fun drain() {
-    val shouldClose = synchronized(stateLock) {
-      if (draining) return
-      draining = true
-      activeCount == 0
-    }
-    if (shouldClose) {
-      client.cache?.close()
-    }
-  }
-
-  override fun clearCache(onCleared: (Result<Long>) -> Unit) {
-    try {
-      val size = client.cache!!.size()
-      client.cache!!.evictAll()
-      onCleared(Result.success(size))
-    } catch (e: Exception) {
-      onCleared(Result.failure(e))
-    }
-  }
 }

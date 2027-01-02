@@ -29,7 +29,6 @@ play-billing = { module = "com.android.billingclient:billing", version = "9.2.1"
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 cronet-embedded = { module = "org.chromium.net:cronet-embedded", version.ref = "cronet" }
 media3-transformer = { module = "androidx.media3:media3-transformer", version.ref = "media3" }
-media3-datasource-okhttp = { module = "androidx.media3:media3-datasource-okhttp", version.ref = "media3" }
 media3-datasource-cronet = { module = "androidx.media3:media3-datasource-cronet", version.ref = "media3" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }

@@ -1,15 +1,11 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
-import 'package:immich_mobile/data/store/passkey.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/domain/services/user.service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/models/auth/auth_state.model.dart';
-import 'package:immich_mobile/models/auth/login_response.model.dart';
-import 'package:immich_mobile/providers/api.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/user.provider.dart';
-import 'package:immich_mobile/services/api.service.dart';
 import 'package:immich_mobile/services/auth.service.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
@@ -22,7 +18,6 @@ import 'package:openapi/api.dart';
 final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
   return AuthNotifier(
     ref.watch(authServiceProvider),
-    ref.watch(apiServiceProvider),
     ref.watch(userServiceProvider),
     ref.watch(secureStorageServiceProvider),
     ref.watch(widgetServiceProvider),
@@ -32,7 +27,6 @@ final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
 
 class AuthNotifier extends StateNotifier<AuthState> {
   final AuthService _authService;
-  final ApiService _apiService;
   final UserService _userService;
 
   final SecureStorageService _secureStorageService;
@@ -44,7 +38,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   AuthNotifier(
     this._authService,
-    this._apiService,
     this._userService,
 
     this._secureStorageService,
@@ -60,25 +53,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
           isAuthenticated: false,
         ),
       );
-
-  Future<String> validateServerUrl(String url) {
-    return _authService.validateServerUrl(url);
-  }
-
-  Future<LoginResponse> login(String email, String password) async {
-    final response = await _authService.login(email, password);
-    await saveAuthInfo(accessToken: response.accessToken);
-    return response;
-  }
-
-  Future<LoginResponse?> passkeyLogin() async {
-    final response = await _ref.read(PasskeyStore.instance).login();
-    if (response != null) {
-      await saveAuthInfo(accessToken: response.accessToken);
-    }
-
-    return response;
-  }
 
   Future<void> logout() async {
     try {
@@ -110,7 +84,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   Future<bool> saveAuthInfo({required String accessToken}) async {
     await Store.put(StoreKey.accessToken, accessToken);
-    await _apiService.updateHeaders();
 
     UserDto? user = _userService.tryGetMyUser();
 
