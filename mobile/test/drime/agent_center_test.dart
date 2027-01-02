@@ -88,8 +88,7 @@ void main() {
     required String device,
   }) {
     final api = DrimeApi(tokens, site: drime.site, backoff: (_) => Duration.zero);
-    late final DrimeServer server;
-    return server = DrimeServer(
+    return DrimeServer(
       api: api,
       library: DrimeLibrary(api, device: device, directory: directory, now: () => now),
       secret: 'secret',
