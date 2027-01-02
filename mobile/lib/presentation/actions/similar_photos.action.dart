@@ -32,7 +32,6 @@ class SimilarPhotosAction extends ActionBuilder {
           camera: const .new(),
           date: const .new(),
           display: const .new(isNotInAlbum: false, isFavorite: false),
-          rating: const .new(),
           mediaType: .other,
         ),
       );

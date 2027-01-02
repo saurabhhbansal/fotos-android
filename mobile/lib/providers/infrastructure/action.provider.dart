@@ -8,7 +8,6 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/backup/asset_upload_progress.provider.dart';
 import 'package:immich_mobile/providers/timeline/multiselect.provider.dart';
-import 'package:immich_mobile/services/action.service.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:logging/logging.dart';
 
@@ -36,7 +35,6 @@ class ActionResult {
 
 class ActionNotifier extends Notifier<void> {
   final Logger _logger = Logger('ActionNotifier');
-  late ActionService _service;
   late ForegroundUploadService _foregroundUploadService;
 
   ActionNotifier() : super();
@@ -44,11 +42,6 @@ class ActionNotifier extends Notifier<void> {
   @override
   void build() {
     _foregroundUploadService = ref.watch(foregroundUploadServiceProvider);
-    _service = ref.watch(actionServiceProvider);
-  }
-
-  List<String> _getRemoteIdsForSource(ActionSource source) {
-    return _getAssets(source).whereType<RemoteAsset>().toIds().toList(growable: false);
   }
 
   Set<BaseAsset> _getAssets(ActionSource source) {
@@ -59,22 +52,6 @@ class ActionNotifier extends Notifier<void> {
         null => const {},
       },
     };
-  }
-
-  Future<ActionResult> updateRating(ActionSource source, int? rating) async {
-    final ids = _getRemoteIdsForSource(source);
-    if (ids.length != 1) {
-      _logger.warning('updateRating called with multiple assets, expected single asset');
-      return ActionResult(count: ids.length, success: false, error: 'Expected single asset for rating update');
-    }
-
-    try {
-      final isUpdated = await _service.updateRating(ids.first, rating);
-      return ActionResult(count: 1, success: isUpdated);
-    } catch (error, stack) {
-      _logger.severe('Failed to update rating for asset', error, stack);
-      return ActionResult(count: 1, success: false, error: error.toString());
-    }
   }
 
   Future<ActionResult> upload(
@@ -157,8 +134,4 @@ class ActionNotifier extends Notifier<void> {
       });
     }
   }
-}
-
-extension on Iterable<RemoteAsset> {
-  Iterable<String> toIds() => map((e) => e.id);
 }

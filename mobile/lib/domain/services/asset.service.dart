@@ -4,16 +4,11 @@ import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/asset_edit.model.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
-import 'package:immich_mobile/domain/models/store.model.dart';
-import 'package:immich_mobile/domain/models/tag.model.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/phone_details.dart';
-import 'package:immich_mobile/entities/store.entity.dart';
-import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_exif.repository.dart';
-import 'package:immich_mobile/infrastructure/repositories/trashed_local_asset.repository.dart';
 import 'package:immich_mobile/repositories/asset_api.repository.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
 import 'package:immich_mobile/utils/datetime_helpers.dart';
@@ -27,7 +22,6 @@ class AssetService {
   final LocalAssetRepository _localRepository;
   final AssetApiRepository _apiRepository;
   final AssetMediaRepository _mediaRepository;
-  final TrashedLocalAssetRepository _trashedLocalRepository;
   final PhoneDetails _phoneDetails;
 
   const AssetService({
@@ -36,7 +30,6 @@ class AssetService {
     required this._localRepository,
     required this._apiRepository,
     required this._mediaRepository,
-    required this._trashedLocalRepository,
     required this._phoneDetails,
   });
 
@@ -355,20 +348,12 @@ class AssetService {
       return 0;
     }
 
-    if (trash && CurrentPlatform.isAndroid && Store.get(StoreKey.manageLocalMediaAndroid, false)) {
-      await _trashedLocalRepository.applyTrashedAssets(deletedIds);
-    } else {
-      await _localRepository.deleteAssets(deletedIds);
-    }
+    await _localRepository.deleteAssets(deletedIds);
     return deletedIds.length;
   }
 
   Future<LocalAsset?> getLocalAsset(String id) {
     return _localRepository.get(id);
-  }
-
-  Future<List<Tag>> getTags(String assetId) {
-    return _apiRepository.getAssetTags(assetId);
   }
 
   /// What Drime has of a photo that was edited on this phone since, and whether another photo is still the same as that

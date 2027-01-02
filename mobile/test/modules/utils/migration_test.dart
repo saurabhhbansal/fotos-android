@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:immich_mobile/data/db/main/table/local/trashed_asset.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
@@ -34,13 +33,10 @@ void main() {
     backgroundWorkerApi = MockBackgroundWorkerFgHostApi();
     await Store.clear();
     await ctx.db.delete(ctx.db.localAssetEntity).go();
-    await ctx.db.delete(ctx.db.trashedLocalAssetEntity).go();
-    when(() => permissionApi.hasManageMediaPermission()).thenAnswer((_) async => true);
     when(
       () => nativeSyncApi.getAlbums(),
     ).thenAnswer((_) async => [PlatformAlbum(id: 'album', name: 'album', isCloud: false, assetCount: 1)]);
     when(() => nativeSyncApi.getAssetsForAlbum('album')).thenAnswer((_) async => []);
-    when(() => nativeSyncApi.getTrashedAssets()).thenAnswer((_) async => {});
   });
 
   tearDownAll(() async {
@@ -54,33 +50,16 @@ void main() {
     final platformDate = DateTime.utc(2019, 3, 15, 10, 30);
     await Store.put(StoreKey.version, 26);
     await ctx.newLocalAsset(id: 'local', createdAt: wrongDate, updatedAt: platformDate);
-    await ctx.newTrashedLocalAsset(
-      id: 'trashed',
-      albumId: 'album',
-      createdAt: wrongDate,
-      updatedAt: platformDate,
-      source: TrashOrigin.localSync,
-    );
     when(() => nativeSyncApi.getAssetsForAlbum('album')).thenAnswer((_) async => [_asset('local', platformDate)]);
-    // the generated api hands back a cast view over plain lists
-    when(() => nativeSyncApi.getTrashedAssets()).thenAnswer(
-      (_) async => <Object?, Object?>{
-        'album': <Object?>[_asset('trashed', platformDate)],
-      }.cast<String, List<PlatformAsset>>(),
-    );
 
     await migrateDatabaseIfNeeded(ctx.db, nativeSyncApi, permissionApi, backgroundWorkerApi);
 
     final local = await (ctx.db.select(ctx.db.localAssetEntity)..where((row) => row.id.equals('local'))).getSingle();
-    final trashed = await (ctx.db.select(
-      ctx.db.trashedLocalAssetEntity,
-    )..where((row) => row.id.equals('trashed'))).getSingle();
     expect(local.createdAt, platformDate);
-    expect(trashed.createdAt, platformDate);
     expect(Store.tryGet(StoreKey.version), targetVersion);
   });
 
-  test('keeps EXIF date without trash access', () async {
+  test('keeps EXIF date', () async {
     final modifiedAt = DateTime.utc(2025);
     final takenAt = DateTime.utc(2026);
     await Store.put(StoreKey.version, 26);
@@ -88,14 +67,12 @@ void main() {
     when(
       () => nativeSyncApi.getAssetsForAlbum('album'),
     ).thenAnswer((_) async => [_asset('exif', takenAt, updatedAt: modifiedAt)]);
-    when(() => permissionApi.hasManageMediaPermission()).thenAnswer((_) async => false);
 
     await migrateDatabaseIfNeeded(ctx.db, nativeSyncApi, permissionApi, backgroundWorkerApi);
 
     final asset = await (ctx.db.select(ctx.db.localAssetEntity)..where((row) => row.id.equals('exif'))).getSingle();
     expect(asset.createdAt, takenAt);
     expect(Store.tryGet(StoreKey.version), targetVersion);
-    verifyNever(() => nativeSyncApi.getTrashedAssets());
   });
 
   test('completes when MediaStore is empty', () async {
@@ -109,7 +86,6 @@ void main() {
     final asset = await (ctx.db.select(ctx.db.localAssetEntity)..where((row) => row.id.equals('local'))).getSingle();
     expect(asset.createdAt, wrongDate);
     expect(Store.tryGet(StoreKey.version), targetVersion);
-    verify(() => nativeSyncApi.getTrashedAssets()).called(1);
   });
 
   test('completes when MediaStore read fails', () async {

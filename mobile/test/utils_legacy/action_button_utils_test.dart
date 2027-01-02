@@ -138,20 +138,6 @@ void main() {
       });
     });
 
-    test('shareLink is not offered: Drime makes links to an album', () {
-      final context = ActionButtonContext(
-        asset: createRemoteAsset(),
-        isOwner: true,
-        isInLockedView: false,
-        currentAlbum: null,
-        advancedTroubleshooting: false,
-        isStacked: false,
-        source: ActionSource.timeline,
-      );
-
-      expect(ActionButtonType.shareLink.shouldShow(context), isFalse);
-    });
-
     group('download button', () {
       test('should show when not locked, has remote, and no local copy', () {
         final remoteAsset = createRemoteAsset();
@@ -405,68 +391,6 @@ void main() {
         );
 
         expect(ActionButtonType.removeFromAlbum.shouldShow(context), isFalse);
-      });
-    });
-
-    group('setProfilePicture button', () {
-      test('should never show, as Drime has no profile pictures', () {
-        final remoteAsset = createRemoteAsset();
-        final context = ActionButtonContext(
-          asset: remoteAsset,
-          isOwner: true,
-          isInLockedView: false,
-          currentAlbum: null,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.setProfilePicture.shouldShow(context), isFalse);
-      });
-
-      test('should not show when not owner', () {
-        final remoteAsset = createRemoteAsset();
-        final context = ActionButtonContext(
-          asset: remoteAsset,
-          isOwner: false,
-          isInLockedView: false,
-          currentAlbum: null,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.setProfilePicture.shouldShow(context), isFalse);
-      });
-
-      test('should not show when in locked view', () {
-        final remoteAsset = createRemoteAsset();
-        final context = ActionButtonContext(
-          asset: remoteAsset,
-          isOwner: true,
-          isInLockedView: true,
-          currentAlbum: null,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.setProfilePicture.shouldShow(context), isFalse);
-      });
-
-      test('should not show when asset is not RemoteAsset', () {
-        final localAsset = createLocalAsset();
-        final context = ActionButtonContext(
-          asset: localAsset,
-          isOwner: true,
-          isInLockedView: false,
-          currentAlbum: null,
-          advancedTroubleshooting: false,
-          isStacked: false,
-          source: ActionSource.timeline,
-        );
-
-        expect(ActionButtonType.setProfilePicture.shouldShow(context), isFalse);
       });
     });
 

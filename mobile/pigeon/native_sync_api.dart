@@ -151,12 +151,6 @@ abstract class NativeSyncApi {
 
   void cancelSync();
 
-  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
-  Map<String, List<PlatformAsset>> getTrashedAssets();
-
-  @async
-  bool restoreFromTrashById(String mediaId, int type);
-
   /// These [images] and [videos] out of the phone's trash at once. Android asks first unless the app may manage media.
   /// Android 11 and later; false: it was not done.
   @async

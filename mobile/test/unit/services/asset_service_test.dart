@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/stack.model.dart';
-import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/drime/phone_details.dart';
@@ -49,13 +48,8 @@ void main() {
       localRepository: mocks.localAsset.repo,
       apiRepository: apiRepository,
       mediaRepository: mocks.assetMedia.api,
-      trashedLocalRepository: mocks.trashedAsset,
       phoneDetails: PhoneDetails(MockStorageRepository()),
     );
-  });
-
-  tearDown(() async {
-    await Store.delete(StoreKey.manageLocalMediaAndroid);
   });
 
   group('AssetService.updateDateTime', () {
@@ -111,15 +105,12 @@ void main() {
   group('AssetService.deleteLocal', () {
     const ids = ['l1', 'l2'];
 
-    test('permanently deletes local copies without trashing, even when Android trash handling is on', () async {
-      await Store.put(StoreKey.manageLocalMediaAndroid, true);
-
+    test('permanently deletes local copies without trashing', () async {
       final result = await sut.deleteLocal(ids, trash: false);
 
       expect(result, ids.length);
       verify(() => mocks.assetMedia.api.deleteAll(ids, trash: false)).called(1);
       verify(() => mocks.localAsset.repo.deleteAssets(ids)).called(1);
-      verifyNever(() => mocks.trashedAsset.applyTrashedAssets(any()));
     });
   });
 

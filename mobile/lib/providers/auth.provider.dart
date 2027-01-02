@@ -108,15 +108,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
     state = state.copyWith(profileImagePath: path);
   }
 
-  Future<bool> changePassword({required String currentPassword, required String newPassword}) async {
-    try {
-      await _authService.changePassword(currentPassword: currentPassword, newPassword: newPassword);
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
   Future<bool> saveAuthInfo({required String accessToken}) async {
     await Store.put(StoreKey.accessToken, accessToken);
     await _apiService.updateHeaders();

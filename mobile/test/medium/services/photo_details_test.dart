@@ -48,7 +48,6 @@ void main() {
       localRepository: LocalAssetRepository(ctx.db),
       apiRepository: api,
       mediaRepository: MockAssetMediaRepository(),
-      trashedLocalRepository: MockTrashedLocalAssetRepository(),
       phoneDetails: PhoneDetails(storage),
     );
   });

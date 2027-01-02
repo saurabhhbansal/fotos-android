@@ -5,7 +5,6 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
-import 'package:immich_mobile/infrastructure/repositories/partner.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/sync_stream.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/timeline.repository.dart';
@@ -228,10 +227,13 @@ void main() {
       expect(await assetIds(), [assetId]);
     });
 
+    Future<void> removePartner() =>
+        (ctx.db.delete(ctx.db.partnerEntity)..where((row) => row.sharedById.equals(otherUserId))).go();
+
     test('excludes assets of a former partner', () async {
       await ctx.newPartner(sharedById: otherUserId, sharedWithId: userId);
       await newPlaceAsset(ownerId: otherUserId);
-      await PartnerRepository(ctx.db).deletePartner(sharedById: otherUserId, sharedWithId: userId);
+      await removePartner();
 
       expect(await bucketCounts(), isEmpty);
       expect(await assetIds(), isEmpty);
@@ -279,7 +281,7 @@ void main() {
       );
       expect(await queue.next, 2);
 
-      await PartnerRepository(ctx.db).deletePartner(sharedById: otherUserId, sharedWithId: userId);
+      await removePartner();
       expect(await queue.next, 1);
 
       await leaveAlbum(albumId);

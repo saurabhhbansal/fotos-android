@@ -177,31 +177,6 @@ void main() {
       expect(find.byIcon(Icons.swap_vert_rounded), findsNothing);
     });
 
-    testWidgets('shows create shared link option when onCreateSharedLink is provided', (tester) async {
-      bool createSharedLinkCalled = false;
-
-      await tester.pumpConsumerWidget(RemoteAlbumOption(onCreateSharedLink: () => createSharedLinkCalled = true));
-
-      await tester.tap(find.byIcon(Icons.more_vert_rounded));
-      await tester.pumpAndSettle();
-
-      expect(find.byIcon(Icons.link), findsOneWidget);
-
-      await tester.tap(find.byIcon(Icons.link));
-      await tester.pumpAndSettle();
-
-      expect(createSharedLinkCalled, isTrue);
-    });
-
-    testWidgets('hides create shared link option when onCreateSharedLink is null', (tester) async {
-      await tester.pumpConsumerWidget(RemoteAlbumOption(onEditAlbum: () {}));
-
-      await tester.tap(find.byIcon(Icons.more_vert_rounded));
-      await tester.pumpAndSettle();
-
-      expect(find.byIcon(Icons.link), findsNothing);
-    });
-
     testWidgets('shows options option when onShowOptions is provided', (tester) async {
       bool showOptionsCalled = false;
 
@@ -269,7 +244,6 @@ void main() {
           onAddUsers: () {},
           onLeaveAlbum: () {},
           onToggleAlbumOrder: () {},
-          onCreateSharedLink: () {},
           onShowOptions: () {},
           onDeleteAlbum: () {},
         ),
@@ -283,7 +257,6 @@ void main() {
       expect(find.byIcon(Icons.group_add), findsOneWidget);
       expect(find.byIcon(Icons.person_remove_rounded), findsOneWidget);
       expect(find.byIcon(Icons.swap_vert_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.link), findsOneWidget);
       expect(find.byIcon(Icons.group_add_rounded), findsOneWidget);
       expect(find.byIcon(Icons.delete), findsOneWidget);
       expect(find.byType(Divider), findsOneWidget);
@@ -300,7 +273,6 @@ void main() {
       expect(find.byIcon(Icons.group_add), findsNothing);
       expect(find.byIcon(Icons.person_remove_rounded), findsNothing);
       expect(find.byIcon(Icons.swap_vert_rounded), findsNothing);
-      expect(find.byIcon(Icons.link), findsNothing);
       expect(find.byIcon(Icons.group_add_rounded), findsNothing);
       expect(find.byIcon(Icons.delete), findsNothing);
     });
@@ -345,7 +317,6 @@ void main() {
             onAddPhotos: () {},
             onAddUsers: () {},
             onToggleAlbumOrder: () {},
-            onCreateSharedLink: () {},
             onShowOptions: () {},
             onDeleteAlbum: () {},
           ),
@@ -359,8 +330,7 @@ void main() {
         expect(find.byIcon(Icons.add_a_photo), findsOneWidget);
         expect(find.byIcon(Icons.group_add), findsOneWidget);
         expect(find.byIcon(Icons.swap_vert_rounded), findsOneWidget);
-        expect(find.byIcon(Icons.link), findsOneWidget);
-        expect(find.byIcon(Icons.delete), findsOneWidget);
+          expect(find.byIcon(Icons.delete), findsOneWidget);
         // Owner should NOT see leave album
         expect(find.byIcon(Icons.person_remove_rounded), findsNothing);
       });
@@ -384,8 +354,7 @@ void main() {
         expect(find.byIcon(Icons.edit), findsNothing);
         expect(find.byIcon(Icons.group_add), findsNothing);
         expect(find.byIcon(Icons.swap_vert_rounded), findsNothing);
-        expect(find.byIcon(Icons.link), findsNothing);
-        expect(find.byIcon(Icons.delete), findsNothing);
+          expect(find.byIcon(Icons.delete), findsNothing);
       });
 
       testWidgets('non-owner viewer sees minimal options', (tester) async {
@@ -404,8 +373,7 @@ void main() {
         expect(find.byIcon(Icons.add_a_photo), findsNothing);
         expect(find.byIcon(Icons.group_add), findsNothing);
         expect(find.byIcon(Icons.swap_vert_rounded), findsNothing);
-        expect(find.byIcon(Icons.link), findsNothing);
-        expect(find.byIcon(Icons.delete), findsNothing);
+          expect(find.byIcon(Icons.delete), findsNothing);
       });
     });
   });

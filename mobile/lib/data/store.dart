@@ -4,7 +4,6 @@ import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/store/ocr.dart';
 import 'package:immich_mobile/data/store/passkey.dart';
 import 'package:immich_mobile/data/store/person.dart';
-import 'package:immich_mobile/data/store/tag.dart';
 import 'package:immich_mobile/data/store/user_metadata.dart';
 import 'package:immich_mobile/services/api.service.dart';
 
@@ -42,7 +41,6 @@ abstract final class Store {
 
   static final passkeys = PasskeyStore.instance;
 
-  static final tags = TagStore.instance;
 
   static final userMetadata = UserMetadataStore.instance;
 }

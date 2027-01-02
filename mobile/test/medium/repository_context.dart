@@ -4,8 +4,6 @@ import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/local/album.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/album_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
-import 'package:immich_mobile/data/db/main/table/local/trashed_asset.dart';
-import 'package:immich_mobile/data/db/main/table/local/trashed_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/people/asset_face.drift.dart';
 import 'package:immich_mobile/data/db/main/table/people/person.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/album.drift.dart';
@@ -321,35 +319,6 @@ class MediumRepositoryContext {
             latitude: .new(latitude ?? TestUtils.randDouble(-90, 90)),
             longitude: .new(longitude ?? TestUtils.randDouble(-180, 180)),
             unsupported: .new(unsupported ?? false),
-          ),
-        );
-  }
-
-  /// Seeds a trashed local asset into `trashedLocalAssetEntity`
-  Future<TrashedLocalAssetEntityData> newTrashedLocalAsset({
-    String? id,
-    required String albumId,
-    String? checksum,
-    TrashOrigin? source,
-    AssetType? type,
-    DateTime? createdAt,
-    DateTime? updatedAt,
-    bool? isFavorite,
-  }) async {
-    id ??= TestUtils.uuid();
-    return db
-        .into(db.trashedLocalAssetEntity)
-        .insertReturning(
-          TrashedLocalAssetEntityCompanion(
-            id: .new(id),
-            albumId: .new(albumId),
-            name: .new('trashed_$id.jpg'),
-            type: .new(type ?? .image),
-            checksum: .new(checksum),
-            source: .new(source ?? TrashOrigin.remoteSync),
-            isFavorite: .new(isFavorite ?? false),
-            createdAt: .new(TestUtils.date(createdAt)),
-            updatedAt: .new(TestUtils.date(updatedAt)),
           ),
         );
   }

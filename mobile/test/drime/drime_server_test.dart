@@ -45,7 +45,6 @@ import 'package:web_socket/io_web_socket.dart';
 
 import '../infrastructure/repository.mock.dart';
 import '../medium/repository_context.dart';
-import '../repository.mocks.dart';
 import '../service.mocks.dart';
 import 'fake_drime.dart';
 import 'fake_smart.dart';
@@ -185,9 +184,6 @@ void main() {
       syncApiRepository: SyncApiRepository(api),
       syncStreamRepository: SyncStreamRepository(ctx.db),
       localAssetRepository: LocalAssetRepository(ctx.db),
-      trashedLocalAssetRepository: MockTrashedLocalAssetRepository(),
-      assetMediaRepository: MockAssetMediaRepository(),
-      permissionRepository: MockPermissionRepository(),
       syncMigrationRepository: MockSyncMigrationRepository(),
       api: api,
     );

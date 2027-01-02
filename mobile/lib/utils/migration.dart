@@ -10,7 +10,6 @@ import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/app/settings.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
-import 'package:immich_mobile/data/db/main/table/local/trashed_asset.drift.dart';
 import 'package:immich_mobile/domain/models/backup_scope.dart';
 import 'package:immich_mobile/domain/models/config/app_config.dart';
 import 'package:immich_mobile/domain/models/log.model.dart';
@@ -94,10 +93,6 @@ Future<void> _migrateTo27(Drift drift, NativeSyncApi nativeSyncApi, PermissionAp
     for (final album in await nativeSyncApi.getAlbums()) {
       addDates(await nativeSyncApi.getAssetsForAlbum(album.id));
     }
-    if (await permissionApi.hasManageMediaPermission()) {
-      final trashed = await nativeSyncApi.getTrashedAssets();
-      addDates(trashed.cast<String, List<Object?>>().values.flattened.cast<PlatformAsset>());
-    }
 
     await drift.transaction(() async {
       final localDates = {
@@ -105,12 +100,6 @@ Future<void> _migrateTo27(Drift drift, NativeSyncApi nativeSyncApi, PermissionAp
           drift.localAssetEntity,
         )..addColumns([drift.localAssetEntity.id, drift.localAssetEntity.createdAt])).get())
           row.read(drift.localAssetEntity.id)!: row.read(drift.localAssetEntity.createdAt)!,
-      };
-      final trashedDates = {
-        for (final row in await (drift.selectOnly(
-          drift.trashedLocalAssetEntity,
-        )..addColumns([drift.trashedLocalAssetEntity.id, drift.trashedLocalAssetEntity.createdAt])).get())
-          row.read(drift.trashedLocalAssetEntity.id)!: row.read(drift.trashedLocalAssetEntity.createdAt)!,
       };
       for (final chunk in dates.entries.slices(kDriftMaxChunk)) {
         await drift.batch((batch) {
@@ -120,14 +109,6 @@ Future<void> _migrateTo27(Drift drift, NativeSyncApi nativeSyncApi, PermissionAp
               batch.update(
                 drift.localAssetEntity,
                 LocalAssetEntityCompanion(createdAt: Value(entry.value)),
-                where: (row) => row.id.equals(entry.key),
-              );
-            }
-            final trashedDate = trashedDates[entry.key];
-            if (trashedDate != null && !trashedDate.isAtSameMomentAs(entry.value)) {
-              batch.update(
-                drift.trashedLocalAssetEntity,
-                TrashedLocalAssetEntityCompanion(createdAt: Value(entry.value)),
                 where: (row) => row.id.equals(entry.key),
               );
             }

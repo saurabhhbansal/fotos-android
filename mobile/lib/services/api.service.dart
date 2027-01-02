@@ -25,9 +25,7 @@ class ApiService {
   late ServerApi serverInfoApi;
   // ignore: unused-code
   late MapApi mapApi;
-  late PartnersApi partnersApi;
   late PeopleApi peopleApi;
-  late SharedLinksApi sharedLinksApi;
   late SyncApi syncApi;
   // ignore: unused-code
   late SystemConfigApi systemConfigApi;
@@ -40,7 +38,6 @@ class ApiService {
   // ignore: unused-code
   late MemoriesApi memoriesApi;
   late SessionsApi sessionsApi;
-  late TagsApi tagsApi;
   late PasskeysApi passkeysApi;
   late ConfigPublicApi configPublicApi;
 
@@ -67,9 +64,7 @@ class ApiService {
     serverInfoApi = ServerApi(_apiClient);
     searchApi = SearchApi(_apiClient);
     mapApi = MapApi(_apiClient);
-    partnersApi = PartnersApi(_apiClient);
     peopleApi = PeopleApi(_apiClient);
-    sharedLinksApi = SharedLinksApi(_apiClient);
     syncApi = SyncApi(_apiClient);
     systemConfigApi = SystemConfigApi(_apiClient);
     activitiesApi = ActivitiesApi(_apiClient);
@@ -79,7 +74,6 @@ class ApiService {
     viewApi = ViewsApi(_apiClient);
     memoriesApi = MemoriesApi(_apiClient);
     sessionsApi = SessionsApi(_apiClient);
-    tagsApi = TagsApi(_apiClient);
     passkeysApi = PasskeysApi(_apiClient);
     configPublicApi = ConfigPublicApi(_apiClient);
   }

@@ -30,8 +30,6 @@ import 'package:immich_mobile/data/db/main/table/local/likely_same_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/linked_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/phone_detail.dart';
 import 'package:immich_mobile/data/db/main/table/local/photo_kind.dart';
-import 'package:immich_mobile/data/db/main/table/local/trashed_asset.dart';
-import 'package:immich_mobile/data/db/main/table/local/trashed_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/waiting_caption.dart';
 import 'package:immich_mobile/data/db/main/table/local/waiting_change.dart';
 import 'package:immich_mobile/data/db/main/table/memory/asset.dart';
@@ -55,7 +53,6 @@ import 'package:immich_mobile/infrastructure/repositories/freed_asset.repository
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/map.repository.dart';
-import 'package:immich_mobile/infrastructure/repositories/partner.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_exif.repository.dart';
@@ -63,7 +60,6 @@ import 'package:immich_mobile/infrastructure/repositories/store.repository.dart'
 import 'package:immich_mobile/infrastructure/repositories/sync_migration.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/sync_stream.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/timeline.repository.dart';
-import 'package:immich_mobile/infrastructure/repositories/trashed_local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/user.repository.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
@@ -94,7 +90,6 @@ import 'package:sqlite_async/sqlite_async.dart';
     PersonEntity,
     AssetFaceEntity,
     StoreEntity,
-    TrashedLocalAssetEntity,
     AssetEditEntity,
     SettingsEntity,
     AssetOcrEntity,
@@ -128,7 +123,6 @@ import 'package:sqlite_async/sqlite_async.dart';
     LocalAssetRepository,
     MapRepository,
     OcrRepository,
-    PartnerRepository,
     PeopleDatabaseRepository,
     RemoteAlbumRepository,
     RemoteAssetRepository,
@@ -137,7 +131,6 @@ import 'package:sqlite_async/sqlite_async.dart';
     SyncMigrationRepository,
     SyncStreamRepository,
     TimelineRepository,
-    TrashedLocalAssetRepository,
     UserMetadataRepository,
     UserRepository,
   ],
@@ -193,7 +186,7 @@ class Drift extends $Drift {
   }
 
   @override
-  int get schemaVersion => 47;
+  int get schemaVersion => 48;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -300,7 +293,8 @@ class Drift extends $Drift {
                 await m.alterTable(
                   TableMigration(
                     v15.trashedLocalAssetEntity,
-                    columnTransformer: {v15.trashedLocalAssetEntity.source: Constant(TrashOrigin.localSync.index)},
+                    // 0: found by reading the phone
+                    columnTransformer: {v15.trashedLocalAssetEntity.source: const Constant(0)},
                     newColumns: [v15.trashedLocalAssetEntity.source],
                   ),
                 );
@@ -359,11 +353,7 @@ class Drift extends $Drift {
                     durationMs: v23.remoteAssetEntity.durationMs * const Constant(1000),
                   ),
                 );
-                await trashedLocalAssetEntity.update().write(
-                  TrashedLocalAssetEntityCompanion.custom(
-                    durationMs: v23.trashedLocalAssetEntity.durationMs * const Constant(1000),
-                  ),
-                );
+                await customStatement('UPDATE trashed_local_asset_entity SET duration_ms = duration_ms * 1000');
               },
               from23To24: (m, v24) async {
                 await customStatement('DROP INDEX IF EXISTS idx_remote_album_owner_id');
@@ -483,6 +473,10 @@ class Drift extends $Drift {
               from46To47: (m, v47) async {
                 await m.create(v47.keptAssetEntity);
                 await m.addColumn(v47.freedAssetEntity, v47.freedAssetEntity.copyDue);
+              },
+              from47To48: (m, v48) async {
+                // the phone's trash, read to carry deletions over from the server: nothing does that any more
+                await m.deleteTable('trashed_local_asset_entity');
               },
             ),
           );

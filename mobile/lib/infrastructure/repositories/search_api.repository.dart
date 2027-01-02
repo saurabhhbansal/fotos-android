@@ -1,7 +1,6 @@
 import 'package:immich_mobile/data/server/api_repository.dart';
 import 'package:immich_mobile/drime/smart/search_plan.dart';
 import 'package:immich_mobile/models/search/search_filter.model.dart';
-import 'package:immich_mobile/utils/option.dart';
 import 'package:openapi/api.dart' hide SearchFilter;
 
 class SearchApiRepository extends ApiRepository {
@@ -17,7 +16,6 @@ class SearchApiRepository extends ApiRepository {
 
   /// Drime has no tags: what the API has no field for goes along as such ([SearchTags])
   static Optional<List<String>?> _tags(SearchFilter filter) => Optional.present([
-    ...?filter.tags?.map((tag) => tag.id),
     ...filter.kinds.map(SearchTags.kind),
     if (filter.area case final area?) SearchTags.area(area),
     if (filter.onlyText) SearchTags.onlyText,
@@ -38,7 +36,6 @@ class SearchApiRepository extends ApiRepository {
           ? const Optional.absent()
           : Optional.present(filter.date.takenBefore),
       visibility: const Optional.present(AssetVisibility.timeline),
-      rating: filter.rating.rating.toOptional(),
       isFavorite: filter.display.isFavorite ? const Optional.present(true) : const Optional.absent(),
       isNotInAlbum: filter.display.isNotInAlbum ? const Optional.present(true) : const Optional.absent(),
       personIds: Optional.present(filter.people.map((e) => e.id).toList()),
@@ -75,7 +72,6 @@ class SearchApiRepository extends ApiRepository {
             ? const Optional.absent()
             : Optional.present(filter.date.takenBefore),
         visibility: const Optional.present(AssetVisibility.timeline),
-        rating: filter.rating.rating.toOptional(),
         isFavorite: filter.display.isFavorite ? const Optional.present(true) : const Optional.absent(),
         isNotInAlbum: filter.display.isNotInAlbum ? const Optional.present(true) : const Optional.absent(),
         personIds: Optional.present(filter.people.map((e) => e.id).toList()),
