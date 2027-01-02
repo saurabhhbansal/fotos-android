@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/drime/agents/agent_phones.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/widgets/settings/agent_activity.dart';
@@ -101,6 +102,62 @@ void main() {
     await tester.tap(find.text('Disconnect').last);
     await tester.pump(const Duration(milliseconds: 400));
     expect(drime.asked.last.$1, 'disconnect');
+    expect(tester.takeException(), null);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the server of another phone is used only after its name was seen', (tester) async {
+    final code = AgentJoinCode(
+      url: 'https://fotos.me.workers.dev/mcp',
+      access: 'hrk_${'a' * 20}',
+      manage: 'hrm_${'b' * 20}',
+      folder: 42,
+    );
+    await show(tester, const Scaffold(body: AgentSettings()));
+    Future<void> enter(String text) async {
+      await tester.tap(find.text('Use the server of another phone'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.enterText(find.byType(TextField), text);
+      await tester.tap(find.text('Continue'));
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    await enter('hello');
+    expect(find.textContaining('not a whole code'), findsOneWidget);
+    await enter(code.text);
+    expect(find.text('Connect to fotos.me.workers.dev?'), findsOneWidget);
+    expect(drime.asked, isEmpty);
+    await tester.tap(find.text('Connect'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(drime.asked.first.$1, 'join');
+    expect(drime.asked.first.$2, {'code': code.text});
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('with another phone writing, its name shows and this one takes over only when asked', (tester) async {
+    drime.state.addAll({
+      'link': {...link, 'isMade': true, 'hasSignIn': true},
+      'turn': 'another',
+      'isShared': true,
+      'writerName': 'iPhone 17 Pro',
+    });
+    await show(tester, const Scaffold(body: AgentSettings()));
+    expect(find.text('iPhone 17 Pro'), findsOneWidget);
+    expect(find.text('List last updated'), findsNothing);
+    expect(find.text('Small pictures'), findsNothing);
+    expect(find.text('Remove from this phone'), findsOneWidget);
+    expect(find.text('Disconnect all phones'), findsOneWidget);
+    await tester.tap(find.text('Use this phone’s library'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(drime.asked.map((call) => call.$1), isNot(contains('takeOver')), reason: 'it asks first');
+    await tester.tap(find.text('Use this phone’s library').last);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(drime.asked.last.$1, 'takeOver');
+    await tester.tap(find.text('Remove from this phone'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Remove from this phone').last);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(drime.asked.last.$1, 'leave');
     expect(tester.takeException(), null);
     await tester.pumpWidget(const SizedBox());
   });

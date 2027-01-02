@@ -4,13 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/drime/agents/agent_phones.dart';
 import 'package:immich_mobile/drime/agents/cloudflare.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
-import 'package:immich_mobile/services/secret_clipboard.dart';
+import 'package:immich_mobile/presentation/widgets/agents/agent_blocks.dart';
+import 'package:immich_mobile/presentation/widgets/agents/agent_phones.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_mobile/widgets/settings/agent_activity.dart';
 import 'package:immich_mobile/widgets/settings/agent_request.page.dart';
@@ -180,6 +182,45 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
     }
   }
 
+  /// Takes the server of another phone. Nothing is sent before the person has seen its name.
+  Future<void> _join() async {
+    final t = context.t;
+    final said = await _enter(t.agents_enter_code, t.agents_join_about, [t.agents_code]);
+    if (said == null || !mounted) {
+      return;
+    }
+    final code = AgentJoinCode.read(said.single);
+    if (code == null) {
+      setState(() {
+        _problem = t.agents_not_a_code;
+        _isUnread = false;
+      });
+    } else if (await _asks(
+      t.agents_connect_host(host: code.base.host),
+      t.agents_connect_host_about,
+      t.agents_connect,
+    )) {
+      // what the page knows about a server is about the one before
+      _lookedAt = null;
+      _server = const {};
+      await _do('join', {'code': code.text});
+    }
+  }
+
+  Future<void> _addPhone() async {
+    final code = (await _do('joinCode'))?['code'] as String?;
+    if (code != null && mounted) {
+      await showDialog<void>(context: context, builder: (_) => AgentCodeDialog(code));
+    }
+  }
+
+  Future<void> _takeOver() async {
+    final t = context.t;
+    if (await _asks(t.agents_use_this_library, t.agents_use_this_library_confirm, t.agents_use_this_library)) {
+      await _do('takeOver');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = _state;
@@ -195,7 +236,7 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
       padding: const EdgeInsets.only(top: 16, bottom: 48),
       children: [
         if (requests.isNotEmpty) ...[
-          _Title(t.agents_waiting_for_you),
+          AgentTitle(t.agents_waiting_for_you),
           for (final request in requests)
             ListTile(
               leading: Icon(AgentWords.icon('${request['kind']}')),
@@ -209,10 +250,10 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
                 await _refresh();
               },
             ),
-          _About(t.agents_nothing_removed),
+          AgentAbout(t.agents_nothing_removed),
           const Divider(height: 32),
         ],
-        if (link == null) _About(t.agents_about),
+        if (link == null) AgentAbout(t.agents_about),
         if (said != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -249,7 +290,7 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
     final cancel = TextButton(onPressed: () => _do('cancel'), child: Text(t.cancel));
     if (ask['kind'] == 'account') {
       return [
-        _About(t.agents_account_which),
+        AgentAbout(t.agents_account_which),
         for (final account in ask['accounts'] as List)
           ListTile(
             title: Text('${account['name']}'),
@@ -260,9 +301,13 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
       ];
     }
     final isRemoving = ask['kind'] == 'remove';
+    final name = '${ask['name']}';
+    final removal = _state?['isShared'] == true
+        ? t.agents_remove_confirm_shared(name: name)
+        : t.agents_remove_confirm(name: name);
     return [
-      _About(isRemoving ? t.agents_remove_confirm(name: '${ask['name']}') : t.agents_existing(name: '${ask['name']}')),
-      _Button(isRemoving ? t.agents_remove_server : t.agents_existing_use, () => _do('confirm')),
+      AgentAbout(isRemoving ? removal : t.agents_existing(name: name)),
+      AgentButton(isRemoving ? t.agents_remove_server : t.agents_existing_use, () => _do('confirm')),
       cancel,
     ];
   }
@@ -271,22 +316,23 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
     final t = context.t;
     final again = TextButton(onPressed: () => _do('startOver'), child: Text(t.agents_start_over));
     return switch (step) {
-      'address' => [_About(t.agents_waiting_address), _Button(t.continue$, () => _do('resume')), again],
+      'address' => [AgentAbout(t.agents_waiting_address), AgentButton(t.continue$, () => _do('resume')), again],
       'drime' => [
-        _Title(t.agents_one_more_step),
+        AgentTitle(t.agents_one_more_step),
         if (_server['canAllow'] != false) ...[
-          _About(t.agents_allow_drime_about),
-          _Button(t.agents_allow_drime, () => _browser('allow')),
+          AgentAbout(t.agents_allow_drime_about),
+          AgentButton(t.agents_allow_drime, () => _browser('allow')),
         ],
         TextButton(onPressed: _drimeToken, child: Text(t.agents_drime_token)),
         again,
       ],
       _ => [
-        if (step != null) _About(t.agents_unfinished),
-        _About(t.agents_cloudflare_about),
-        _Button(t.agents_cloudflare_set_up, () => _browser('signIn')),
+        if (step != null) AgentAbout(t.agents_unfinished),
+        AgentAbout(t.agents_cloudflare_about),
+        AgentButton(t.agents_cloudflare_set_up, () => _browser('signIn')),
         TextButton(onPressed: () => _paste('setUp'), child: Text(t.agents_cloudflare_token)),
         TextButton(onPressed: _byHand, child: Text(t.agents_by_hand)),
+        TextButton(onPressed: _join, child: Text(t.agents_join)),
       ],
     };
   }
@@ -301,34 +347,39 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
     final pictures = (state['sharing'] as Map)['pictures'] as int;
     if (state['isTakenOver'] == true) {
       return [
-        _About(t.agents_taken_over),
+        AgentAbout(t.agents_taken_over),
         ListTile(title: Text(t.agents_server), subtitle: Text('${link['host']}')),
-        _disconnectTile(context, t.agents_disconnect_confirm_taken),
+        AgentButton(t.agents_enter_code, _join),
+        _leaveTile(context, t.agents_disconnect_confirm_taken),
       ];
     }
+    final turn = state['turn'] as String? ?? AgentTurn.claim.name;
+    final isWriting = turn == AgentTurn.mine.name || turn == AgentTurn.claim.name;
+    final isShared = state['isShared'] == true;
     return [
       if (state['isSignedOut'] == true) ...[
-        _About(t.agents_signed_out),
-        if (_server['canAllow'] != false) _Button(t.agents_allow_again, () => _browser('allow')),
+        AgentAbout(t.agents_signed_out),
+        if (_server['canAllow'] != false) AgentButton(t.agents_allow_again, () => _browser('allow')),
         TextButton(onPressed: _drimeToken, child: Text(t.agents_drime_token)),
       ] else if (link['hasSignIn'] != true && _server['canAllow'] == true) ...[
         // it was connected with a token, which reaches every file and is only gone once the person deletes it
-        _About(t.agents_allow_drime_about),
-        _Button(t.agents_allow_instead_of_token, () => _browser('allow')),
+        AgentAbout(t.agents_allow_drime_about),
+        AgentButton(t.agents_allow_instead_of_token, () => _browser('allow')),
       ],
       ListTile(title: Text(t.agents_server), subtitle: Text('${link['host']}')),
-      ListTile(
-        title: Text(t.agents_updated),
-        subtitle: Text(time(state['lastExport'])),
-        trailing: IconButton(
-          tooltip: t.refresh,
-          icon: const Icon(Icons.sync),
-          onPressed: _isBusy ? null : () => _do('sync'),
+      if (isWriting)
+        ListTile(
+          title: Text(t.agents_updated),
+          subtitle: Text(time(state['lastExport'])),
+          trailing: IconButton(
+            tooltip: t.refresh,
+            icon: const Icon(Icons.sync),
+            onPressed: _isBusy ? null : () => _do('sync'),
+          ),
         ),
-      ),
       if (_server['lastUsed'] case final used?) ListTile(title: Text(t.agents_last_used), subtitle: Text(time(used))),
-      if (state['syncProblem'] case final String problem) _About(problem),
-      _Title(t.agents_for_assistant),
+      if (state['syncProblem'] case final String problem) AgentAbout(problem),
+      AgentTitle(t.agents_for_assistant),
       AgentCopyTile(title: t.agents_address, value: url),
       AgentCopyTile(title: t.agents_access_key, value: key, isSecret: true),
       AgentCopyTile(title: t.agents_address_with_key, value: '$url/$key', isSecret: true),
@@ -337,27 +388,36 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
         value: 'claude mcp add --transport http fotos $url --header "Authorization: Bearer $key"',
         isSecret: true,
       ),
-      _About(t.agents_for_assistant_about),
-      ListTile(
-        title: Text(t.agents_pictures),
-        subtitle: Text(t.agents_pictures_about),
-        trailing: DropdownButton<int>(
-          value: const [0, 500, 2000, 5000].contains(pictures) ? pictures : 0,
-          items: [
-            DropdownMenuItem(value: 0, child: Text(t.disabled)),
-            for (final number in const [500, 2000, 5000])
-              DropdownMenuItem(
-                value: number,
-                child: Text(t.agents_pictures_newest(number: number)),
-              ),
-          ],
-          onChanged: (number) => _share('pictures', number ?? 0),
-        ),
+      AgentAbout(t.agents_for_assistant_about),
+      AgentPhonesSection(
+        turn: turn,
+        isShared: isShared,
+        writerName: state['writerName'] as String?,
+        onTakeOver: _isBusy ? null : _takeOver,
+        onAddPhone: _isBusy ? null : _addPhone,
       ),
+      if (isWriting)
+        ListTile(
+          title: Text(t.agents_pictures),
+          subtitle: Text(t.agents_pictures_about),
+          trailing: DropdownButton<int>(
+            value: const [0, 500, 2000, 5000].contains(pictures) ? pictures : 0,
+            items: [
+              DropdownMenuItem(value: 0, child: Text(t.disabled)),
+              for (final number in const [500, 2000, 5000])
+                DropdownMenuItem(
+                  value: number,
+                  child: Text(t.agents_pictures_newest(number: number)),
+                ),
+            ],
+            onChanged: (number) => _share('pictures', number ?? 0),
+          ),
+        ),
       ListTile(
         title: Text(t.agents_new_key),
         onTap: () async {
-          if (await _asks(t.agents_new_key, t.agents_new_key_confirm, t.agents_new_key)) {
+          final warning = isShared ? t.agents_new_key_confirm_shared : t.agents_new_key_confirm;
+          if (await _asks(t.agents_new_key, warning, t.agents_new_key)) {
             await _do('rotate');
           }
         },
@@ -366,24 +426,37 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
         if (_server['hasUpdate'] == true) ListTile(title: Text(t.agents_update_server), onTap: () => _choose('update')),
         ListTile(title: Text(t.agents_remove_server), onTap: () => _choose('remove')),
       ],
+      if (isShared) _leaveTile(context, t.agents_remove_here_confirm),
       _disconnectTile(
         context,
-        link['hasSignIn'] == true ? t.agents_disconnect_confirm : t.agents_disconnect_confirm_token,
+        title: isShared ? t.agents_disconnect_all : t.agents_disconnect,
+        warning: switch ((link['hasSignIn'] == true, isShared)) {
+          (true, false) => t.agents_disconnect_confirm,
+          (true, true) => t.agents_disconnect_confirm_shared,
+          (false, false) => t.agents_disconnect_confirm_token,
+          (false, true) => t.agents_disconnect_confirm_token_shared,
+        },
       ),
     ];
   }
 
-  Widget _disconnectTile(BuildContext context, String warning) {
-    final t = context.t;
-    return ListTile(
-      title: Text(t.agents_disconnect, style: TextStyle(color: context.colorScheme.error)),
-      onTap: () async {
-        if (await _asks(t.agents_disconnect, warning, t.agents_disconnect)) {
-          await _do('disconnect');
-        }
-      },
-    );
-  }
+  /// A way out that has to be confirmed
+  Widget _endTile(BuildContext context, {required String title, required String warning, required String action}) =>
+      ListTile(
+        title: Text(title, style: TextStyle(color: context.colorScheme.error)),
+        onTap: () async {
+          if (await _asks(title, warning, title)) {
+            await _do(action);
+          }
+        },
+      );
+
+  /// This phone forgets the server, which stays for the others
+  Widget _leaveTile(BuildContext context, String warning) =>
+      _endTile(context, title: context.t.agents_remove_here, warning: warning, action: 'leave');
+
+  Widget _disconnectTile(BuildContext context, {required String title, required String warning}) =>
+      _endTile(context, title: title, warning: warning, action: 'disconnect');
 
   /// Both need the access to Cloudflare once more.
   Future<void> _choose(String purpose) async {
@@ -417,7 +490,7 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
   List<Widget> _rights(BuildContext context, Map<String, dynamic> sharing) {
     final t = context.t;
     return [
-      _Title(t.agents_rights),
+      AgentTitle(t.agents_rights),
       for (final (key, title, about) in [
         ('changes', t.agents_allow_changes, t.agents_allow_changes_about),
         ('people', t.agents_share_people, t.agents_share_people_about),
@@ -432,69 +505,6 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
         ),
     ];
   }
-}
-
-class _Title extends StatelessWidget {
-  final String text;
-
-  const _Title(this.text);
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-    child: Text(text, style: context.textTheme.titleMedium?.copyWith(color: context.primaryColor)),
-  );
-}
-
-class _About extends StatelessWidget {
-  final String text;
-
-  const _About(this.text);
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-    child: Text(text, style: context.textTheme.bodyMedium),
-  );
-}
-
-class _Button extends StatelessWidget {
-  final String text;
-  final VoidCallback onPressed;
-
-  const _Button(this.text, this.onPressed);
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-    child: FilledButton(onPressed: onPressed, child: Text(text)),
-  );
-}
-
-/// Text to copy. A key is shown only in part.
-class AgentCopyTile extends StatelessWidget {
-  final String title;
-  final String value;
-  final bool isSecret;
-
-  const AgentCopyTile({required this.title, required this.value, this.isSecret = false, super.key});
-
-  @override
-  Widget build(BuildContext context) => ListTile(
-    title: Text(title),
-    subtitle: Text(
-      isSecret ? '${value.substring(0, value.length < 12 ? value.length : 12)}••••••••' : value,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    ),
-    trailing: const Icon(Icons.copy_rounded),
-    onTap: () async {
-      await (isSecret ? SecretClipboard.instance.copy(value) : Clipboard.setData(ClipboardData(text: value)));
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.t.copied_to_clipboard)));
-      }
-    },
-  );
 }
 
 class _EnterDialog extends StatefulWidget {

@@ -4,8 +4,12 @@
 It is that of the iPhone app (https://github.com/saurabhhbansal/fotos, Resources/agent-server.js), with the words for
 assistants changed where they speak of an iPhone. The code is the same.
 
-    python3 scripts/agent_server.py path/to/fotos/Resources/agent-server.js
-    python3 scripts/agent_server.py --check    # warns if the iPhone app has a newer one
+It stays at PINNED: the last version the iPhone app published under the GPL. Later ones are not free to use here
+(this app is AGPL-3.0, and whatever it ships may be reused), so taking one is the owner's decision.
+
+    git -C path/to/fotos show PINNED:Resources/agent-server.js > server.js
+    python3 scripts/agent_server.py server.js
+    python3 scripts/agent_server.py --check    # fails if the copy here is not made from PINNED
 """
 
 import hashlib
@@ -15,7 +19,9 @@ import re
 import sys
 import urllib.request
 
-NEWEST = "https://raw.githubusercontent.com/saurabhhbansal/fotos/main/Resources/agent-server.js"
+PINNED = "cd8141e331b1d205c5c5d6161fa5d4b8425baf33"
+SOURCE = f"https://github.com/saurabhhbansal/fotos/tree/{PINNED[:7]}/worker"
+ORIGINAL = f"https://raw.githubusercontent.com/saurabhhbansal/fotos/{PINNED}/Resources/agent-server.js"
 TARGET = pathlib.Path(__file__).parents[1] / "mobile/assets/agent-server.js"
 
 WORDS = [
@@ -37,6 +43,8 @@ def for_android(text: str) -> str:
     if left:
         sys.exit(f"Still about the iPhone: {left}")
     lines = text.split("\n")
+    # the folder on `main` there is no longer under the GPL
+    lines = [f"// Source: {SOURCE}" if line.startswith("// Source: ") else line for line in lines]
     at = next(i for i, line in enumerate(lines) if line.startswith("// about: "))
     about = json.loads(lines[at].removeprefix("// about: "))
     rest = "\n".join(lines[at + 1 :])
@@ -51,12 +59,12 @@ def main() -> None:
     if sys.argv[1:] != ["--check"]:
         TARGET.write_text(for_android(pathlib.Path(sys.argv[1]).read_text()))
         return
-    with urllib.request.urlopen(NEWEST, timeout=30) as response:
-        newest = response.read().decode()
-    if for_android(newest) != TARGET.read_text():
-        print(
-            "::warning file=mobile/assets/agent-server.js::The iPhone app has a newer server for AI assistants. "
-            "Run scripts/agent_server.py with it."
+    with urllib.request.urlopen(ORIGINAL, timeout=30) as response:
+        original = response.read().decode()
+    if for_android(original) != TARGET.read_text():
+        sys.exit(
+            "::error file=mobile/assets/agent-server.js::This is not the server made from the pinned version. "
+            "See scripts/agent_server.py."
         )
 
 

@@ -51,8 +51,7 @@ jobs:
           python3 -m venv .models
           .models/bin/pip install --quiet -r scripts/models.txt
           .models/bin/python scripts/models.py
-      - name: Server for AI assistants is the iPhone app's newest
-        continue-on-error: true
+      - name: Server for AI assistants is made from the pinned version
         run: python3 scripts/agent_server.py --check
       - name: Generated code
         run: scripts/codegen.sh
