@@ -1733,6 +1733,7 @@ class DrimeServer {
   /// file, `id` and `proven`, and `sha256` of what is. Whatever fails counts as not proven.
   Future<void> _prove(HttpRequest request) async {
     final body = await _body(request);
+    await _requireOriginalsMayLeave();
     final files = (body['files'] as Map? ?? const {}).cast<String, String>().entries.toList();
     final readBack = body['readBack'] == true && await isFree();
     final response = request.response
@@ -1763,9 +1764,21 @@ class DrimeServer {
     await response.close();
   }
 
+  /// Every removal of originals asks here first ([_prove], [_still]): a newer version, on another device of the library,
+  /// can have added a cloud this one can't check.
+  Future<void> _requireOriginalsMayLeave() async {
+    if (await library.keepsOriginals()) {
+      throw const DrimeException(
+        DrimeException.unknownCloud,
+        'Your library uses a cloud this version of Fotos doesn’t know. Update Fotos to free up space.',
+      );
+    }
+  }
+
   /// Which of `files` (the app's photos, each with the SHA-256 of its proof) Drime holds at this moment: `ids`
   Future<void> _still(HttpRequest request) async {
     final files = ((await _body(request))['files'] as Map? ?? const {}).cast<String, String>();
+    await _requireOriginalsMayLeave();
     final held = await library.stillHolds({
       for (final MapEntry(key: id, value: hash) in files.entries) ?_entryId(id): hash,
     });

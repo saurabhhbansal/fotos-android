@@ -1649,6 +1649,7 @@
   "hidden_list_unreadable": "The list of hidden photos in Drime can’t be read. Photos that were hidden before the app was installed again may show in the library.",
   "hidden_still_here": "{count, plural, one {# hidden photo is still in this phone’s gallery} other {# hidden photos are still in this phone’s gallery}}",
   "hidden_still_here_description": "Other apps can see them until then. Fotos tries again by itself.",
+  "hidden_trouble_cloud": "Your library uses a cloud this version doesn't know. Update Fotos.",
   "hidden_trouble_copy": "Its small copy could not be removed",
   "hidden_trouble_not_tried": "Not tried yet",
   "hidden_trouble_offline": "Drime can’t be reached",
