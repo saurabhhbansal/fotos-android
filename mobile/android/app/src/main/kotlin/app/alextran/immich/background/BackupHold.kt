@@ -155,7 +155,13 @@ object BackupHold {
     }
   }
 
-  fun notification(ctx: Context): Notification {
+  /** [text], [done] and [total]: of a run of its own; left out, how the one in the app stands */
+  fun notification(
+    ctx: Context,
+    text: String? = this.text.takeIf { isRunning },
+    done: Int = this.done,
+    total: Int = if (isRunning) this.total else 0,
+  ): Notification {
     ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
       NotificationChannel(
         NOTIFICATION_CHANNEL_ID,
@@ -174,8 +180,8 @@ object BackupHold {
       .setOngoing(true)
       .setTicker(this.title ?: title)
       .setContentTitle(this.title ?: title)
-      .setContentText(if (isRunning) text ?: body else body)
-      .setProgress(if (isRunning) total else 0, done, false)
+      .setContentText(text ?: body)
+      .setProgress(total, done, false)
       .setContentIntent(PendingIntent.getActivity(ctx, 0, open, flags))
       .addAction(0, stopLabel ?: preferences.getStopLabel(), PendingIntent.getBroadcast(ctx, 0, stop, flags))
       .build()

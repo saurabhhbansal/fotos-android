@@ -9,13 +9,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/data_controller.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/domain/models/background_visit.dart';
 import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/domain/services/background_worker.service.dart';
 import 'package:immich_mobile/domain/services/hash.service.dart';
 import 'package:immich_mobile/domain/services/local_sync.service.dart';
 import 'package:immich_mobile/domain/services/sync_linked_album.service.dart';
 import 'package:immich_mobile/domain/services/sync_stream.service.dart';
+import 'package:immich_mobile/infrastructure/repositories/background_history.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
+import 'package:immich_mobile/providers/backup/background_history.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/sync.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
@@ -39,6 +42,17 @@ class MockSyncLinkedAlbumService extends Mock implements SyncLinkedAlbumService 
 
 class _MockGlance extends Mock implements BackupGlance {}
 
+/// Without the phone's folders, which do not answer under `fakeAsync`
+class _History implements BackgroundHistoryRepository {
+  final noted = <BackgroundVisit>[];
+
+  @override
+  Future<void> note(BackgroundVisit visit) async => noted.add(visit);
+
+  @override
+  Future<List<BackgroundVisit>> read() async => noted;
+}
+
 void main() {
   late BackgroundWorkerBgService sut;
   late MockSyncStreamService mockRemoteSyncService;
@@ -46,6 +60,7 @@ void main() {
   late MockForegroundUploadService mockForegroundUploadService;
   late MockSyncLinkedAlbumService mockSyncLinkedAlbumService;
   late int albumSteps;
+  late _History history;
   var isSavingBattery = false;
   late Drift db;
 
@@ -84,6 +99,7 @@ void main() {
     when(() => mockBackgroundUploadService.resume()).thenAnswer((_) async {});
     albumSteps = 0;
     isSavingBattery = false;
+    history = _History();
     when(
       () => mockSyncLinkedAlbumService.syncLinkedAlbums(any(), cancellation: any(named: 'cancellation')),
     ).thenAnswer((_) async => albumSteps += 1);
@@ -112,6 +128,7 @@ void main() {
         backupGlanceProvider.overrideWithValue(glance),
         syncLinkedAlbumServiceProvider.overrideWithValue(mockSyncLinkedAlbumService),
         batterySaverProvider.overrideWithValue(() async => isSavingBattery),
+        backgroundHistoryRepositoryProvider.overrideWithValue(history),
       ],
     );
   });
@@ -163,6 +180,17 @@ void main() {
 
       verify(() => mockRemoteSyncService.sync()).called(2);
       expect(albumSteps, 1);
+    });
+
+    test('notes the run with how much it sent, for "Recent Activity"', () async {
+      stubUploads((callbacks) async => callbacks.onSuccess?.call('local-1', 'remote-1'));
+
+      await sut.onAndroidUpload(20);
+
+      final [began, ended] = history.noted;
+      expect((began.kind, began.length, began.saved), (BackgroundVisitKind.check, null, 0));
+      expect((ended.at, ended.saved, ended.isStopped), (began.at, 1, false));
+      expect(ended.length, isNotNull);
     });
 
     test('adds earlier uploads to their albums when nothing was uploaded', () async {

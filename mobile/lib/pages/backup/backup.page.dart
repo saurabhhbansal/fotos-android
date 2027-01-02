@@ -148,6 +148,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                 const _WaitingSharesCard(),
                 const _BackupAlbumSelectionCard(),
                 const _FolderCard(),
+                const _RecentActivityCard(),
                 // without access all of them would say 0, as if everything was done
                 if (hasAccess) ...[const _TotalCard(), const _BackupCard(), const _RemainderCard()],
                 const _DeletedInDrimeCard(),
@@ -597,6 +598,27 @@ class _DeletedInDrimeCard extends ConsumerWidget {
       onTap: () => context.pushRoute(const DeletedInDrimeRoute()),
     );
   }
+}
+
+/// To what was done while the app was closed
+class _RecentActivityCard extends StatelessWidget {
+  const _RecentActivityCard();
+
+  @override
+  Widget build(BuildContext context) => Card(
+    shape: RoundedRectangleBorder(
+      borderRadius: const BorderRadius.all(Radius.circular(20)),
+      side: BorderSide(color: context.colorScheme.outlineVariant, width: 1),
+    ),
+    elevation: 0,
+    clipBehavior: .antiAlias,
+    child: ListTile(
+      title: Text(context.t.backup_activity, style: context.textTheme.titleMedium),
+      leading: Icon(Icons.history, color: context.primaryColor),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () => unawaited(context.pushRoute(const BackgroundActivityRoute())),
+    ),
+  );
 }
 
 /// Photos that left this phone and are gone from Drime too. Takes no space while there are none.

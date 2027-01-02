@@ -113,6 +113,8 @@ class BackgroundWorker: BackgroundWorkerBgHostApi {
    * Routes the appropriate task type (refresh or processing) to the corresponding Flutter method.
    * This method acts as a bridge between the native iOS background task system and Flutter.
    */
+  func showProgress(text: String, done: Int64, total: Int64) throws {}
+
   func onInitialized() throws {
     flutterApi?.onIosUpload(isRefresh: self.taskType == .refresh, maxSeconds: maxSeconds.map { Int64($0) }, completion: { result in
       self.handleHostResult(result: result)
