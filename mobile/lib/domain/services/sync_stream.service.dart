@@ -184,9 +184,32 @@ class SyncStreamService {
     }
 
     final type = batch.first.type;
-    await _handleSyncData(type, batch.map((e) => e.data));
+    try {
+      await _handleSyncData(type, batch.map((e) => e.data));
+    } on Exception catch (error, stack) {
+      _logger.warning("Could not store ${batch.length} of $type at once, trying one by one", error, stack);
+      await _storeOneByOne(type, batch);
+    }
     await _syncApiRepository.ack([batch.last.ack]);
     batch.clear();
+  }
+
+  /// One entry that can't be stored must not keep the rest from arriving. It is left out and named to the server, which
+  /// sends it again the next time.
+  Future<void> _storeOneByOne(SyncEntityType type, List<SyncEvent> batch) async {
+    final failed = <String>[];
+    for (final event in batch) {
+      try {
+        await _handleSyncData(type, [event.data]);
+      } on Exception catch (error, stack) {
+        _logger.severe("Left out one of $type that could not be stored", error, stack);
+        // the server's acks read "type|key"
+        failed.add('Failed|${event.ack.substring(event.ack.indexOf('|') + 1)}');
+      }
+    }
+    if (failed.isNotEmpty) {
+      await _syncApiRepository.ack(failed);
+    }
   }
 
   Future<void> _handleSyncData(SyncEntityType type, Iterable<Object> data) async {
