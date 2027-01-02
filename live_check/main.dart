@@ -117,6 +117,8 @@ Future<void> _assistants(
     app: 'check',
     last: last,
     picture: null,
+    // no other phone takes the turn during the check
+    holds: () async => true,
   )).print;
   Future<List<DrimeEntry>> lists() async => [
     for (final entry in await api.children(assistants.folder))
