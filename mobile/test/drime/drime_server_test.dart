@@ -3931,6 +3931,49 @@ void main() {
         expect(parts().map((file) => AnalysisParts.parse(file.name)!.part), unorderedEquals([2, 3]));
       });
 
+      test('the newest list of people of a device counts, also when only an older part is read again', () async {
+        final folder = drime.folder('Fotos');
+        void part(int number, {required int photo, required List<String> names}) => drime.file(
+          AnalysisParts.name(two, number),
+          folder,
+          AnalysisParts.pack({
+            'version': 2,
+            'device': two,
+            'part': number,
+            'base': number == 1,
+            'items': {
+              sha(photo): {
+                'labels': <String, Object?>{},
+                'text': '',
+                'categories': <String>[],
+                'faces': 0,
+                'version': 1,
+              },
+            },
+            'people': [
+              for (final name in names) {'id': 'person-$name', 'name': name, 'created': 820000000.5},
+            ],
+          }),
+        );
+        part(1, photo: 1, names: ['Anna', 'Berta']);
+        part(2, photo: 2, names: ['Anna']);
+        drime.folder('Shared', folder);
+        Iterable<String> named() => [
+          for (final person in index.store.people())
+            if (person.name.isNotEmpty) person.name,
+        ];
+        await people('keep');
+        await look();
+        expect(named(), ['Anna']);
+
+        // one of the older part is looked for again, as a photo that was just added to the phone is
+        index.store.forget([server.library.items.firstWhere((item) => item.entry.name == 'p1.jpg').entry.id]);
+        now = now.add(const Duration(days: 2));
+        await index.run();
+
+        expect(named(), ['Anna']);
+      });
+
       test('from an iPhone comes who is on a photo, not what its models see', () async {
         final face = seenFace(1);
         drime.file(

@@ -22,6 +22,9 @@ class _Upload extends Fake implements UploadRepository {
   final sent = <(String, Map<String, String>)>[];
   UploadResult answer = UploadResult.success(remoteAssetId: 'a');
 
+  /// Files that get another answer than [answer]
+  final answers = <String, UploadResult>{};
+
   @override
   Future<UploadResult> uploadFile({
     required File file,
@@ -33,7 +36,7 @@ class _Upload extends Fake implements UploadRepository {
   }) async {
     expect(file.existsSync(), isTrue);
     sent.add((originalFileName, fields));
-    return answer;
+    return answers[originalFileName] ?? answer;
   }
 }
 
@@ -118,6 +121,25 @@ void main() {
     network = [.wifi, .unmetered];
     await sender().send();
     expect(await inbox.list(), isEmpty);
+  });
+
+  test('one that keeps failing without a reason does not hold up the others', () async {
+    for (final name in ['bad.jpg', 'second.jpg', 'third.jpg']) {
+      await inbox.put(shared(name));
+    }
+    upload.answers['bad.jpg'] = UploadResult.error(errorMessage: 'interrupted');
+    await sender().send();
+    expect((await inbox.list()).single.name, 'bad.jpg');
+  });
+
+  test('without a connection it gives up after a few', () async {
+    for (var i = 0; i < 5; i++) {
+      await inbox.put(shared('$i.jpg'));
+    }
+    upload.answer = UploadResult.error(statusCode: 0, errorMessage: 'offline');
+    await sender().send();
+    expect(upload.sent, hasLength(3));
+    expect(await inbox.list(), hasLength(5));
   });
 
   test('one that Drime refuses does not hold up the others, and a damaged note is passed over', () async {
