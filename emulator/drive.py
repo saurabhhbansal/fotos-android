@@ -186,9 +186,12 @@ def memory(when, limit):
 # --- what a person does
 
 
-def sign_in():
-    shell(f'monkey -p {APP} -c android.intent.category.LAUNCHER 1')
-    check('the app starts', wait('Sign in with Drime', 90) is not None)
+def connect_drime(keyboard_covers_button=False):
+    """From the welcome page through the list of clouds to Drime, and on into the library"""
+    tap('^Continue$', 30)
+    shot('clouds')
+    tap('^Drime', 30)
+    wait('Sign in with Drime', 30)
     shot('sign-in')
     tap('Use an access token')
     # (a password field tells neither its name nor what is in it)
@@ -196,15 +199,23 @@ def sign_in():
     press(field) if field else shell('input tap 540 1310')
     shell('input text access-1')
     time.sleep(1)
+    if keyboard_covers_button:
+        back()
     tap('^Connect$')
+    check('Drime counts as connected', wait('Connected', 60) is not None)
+    tap('^Next$', 10)
+
+
+def sign_in():
+    shell(f'monkey -p {APP} -c android.intent.category.LAUNCHER 1')
+    check('the app starts and says what it can do', wait('^Welcome to Fotos', 90) is not None)
+    shot('welcome')
+    connect_drime()
     check('it says what it does with photos before Android asks', wait('^Fotos and your photos', 60) is not None)
     shot('photos-asked')
     tap('^Continue$')
     # (Android 14 is the first that offers only some)
     tap('^Allow all$' if ANDROID >= 34 else '^Allow$|^While using the app$')
-    check('it says what the app can do', wait('^Welcome to Fotos', 60) is not None)
-    shot('welcome')
-    press(seek('^Continue$', 4))
     asked = lambda: wait('Add this phone to your library', 40) is not None
     check('it tells of the iPhone', asked() and find('Already in this library.*iPhone') is not None)
     time.sleep(3)
@@ -441,22 +452,20 @@ def collections():
 
 def settings():
     account()
+    press(seek('^About Fotos'))
+    time.sleep(3)
+    shot('about')
+    back()
     tap('^Settings')
     time.sleep(1)
     shot('settings')
-    if node := seek('^About'):
-        press(node)
-        time.sleep(3)
-        shot('about')
-        back()
     back(2)
 
 
 def people_in_drime():
     account()
-    tap('^Settings')
     node = seek('^Search and people')
-    if check('people are in the settings', node is not None):
+    if check('people are in the menu', node is not None):
         press(node)
         time.sleep(3)
         shot('people-in-drime')
@@ -467,7 +476,7 @@ def people_in_drime():
         check('what is on the photos is kept in Drime', until(parts, 180), len(parts()))
         memory('while photos are looked at', 2000)
         back()
-    back(2)
+    back()
 
 
 def free_up():
@@ -507,7 +516,6 @@ def bring_back():
     before = shas('/sdcard/DCIM/Camera')
     pictures = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path('pictures/phone').iterdir()}
     account()
-    tap('^Settings')
     press(seek('^Restore originals'))
     time.sleep(4)
     shot('restore')
@@ -525,7 +533,7 @@ def bring_back():
     check('the page says that they are back', wait('^Finished', 60) is not None)
     check('and no longer offers what was taken off', find('Removed by Free Up Space') is None)
     shot('restored')
-    back(3)
+    back(2)
 
 
 def duplicates():
@@ -644,15 +652,14 @@ def search():
 
 def assistants():
     account()
-    tap('^Settings')
     node = seek('^AI assistants')
-    if check('AI assistants are in the settings', node is not None):
+    if check('AI assistants are in the menu', node is not None):
         press(node)
         time.sleep(3)
         shot('assistants')
         check('they can be set up', find('Set up with Cloudflare') is not None)
         back()
-    back(2)
+    back()
 
 
 def gone():
@@ -903,18 +910,11 @@ def store_bar():
 def store():
     """The pictures for the entry in Google Play (docs/play-store/listing.md), with free photos"""
     shell(f'monkey -p {APP} -c android.intent.category.LAUNCHER 1')
-    wait('Sign in with Drime', 90)
-    tap('Use an access token')
-    press(next(node for node in nodes() if node[2].get('class') == 'android.widget.EditText'))
-    shell('input text access-1')
-    time.sleep(1)
+    wait('^Welcome to Fotos', 90)
     # (on this lower screen the keyboard covers the button)
-    back()
-    tap('^Connect$')
+    connect_drime(keyboard_covers_button=True)
     tap('^Continue$', 60)
     tap('^Allow all$')
-    wait('^Welcome to Fotos', 60)
-    press(seek('^Continue$', 4))
     wait('Add this phone to your library', 60)
     press(seek('^Back up this phone', 4))
     wait('^Group people in your photos', 30)
