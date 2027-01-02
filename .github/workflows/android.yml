@@ -61,6 +61,9 @@ jobs:
         run: |
           dart analyze lib test
           flutter test test/drime test/services/cleanup.service_test.dart test/unit/presentation/actions test/infrastructure/repositories/local_album_repository_test.dart test/medium/repositories/timeline_exclusion_test.dart
+      # The Drime code is also built without Flutter, for the check against the real Drime (live_check/)
+      - name: The Drime code still builds without Flutter
+        run: bash live_check/run.sh compile
       - name: Signing key
         env:
           ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
