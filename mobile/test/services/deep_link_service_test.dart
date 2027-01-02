@@ -1,7 +1,6 @@
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/config/app_config.dart';
 import 'package:immich_mobile/domain/models/memory.model.dart';
@@ -32,7 +31,6 @@ class MockWidgetRef extends Mock implements WidgetRef {}
 class MockAssetViewerStateNotifier extends Mock implements AssetViewerStateNotifier {}
 
 const _assetId = 'aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb';
-const _albumId = 'cccccccc-4444-5555-6666-dddddddddddd';
 const _memoryId = 'mmmmmmmm-7777-8888-9999-yyyyyyyyyyyy';
 const _userId = 'user-1';
 
@@ -45,21 +43,6 @@ final _asset = RemoteAsset(
   createdAt: DateTime(2026, 6, 12),
   updatedAt: DateTime(2026, 6, 12),
   isEdited: false,
-);
-
-final _album = RemoteAlbum(
-  id: _albumId,
-  name: 'Shared Album',
-  ownerId: _userId,
-  description: '',
-  createdAt: DateTime(2026, 6, 12),
-  updatedAt: DateTime(2026, 6, 12),
-  isActivityEnabled: true,
-  isPinned: false,
-  isShared: true,
-  order: AlbumAssetOrder.asc,
-  assetCount: 1,
-  ownerName: 'Owner',
 );
 
 final _memory = Memory(

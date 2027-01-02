@@ -135,7 +135,3 @@ class ActionNotifier extends Notifier<void> {
     }
   }
 }
-
-extension on Iterable<RemoteAsset> {
-  Iterable<String> toIds() => map((e) => e.id);
-}
