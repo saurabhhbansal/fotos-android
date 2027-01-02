@@ -90,7 +90,13 @@ class _BackupConsentPageState extends ConsumerState<BackupConsentPage> {
     try {
       final device = ThisDevice.of(await DrimeService.instance.device());
       if (mounted) {
-        setState(() => _device = device);
+        setState(() {
+          // a name nobody typed goes with the folder, or answering would rename this phone to the one before
+          if (_name.text == _device?.name) {
+            _name.text = device.name;
+          }
+          _device = device;
+        });
       }
     } catch (error, stack) {
       Logger('BackupConsentPage').warning('Could not read the folder', error, stack);

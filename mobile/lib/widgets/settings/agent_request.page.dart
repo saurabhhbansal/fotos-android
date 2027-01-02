@@ -53,8 +53,8 @@ class _AgentRequestPageState extends ConsumerState<AgentRequestPage> {
     final local = [for (final asset in assets) ?asset.localId];
     var removed = 0;
     if (local.isNotEmpty && mounted) {
-      // only what Drime has just confirmed
-      removed = (await removeFromPhone(context, ref, local)).deleted;
+      // only what Drime has just confirmed; what is deleted leaves no small copy
+      removed = (await removeFromPhone(context, ref, local, leaveCopies: _kind == 'free_up')).deleted;
     }
     if (_kind == 'free_up') {
       return removed;
