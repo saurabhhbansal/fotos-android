@@ -32,6 +32,10 @@ class DrimeDetails {
   /// Pictures a second of a video; 0 when the file does not say
   final double? frameRate;
 
+  /// Of a motion photo of Android: the length of the video at the end of the file. 0: there is none; null: the file is
+  /// of a kind that can't have one, or was read by a version that did not look.
+  final int? clip;
+
   const DrimeDetails({
     this.width,
     this.height,
@@ -49,7 +53,10 @@ class DrimeDetails {
     this.isSpatial,
     this.frameRate,
     this.taken,
+    this.clip,
   });
+
+  DrimeDetails withClip(int clip) => DrimeDetails.fromJson({...toJson(), 'clip': clip});
 
   factory DrimeDetails.fromJson(Map<String, dynamic> json) {
     int? whole(String key) => (json[key] as num?)?.toInt();
@@ -71,6 +78,7 @@ class DrimeDetails {
       codec: json['codec'] as String?,
       isSpatial: json['3d'] as bool?,
       frameRate: number('fps'),
+      clip: whole('clip'),
     );
   }
 
@@ -90,6 +98,7 @@ class DrimeDetails {
     'codec': ?codec,
     '3d': ?isSpatial,
     'fps': ?frameRate,
+    'clip': ?clip,
   };
 
   /// As photo apps write it: 1/125
@@ -180,6 +189,7 @@ class DrimeMediaReader {
     int? width;
     int? height;
     _Exif? exif;
+    var clip = 0;
     var at = 2;
     for (var i = 0; i < 100; i++) {
       final head = await _at(at, 10);
@@ -196,6 +206,12 @@ class DrimeMediaReader {
       if (marker == 0xE1 && exif == null && length >= 8 && _text(head, 4, 4) == 'Exif') {
         exif = _Exif.tryRead(Uint8List.sublistView(await _at(at + 4, length - 2), 6));
       }
+      if (marker == 0xE1 && length > _xmp.length && _text(head, 4, 6) == 'http:/') {
+        final segment = await _at(at + 4, length - 2);
+        if (_text(segment, 0, min(_xmp.length, segment.length)) == _xmp) {
+          clip = _clipLength(latin1.decode(Uint8List.sublistView(segment, _xmp.length)));
+        }
+      }
       final isFrame = marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
       if (isFrame) {
         height = data.getUint16(5);
@@ -206,7 +222,55 @@ class DrimeMediaReader {
       }
       at += 2 + length;
     }
-    return (exif ?? _Exif.none).details(width, height);
+    return (exif ?? _Exif.none).details(width, height).withClip(await _isVideo(size - clip) ? clip : 0);
+  }
+
+  /// What XMP starts with in a JPEG
+  static const _xmp = 'http://ns.adobe.com/xap/1.0/\u0000';
+
+  /// The length of the video that the XMP of a motion photo names: the last item of its container (`MotionPhoto`), or
+  /// how far from the end it starts (the older `MicroVideo`).
+  static int _clipLength(String xmp) {
+    final item = RegExp('<[^<>]*Semantic="MotionPhoto"[^<>]*>').firstMatch(xmp)?.group(0);
+    final length = item == null
+        ? RegExp('MicroVideoOffset(?:="|>)([0-9]+)').firstMatch(xmp)?.group(1)
+        : RegExp('Length="([0-9]+)"').firstMatch(item)?.group(1);
+    return int.tryParse(length ?? '') ?? 0;
+  }
+
+  /// Whether a video starts at [at]: what a file says about itself is not taken for granted
+  Future<bool> _isVideo(int at) async {
+    if (at <= 0 || at >= size) {
+      return false;
+    }
+    final head = await _at(at, 12);
+    return head.length == 12 && _text(head, 4, 4) == 'ftyp';
+  }
+
+  /// The length of the video in a motion photo of the HEIC kind, which has a box of its own after [from]
+  Future<int> _videoBox(int from) async {
+    var at = from;
+    for (var i = 0; i < 20 && at + 16 <= size; i++) {
+      final head = await _at(at, 16);
+      final data = ByteData.sublistView(head);
+      var length = data.getUint32(0);
+      var header = 8;
+      if (length == 1) {
+        length = data.getUint64(8);
+        header = 16;
+      } else if (length == 0) {
+        length = size - at;
+      }
+      if (length < header) {
+        break;
+      }
+      // (only at the end can it be told apart by its length)
+      if (_text(head, 4, 4) == 'mpvd') {
+        return at + length == size && await _isVideo(at + header) ? length - header : 0;
+      }
+      at += length;
+    }
+    return 0;
   }
 
   Future<DrimeDetails> _png() async {
@@ -286,7 +350,11 @@ class DrimeMediaReader {
       final type = _text(head, 4, 4);
       if ((type == 'moov' || type == 'meta') && length <= _most) {
         final content = await _at(at + header, length - header);
-        return type == 'moov' ? _Movie(content).details() : await _heic(content);
+        if (type == 'moov') {
+          return _Movie(content).details();
+        }
+        final details = await _heic(content);
+        return details.withClip(await _videoBox(at + length));
       }
       at += length;
     }

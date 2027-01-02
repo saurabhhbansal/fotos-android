@@ -827,7 +827,8 @@ extension MergedAssetResultDomainExtension on MergedAssetResult {
           height: height,
           isFavorite: isFavorite,
           durationMs: durationMs,
-          livePhotoVideoId: livePhotoVideoId,
+          // (the video of such a motion photo is inside the photo itself)
+          livePhotoVideoId: livePhotoVideoId ?? (playbackStyle == AssetPlaybackStyle.livePhoto ? remoteId : null),
           stackId: stackId,
           isEdited: isEdited,
         )
@@ -844,7 +845,7 @@ extension MergedAssetResultDomainExtension on MergedAssetResult {
           isFavorite: isFavorite,
           durationMs: durationMs,
           orientation: orientation,
-          playbackStyle: AssetPlaybackStyle.values[playbackStyle],
+          playbackStyle: playbackStyle,
           cloudId: iCloudId,
           latitude: latitude,
           longitude: longitude,

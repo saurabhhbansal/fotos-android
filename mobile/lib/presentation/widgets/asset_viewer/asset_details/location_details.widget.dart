@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
@@ -12,6 +13,7 @@ import 'package:immich_mobile/presentation/actions/edit_location.action.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/sheet_tile.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/asset_viewer/asset.provider.dart';
 import 'package:immich_mobile/repositories/permission.repository.dart';
+import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/asset_viewer/detail_panel/exif_map.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
@@ -125,6 +127,15 @@ class _LocationDetailsState extends ConsumerState<LocationDetails> {
                   Text(
                     coordinates,
                     style: context.textTheme.bodySmall?.copyWith(color: context.colorScheme.onSurfaceSecondary),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => unawaited(
+                      context.pushRoute(
+                        NearbyPhotosRoute(latitude: exifInfo.latitude!, longitude: exifInfo.longitude!),
+                      ),
+                    ),
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: Text(context.t.photos_nearby),
                   ),
                 ],
               ),

@@ -67,7 +67,10 @@ class RemoteAsset extends BaseAsset {
   String get heroTag => '${localId ?? checksum}_$id';
 
   @override
-  bool get isEditable => isImage && !isMotionPhoto && !isAnimatedImage;
+  bool get isEditable => isImage && (!isMotionPhoto || hasEmbeddedMotion) && !isAnimatedImage;
+
+  /// A motion photo of Android: its video is inside the photo's own file, so the photo can be edited as any other.
+  bool get hasEmbeddedMotion => livePhotoVideoId == id;
 
   bool get isTrashed => deletedAt != null;
 

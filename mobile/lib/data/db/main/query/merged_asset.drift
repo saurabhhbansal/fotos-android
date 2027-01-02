@@ -36,7 +36,8 @@ SELECT
 	NULL as longitude,
 	NULL as adjustmentTime,
 	rae.is_edited,
-	0 as playback_style,
+	-- (a motion photo that is on this phone as well is one, whatever Drime has read of it)
+	COALESCE((SELECT lae.playback_style FROM local_asset_entity lae WHERE lae.checksum = rae.checksum LIMIT 1), 0) as playback_style,
 	rae.uploaded_at,
 	rae.group_date
 FROM
@@ -191,7 +192,8 @@ SELECT
 	NULL as longitude,
 	NULL as adjustmentTime,
 	rae.is_edited,
-	0 as playback_style,
+	-- (a motion photo that is on this phone as well is one, whatever Drime has read of it)
+	COALESCE((SELECT lae.playback_style FROM local_asset_entity lae WHERE lae.checksum = rae.checksum LIMIT 1), 0) as playback_style,
 	rae.uploaded_at,
 	rae.group_date
 FROM
@@ -291,7 +293,8 @@ SELECT
 	NULL as longitude,
 	NULL as adjustmentTime,
 	rae.is_edited,
-	0 as playback_style,
+	-- (a motion photo that is on this phone as well is one, whatever Drime has read of it)
+	COALESCE((SELECT lae.playback_style FROM local_asset_entity lae WHERE lae.checksum = rae.checksum LIMIT 1), 0) as playback_style,
 	rae.uploaded_at,
 	rae.group_date
 FROM
@@ -402,7 +405,8 @@ SELECT
 	NULL as longitude,
 	NULL as adjustmentTime,
 	rae.is_edited,
-	0 as playback_style,
+	-- (a motion photo that is on this phone as well is one, whatever Drime has read of it)
+	COALESCE((SELECT lae.playback_style FROM local_asset_entity lae WHERE lae.checksum = rae.checksum LIMIT 1), 0) as playback_style,
 	rae.uploaded_at,
 	rae.group_date
 FROM
