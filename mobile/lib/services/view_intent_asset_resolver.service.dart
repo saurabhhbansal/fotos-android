@@ -66,9 +66,21 @@ class ViewIntentAssetResolver {
 
   LocalAsset _toTransientAsset(ViewIntentPayload attachment, String? path) {
     final now = DateTime.now();
+    final name = path == null || attachment.name != null ? attachment.fileName : basename(path);
+    final id = attachment.localAssetId;
+    if (id == null) {
+      return ViewedFile(
+        path: path!,
+        name: name,
+        type: attachment.isVideo ? AssetType.video : AssetType.image,
+        createdAt: now,
+        updatedAt: now,
+        playbackStyle: attachment.playbackStyle,
+      );
+    }
     return LocalAsset(
-      id: attachment.localAssetId ?? '-${path!.hashCode.abs()}',
-      name: path == null ? attachment.fileName : basename(path),
+      id: id,
+      name: name,
       type: attachment.isVideo ? AssetType.video : AssetType.image,
       createdAt: now,
       updatedAt: now,

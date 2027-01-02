@@ -89,6 +89,7 @@ void main() {
     expect(result.viewIntentFilePath, '/tmp/incoming.webp');
 
     final asset = result.asset as LocalAsset;
+    expect(asset, isA<ViewedFile>(), reason: 'it can only be shared and saved');
     expect(asset.localId, startsWith('-'));
     expect(asset.name, 'incoming.webp');
     expect(asset.playbackStyle, AssetPlaybackStyle.imageAnimated);

@@ -122,26 +122,31 @@ class ViewIntentPlugin : FlutterPlugin, ActivityAware, PluginRegistry.NewIntentL
         }
 
         val localAssetId = extractLocalAssetId(context, uri, mimeType)
-        val tempFilePath = if (localAssetId == null) {
-          copyUriToTempFile(context, uri, mimeType)?.absolutePath ?: run {
-            callback(Result.success(null))
-            return@launch
-          }
-        } else {
-          null
-        }
+        val tempFilePath = if (localAssetId == null) copyUriToTempFile(context, uri, mimeType)?.absolutePath else null
         val payload = ViewIntentPayload(
           path = tempFilePath,
           mimeType = mimeType,
           localAssetId = localAssetId,
           uri = uri.toString(),
+          name = nameOf(context, uri),
         )
         consumeViewIntent(intent)
         callback(Result.success(payload))
       } catch (e: Exception) {
-        callback(Result.failure(e))
+        // the other app doesn't let the file be read: that is said once, not each time the app comes to the front
+        Log.w(TAG, "Failed to read a viewed file: ${e.javaClass.simpleName}")
+        consumeViewIntent(intent)
+        callback(Result.success(ViewIntentPayload(mimeType = intent.type ?: "", uri = uri.toString())))
       }
     }
+  }
+
+  private fun nameOf(context: Context, uri: Uri): String? = try {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+      if (it.moveToFirst()) it.getString(0)?.takeIf { name -> name.isNotBlank() } else null
+    } ?: uri.takeIf { it.scheme == "file" }?.lastPathSegment
+  } catch (e: Exception) {
+    null
   }
 
   override fun copyViewedFile(uri: String, mimeType: String, callback: (Result<String?>) -> Unit) {

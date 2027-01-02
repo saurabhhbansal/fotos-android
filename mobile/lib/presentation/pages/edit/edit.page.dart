@@ -13,6 +13,7 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/pages/edit/editor.provider.dart';
 import 'package:immich_mobile/providers/theme.provider.dart';
 import 'package:immich_mobile/theme/theme_data.dart';
+import 'package:immich_mobile/utils/close_route.dart';
 import 'package:immich_mobile/widgets/common/immich_toast.dart';
 import 'package:immich_ui/immich_ui.dart';
 
@@ -37,7 +38,7 @@ class _EditImagePageState extends ConsumerState<EditImagePage> with TickerProvid
   bool _isPictureReady = false;
 
   Future<void> _saveEditedImage() async {
-    final (route, navigator) = (ModalRoute.of(context), Navigator.of(context));
+    final editor = ModalRoute.of(context);
     ref.read(editorStateProvider.notifier).setIsEditing(true);
 
     try {
@@ -47,12 +48,7 @@ class _EditImagePageState extends ConsumerState<EditImagePage> with TickerProvid
       }
 
       ImmichToast.show(context: context, msg: context.t.success, toastType: ToastType.success);
-      // (the editor itself, whatever came to lie on top of it in the meantime)
-      if (route != null && !route.isCurrent) {
-        navigator.removeRoute(route);
-      } else {
-        navigator.pop();
-      }
+      editor?.close();
     } catch (e) {
       if (!mounted) {
         return;
@@ -64,26 +60,6 @@ class _EditImagePageState extends ConsumerState<EditImagePage> with TickerProvid
         ref.read(editorStateProvider.notifier).setIsEditing(false);
       }
     }
-  }
-
-  Future<bool?> _showDiscardChangesDialog() {
-    return showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.t.editor_discard_edits_title),
-        content: Text(context.t.editor_discard_edits_prompt),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            style: ButtonStyle(
-              foregroundColor: WidgetStateProperty.all(context.themeData.colorScheme.onSurfaceVariant),
-            ),
-            child: Text(context.t.cancel),
-          ),
-          TextButton(onPressed: () => Navigator.of(context).pop(true), child: Text(context.t.confirm)),
-        ],
-      ),
-    );
   }
 
   @override
@@ -99,7 +75,7 @@ class _EditImagePageState extends ConsumerState<EditImagePage> with TickerProvid
         if (didPop || isApplyingEdits) {
           return;
         }
-        final shouldDiscard = await _showDiscardChangesDialog() ?? false;
+        final shouldDiscard = await confirmDiscardEdits(context);
         if (shouldDiscard && context.mounted) {
           Navigator.of(context).pop();
         }
@@ -206,6 +182,26 @@ class _EditImagePageState extends ConsumerState<EditImagePage> with TickerProvid
     );
   }
 }
+
+Future<bool> confirmDiscardEdits(BuildContext context) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.t.editor_discard_edits_title),
+        content: Text(context.t.editor_discard_edits_prompt),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            style: ButtonStyle(
+              foregroundColor: WidgetStateProperty.all(context.themeData.colorScheme.onSurfaceVariant),
+            ),
+            child: Text(context.t.cancel),
+          ),
+          TextButton(onPressed: () => Navigator.of(context).pop(true), child: Text(context.t.confirm)),
+        ],
+      ),
+    ) ??
+    false;
 
 enum _Tool { crop, adjust, looks }
 

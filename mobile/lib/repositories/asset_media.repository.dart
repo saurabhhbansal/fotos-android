@@ -292,6 +292,10 @@ class AssetMediaRepository {
     required void Function(double progress) onProgress,
   }) async {
     final displayName = _shareDisplayName(asset, unedited: options.unedited);
+    if (asset is ViewedFile) {
+      final file = File(asset.path);
+      return file.existsSync() ? (file: file, tempEntity: null, displayName: displayName) : null;
+    }
     final localId = asset.localId;
     if (localId != null && !asset.isEdited) {
       final file = await _getLocalShareFile(asset, localId, displayName);

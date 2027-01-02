@@ -3204,6 +3204,7 @@
   "view_qr_code": "View QR code",
   "view_similar_photos": "View similar photos",
   "view_stack": "View Stack",
+  "viewed_file_unreadable": "The file can't be opened. The other app may not allow it any more.",
   "viewer_remove_from_stack": "Remove from Stack",
   "visibility": "Visibility",
   "visibility_changed": "Visibility changed for {count, plural, one {# person} other {# people}}",

@@ -4,6 +4,11 @@ import 'package:path/path.dart';
 
 extension ViewIntentPayloadX on ViewIntentPayload {
   String get fileName {
+    final given = name;
+    if (given != null && given.isNotEmpty) {
+      // (it can hold anything: only the name itself counts)
+      return basename(given);
+    }
     final resolvedPath = path;
     if (resolvedPath != null && resolvedPath.isNotEmpty) {
       return basename(resolvedPath);

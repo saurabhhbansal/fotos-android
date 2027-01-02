@@ -206,6 +206,13 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 
 ## Library, sharing and the viewer
 
+- A photo that another app opens here comes on top of what is open (`AndroidViewIntentHandler`); only an open viewer, the locked folder and the
+  trash make room, and the editor asks first. A file that is not in the phone's gallery is a `ViewedFile`: it can be shared and saved, and
+  every other action has to leave it out.
+- `LockedView` covers its page while the app is not in front and doesn't take it away: an action that asked Android something goes on.
+- Dialogs that save and then close use `SaveAndCloseButtons`; whatever closes a page after waiting uses `ModalRoute.close`, or a second tap
+  closes the page behind.
+
 - The same photo in several folders, or in Drime and on the phone, shows once. Hide, delete and restore cover every copy.
 - A photo with another form of it (RAW, a Live Photo's video) shows once, and the backup sends every form.
 - "Location" off in the share options writes pictures anew without it (HEIC becomes JPEG) and cleans videos as they are (`ShareFiles.kt`).
