@@ -5,8 +5,35 @@ part of 'drime_server.dart';
 class _AgentSide implements AgentHost {
   /// Assistants get people from this many photos on, and those with a name. Other faces count as unknown.
   static const _personFrom = 3;
-  static const _kinds = {'screenshot', 'receipt', 'document', 'handwriting', 'whiteboard', 'qr code'};
-  static const _raw = {'dng', 'arw', 'cr2', 'cr3', 'nef', 'orf', 'raf', 'rw2'};
+
+  /// The kinds of the pages "Media Types" and "Utilities", as assistants name them (`AgentCatalog.kinds` on the iPhone)
+  static const _kindNames = <PhotoKind, String>{
+    .screenshots: 'screenshot',
+    .screenRecordings: 'screen recording',
+    .proRes: 'prores',
+    .imports: 'import',
+    .selfies: 'selfie',
+    .portrait: 'portrait',
+    .panoramas: 'panorama',
+    .livePhotos: 'live photo',
+    .timeLapse: 'time-lapse',
+    .sloMo: 'slo-mo',
+    .cinematic: 'cinematic',
+    .bursts: 'burst',
+    .spatial: 'spatial',
+    .longExposure: 'long exposure',
+    .animated: 'animated',
+    .raw: 'raw',
+    .receipts: 'receipt',
+    .documents: 'document',
+    .handwriting: 'handwriting',
+    .illustrations: 'illustration',
+    .qrCodes: 'qr code',
+    .pets: 'pet',
+  };
+
+  /// Kinds without a page, which only the words for a picture tell
+  static const _kindWords = {'food', 'map', 'whiteboard'};
   static const _person = 'person-';
   static const _album = 'album-';
 
@@ -337,6 +364,14 @@ class _AgentSide implements AgentHost {
       }
     }
     final lines = store?.lines() ?? const {};
+    final kinds = <int, List<String>>{};
+    (await server._sort(items, where: server._isOpen)).forEach((kind, entries) {
+      if (_kindNames[kind] case final name?) {
+        for (final entry in entries) {
+          (kinds[entry] ??= []).add(name);
+        }
+      }
+    });
     final here = smart?.phone.localIds() ?? const {};
     final names = {for (final MapEntry(:key, :value) in chosen.entries) value: key};
     String personId(String id) => names['$_person$id'] ?? '$_person$id';
@@ -349,8 +384,6 @@ class _AgentSide implements AgentHost {
       final place = server._place(item);
       final motion = item.motionId == null ? null : server.library.entry(item.motionId!);
       final seen = labels[entry.id] ?? const <String>[];
-      final ending = entry.name.split('.').last.toLowerCase();
-      final isShot = '${item.folder ?? phone?.folder ?? ''}/${entry.name}'.toLowerCase().contains('screenshot');
       final edit = server._editOf(entry);
       final recipe = edit?.recipe;
       // (the file in Drime is that of an earlier edit until the new one arrived)
@@ -377,14 +410,8 @@ class _AgentSide implements AgentHost {
         caption: caption(idOf(entry.id)),
         latitude: place?.latitude,
         longitude: place?.longitude,
-        kinds: {
-          if (isShot) 'screenshot',
-          if (motion != null || (phone?.isLive ?? false)) 'live photo',
-          if (ending == 'gif') 'animated',
-          if (_raw.contains(ending)) 'raw',
-          ...seen.where(_kinds.contains),
-        }.toList(),
-        labels: seen.where((word) => !_kinds.contains(word)).toList(),
+        kinds: [...?kinds[entry.id], ...seen.where(_kindWords.contains)],
+        labels: seen.where((word) => !_kindWords.contains(word)).toList(),
         text: [for (final line in lines[entry.id] ?? const <SeenLine>[]) line.text].join('\n'),
         original: phone == null ? _stored(entry) : null,
         motion: motion == null ? null : _stored(motion),

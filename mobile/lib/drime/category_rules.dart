@@ -1,3 +1,5 @@
+import 'package:immich_mobile/domain/utils/raw_files.dart';
+
 /// The kinds of photos of the lists "Media Types" and "Utilities", in Apple's order as on the iPhone (`Categories.swift`,
 /// `CategoryRules`). Those that have a page of their own (favourites, duplicates, trash, locked folder, map) are not here.
 enum PhotoKind {
@@ -60,27 +62,6 @@ typedef PhotoFacts = ({
 /// Android says of no file what Apple's Photos says of its own. It is told by the names cameras give, by what the file
 /// itself says about the camera, and by the text on the picture.
 abstract final class CategoryRules {
-  static const _raw = {
-    'dng',
-    'cr2',
-    'cr3',
-    'crw',
-    'nef',
-    'nrw',
-    'arw',
-    'srf',
-    'sr2',
-    'raf',
-    'orf',
-    'rw2',
-    'pef',
-    'srw',
-    'x3f',
-    '3fr',
-    'erf',
-    'iiq', //
-  };
-
   /// Words in the name of a file. "slow_motion", "Slow-Motion" and "slow motion" are the same.
   static Set<PhotoKind> ofFile(PhotoFacts photo) {
     final name = ' ${photo.name.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')} ';
@@ -125,7 +106,7 @@ abstract final class CategoryRules {
       if (name.contains(RegExp(r' burst\d* '))) .bursts,
       if (isScreen) .screenshots,
       if (extension == 'gif') .animated,
-      if (_raw.contains(extension)) .raw,
+      if (rawTypes.containsKey(extension)) .raw,
       if (!isScreen && isOwn) .capturedByMe,
       if (!isScreen && !isOwn && photo.isRead) .imports,
     };

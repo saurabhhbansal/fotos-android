@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:collection/collection.dart' show MapEquality;
 import 'package:crypto/crypto.dart';
+import 'package:immich_mobile/domain/utils/raw_files.dart';
 import 'package:immich_mobile/drime/catalog_rules.dart';
 import 'package:immich_mobile/drime/device_list.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
@@ -42,19 +43,8 @@ abstract final class DrimeMedia {
     'bmp': 'image/bmp',
     'tif': 'image/tiff',
     'tiff': 'image/tiff',
-    'dng': 'image/x-adobe-dng',
     'jxl': 'image/jxl',
-    // RAW files of cameras
-    'arw': 'image/x-sony-arw',
-    'cr2': 'image/x-canon-cr2',
-    'cr3': 'image/x-canon-cr3',
-    'nef': 'image/x-nikon-nef',
-    'nrw': 'image/x-nikon-nrw',
-    'orf': 'image/x-olympus-orf',
-    'raf': 'image/x-fuji-raf',
-    'rw2': 'image/x-panasonic-rw2',
-    'pef': 'image/x-pentax-pef',
-    'srw': 'image/x-samsung-srw',
+    ...rawTypes,
   };
 
   static String mime(String name) {

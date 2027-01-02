@@ -3417,6 +3417,13 @@ void main() {
       expect(await photos('selfies'), isEmpty);
       expect(await photos('nonsense'), isEmpty);
 
+      // assistants hear the same of each photo
+      final rows = (await server.agentHost.catalog(const AgentSharing(), {}))!.rows;
+      List<String> kindsOf(String name) => rows.singleWhere((row) => row.name == name).kinds;
+      expect(kindsOf('Screenshot_1.png'), contains('screenshot'));
+      expect(kindsOf('p3.jpg'), contains('receipt'));
+      expect(kindsOf('p2.jpg'), contains('qr code'));
+
       await ask({
         'viewed': [id('p1.jpg')],
       });

@@ -30,10 +30,11 @@ extension _Categories on DrimeServer {
     if (body['kind'] case final String name) {
       return DrimeServer._reply(request, {
         'ids': [
-          for (final entry in found[PhotoKind.values.asNameMap()[name]] ?? const <int>[]) ?switch (_itemOf(entry)) {
-            null => null,
-            final item => _Smart._assetId(item),
-          },
+          for (final entry in found[PhotoKind.values.asNameMap()[name]] ?? const <int>[])
+            ?switch (_itemOf(entry)) {
+              null => null,
+              final item => _Smart._assetId(item),
+            },
         ],
       });
     }
@@ -61,7 +62,8 @@ extension _Categories on DrimeServer {
     return kinds;
   }
 
-  Future<Map<PhotoKind, List<int>>> _sort(Iterable<DrimeItem> items) async {
+  /// The kinds of [items], of those that [where] names: else those that All Photos shows
+  Future<Map<PhotoKind, List<int>>> _sort(Iterable<DrimeItem> items, {bool Function(DrimeItem item)? where}) async {
     final smart = _smart;
     final texts = smart?.store.texts ?? const <int, String>{};
     final codes = smart?.store.codes ?? const <int, bool>{};
@@ -69,7 +71,7 @@ extension _Categories on DrimeServer {
     final since = DateTime.now().subtract(_saved);
     final shown = {
       for (final item in items)
-        if (_isShown(item)) item.entry.id: item,
+        if ((where ?? _isShown)(item)) item.entry.id: item,
     };
     final found = <PhotoKind, List<int>>{};
     void add(PhotoKind kind, int entry) => (found[kind] ??= []).add(entry);
