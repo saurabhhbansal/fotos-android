@@ -66,6 +66,12 @@ extension _Photos on DrimeServer {
         for (final item in photos) item.entry.id: stack.id,
   };
 
+  /// The video of a Live Photo, or the photo itself for a motion photo of Android, which has its video inside.
+  String? _motionOf(DrimeItem item, DrimeDetails? read) => switch (item.motionId) {
+    final motion? => DrimeServer.assetId(motion),
+    null => (read?.clip ?? 0) > 0 ? _Smart._assetId(item) : null,
+  };
+
   Map<String, Object?> _asset(DrimeItem item, String owner, Map<int, String> stackOf) {
     final taken = _taken(item);
     final read = details.of(item.entry);
@@ -88,7 +94,7 @@ extension _Photos on DrimeServer {
       'isEdited': edit != null,
       'isFavorite': _isFavorite(item),
       'libraryId': null,
-      'livePhotoVideoId': item.motionId == null ? null : DrimeServer.assetId(item.motionId!),
+      'livePhotoVideoId': _motionOf(item, read),
       'stackId': stackOf[item.entry.id],
       'thumbhash': edit?.thumbHash(_editedNote(item.entry)?.hash),
       'visibility': _visibility(item),

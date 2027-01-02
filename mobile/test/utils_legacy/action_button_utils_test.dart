@@ -512,6 +512,7 @@ void main() {
           isOwner: true,
           isInLockedView: false,
           currentAlbum: album,
+          canEditAlbum: true,
           advancedTroubleshooting: false,
           isStacked: false,
           source: ActionSource.timeline,
@@ -528,6 +529,7 @@ void main() {
           isOwner: false,
           isInLockedView: false,
           currentAlbum: album,
+          canEditAlbum: true,
           advancedTroubleshooting: false,
           isStacked: false,
           source: ActionSource.timeline,
@@ -544,6 +546,7 @@ void main() {
           isOwner: true,
           isInLockedView: true,
           currentAlbum: album,
+          canEditAlbum: true,
           advancedTroubleshooting: false,
           isStacked: false,
           source: ActionSource.timeline,
@@ -559,6 +562,7 @@ void main() {
           isOwner: true,
           isInLockedView: false,
           currentAlbum: null,
+          canEditAlbum: true,
           advancedTroubleshooting: false,
           isStacked: false,
           source: ActionSource.timeline,
@@ -575,6 +579,7 @@ void main() {
           isOwner: true,
           isInLockedView: false,
           currentAlbum: album,
+          canEditAlbum: true,
           advancedTroubleshooting: false,
           isStacked: false,
           source: ActionSource.timeline,
@@ -591,10 +596,26 @@ void main() {
           isOwner: true,
           isInLockedView: false,
           currentAlbum: album,
+          canEditAlbum: true,
           advancedTroubleshooting: false,
           isStacked: false,
           source: ActionSource.timeline,
           selectedCount: 2,
+        );
+
+        expect(ActionButtonType.setAlbumCover.shouldShow(context), isFalse);
+      });
+
+      test('should not show when the album cannot be edited', () {
+        final context = ActionButtonContext(
+          asset: mergedAsset,
+          isOwner: false,
+          isInLockedView: false,
+          currentAlbum: createRemoteAlbum(),
+          advancedTroubleshooting: false,
+          isStacked: false,
+          source: ActionSource.timeline,
+          selectedCount: 1,
         );
 
         expect(ActionButtonType.setAlbumCover.shouldShow(context), isFalse);

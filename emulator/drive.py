@@ -202,6 +202,9 @@ def sign_in():
     tap('^Continue$')
     # (Android 14 is the first that offers only some)
     tap('^Allow all$' if ANDROID >= 34 else '^Allow$|^While using the app$')
+    check('it says what the app can do', wait('^Welcome to Fotos', 60) is not None)
+    shot('welcome')
+    press(seek('^Continue$', 4))
     asked = lambda: wait('Add this phone to your library', 40) is not None
     check('it tells of the iPhone', asked() and find('Already in this library.*iPhone') is not None)
     time.sleep(3)
@@ -422,7 +425,8 @@ def edit():
 
 def collections():
     tap('^Library')
-    for page in ('Trips', 'Duplicates', 'People', 'Places'):
+    # (no Trips: none of the test pictures knows where it was taken, and a card with nothing in it goes)
+    for page in ('Duplicates', 'People', 'Places'):
         to_top()  # the one before may have been further down, and this one is above it
         node = seek(f'^{page}$', 3)
         if not check(f'{page} is in the library', node is not None):
@@ -517,7 +521,9 @@ def bring_back():
     is_back = until(back_again, 120)
     check('what was freed is back, byte for byte', is_back and len(mine) == 4, len(mine))
     check('what is hidden does not come back', len(hidden_names) == 1 and pictures[hidden_names[0]] not in shas('/sdcard/DCIM/Camera'), hidden_names)
-    check('the page no longer calls them missing', wait('Nothing is missing on this phone', 20) is not None)
+    # (the page still lists what the other device has, which was never on this phone)
+    check('the page says that they are back', wait('^Finished', 60) is not None)
+    check('and no longer offers what was taken off', find('Removed by Free Up Space') is None)
     shot('restored')
     back(3)
 
@@ -907,6 +913,8 @@ def store():
     tap('^Connect$')
     tap('^Continue$', 60)
     tap('^Allow all$')
+    wait('^Welcome to Fotos', 60)
+    press(seek('^Continue$', 4))
     wait('Add this phone to your library', 60)
     press(seek('^Back up this phone', 4))
     wait('^Group people in your photos', 30)

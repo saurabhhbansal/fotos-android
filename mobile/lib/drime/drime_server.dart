@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:collection/collection.dart' show mergeSort;
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:immich_mobile/drime/agents/agent_applier.dart';
 import 'package:immich_mobile/drime/agents/agent_catalog.dart';
 import 'package:immich_mobile/drime/agents/agent_center.dart';
@@ -28,6 +29,7 @@ import 'package:immich_mobile/drime/edit_recipe.dart';
 import 'package:immich_mobile/drime/featured_rules.dart';
 import 'package:immich_mobile/drime/gallery_hearts.dart';
 import 'package:immich_mobile/drime/memory_rules.dart';
+import 'package:immich_mobile/drime/preview_cache.dart';
 import 'package:immich_mobile/drime/shared_albums.dart';
 import 'package:immich_mobile/drime/shared_hidden.dart';
 import 'package:immich_mobile/drime/shared_notes.dart';
@@ -52,6 +54,7 @@ part 'drime_server_edits.dart';
 part 'drime_server_featured.dart';
 part 'drime_server_library.dart';
 part 'drime_server_memories.dart';
+part 'drime_server_offline.dart';
 part 'drime_server_search.dart';
 part 'drime_server_shared.dart';
 part 'drime_server_smart.dart';
@@ -76,6 +79,9 @@ void _later(String what, Future<Object?> work) {
 /// this app knows. Photos leave Drime only through its trash.
 class DrimeServer {
   static const _json = 'application/json; charset=utf-8';
+
+  /// An acknowledgement of this kind names something the app could not store (`SyncStreamService`)
+  static const _failedAck = 'Failed|';
 
   /// How often a sync that waits for Drime shows that it is alive (the app gives up after 60 seconds of silence)
   final Duration heartbeat;
@@ -107,11 +113,18 @@ class DrimeServer {
   _SignIn? _signIn;
   SmartIndex? _smart;
   late final _agentSide = _AgentSide(this);
+
+  /// The library as assistants get it
+  @visibleForTesting
+  AgentHost get agentHost => _agentSide;
   AgentCenter? _agents;
 
   /// What the app holds since its last completed sync: item → fingerprint. null: unknown, it has to start from nothing.
   Map<String, String>? _synced;
   final Map<String, Map<String, String>> _offered = {};
+
+  /// What the app could not store of what it was sent, by its key in [_synced]: it is sent again the next time
+  final Set<String> _failed = {};
   int _streams = 0;
 
   /// The person was told that the sign-in has ended
@@ -153,13 +166,41 @@ class DrimeServer {
     this.places,
     this.videoPicture,
     this.edit,
+    this.shrink,
     this.smart,
     this.agents,
-    Future<bool> Function()? isFree,
+    this.isFree = _never,
     this.heartbeat = const Duration(seconds: 10),
-  }) : details = DrimeDetailsStore(api, library, directory: directory, isFree: isFree ?? () async => false),
+    this.retryPause = const Duration(seconds: 2),
+  }) : details = DrimeDetailsStore(api, library, directory: directory, isFree: isFree),
        shared = SharedAlbums(api.personal, library, directory: directory),
        hearts = GalleryHearts(library, directory);
+
+  /// Writes a JPEG of the picture file [original] to [path], no larger than [edge] on either side. null: the phone can't.
+  final Future<bool> Function(String original, String path, int edge)? shrink;
+
+  /// The longer side of the picture that the large view shows of a photo that is only in Drime
+  static const previewEdge = 2048;
+
+  /// Originals up to this size are as good as a preview
+  static const _smallOriginal = 1 << 20;
+
+  late final PreviewCache previews = PreviewCache(Directory('${directory.path}/previews'));
+
+  /// Small pictures of photos that are only in Drime (see `_Offline`). Never removed for room.
+  late final PreviewCache offlinePictures = PreviewCache(Directory('${directory.path}/offline'), limit: null);
+  final Map<int, Future<File?>> _shrinking = {};
+
+  /// Those no picture can be made of, so that they are not loaded for it again
+  final Set<int> _unshrinkable = {};
+
+  /// Whether the connection costs nothing (Wi-Fi)
+  final Future<bool> Function() isFree;
+
+  static Future<bool> _never() async => false;
+
+  /// Between two tries to trade the code of a sign-in for the tokens
+  final Duration retryPause;
 
   /// Likes and comments in shared albums
   late final AlbumTalk talk = AlbumTalk(shared, directory: directory);
@@ -173,6 +214,9 @@ class DrimeServer {
 
   /// Originals are being restored to the phone
   bool isResting = false;
+
+  /// The backup may send over mobile data; the app says so
+  bool usesMobileData = false;
 
   File get _stateFile => File('${directory.path}/state.json');
 
@@ -189,7 +233,9 @@ class DrimeServer {
     await details.load();
     await hearts.load();
     _server = server;
-    api.tokens.ended = _signInEnded;
+    api.tokens
+      ..ended = _signInEnded
+      ..refused = _tellChange;
     unawaited(api.finishEnding());
     details.changed = _tellChange;
     library
@@ -233,6 +279,7 @@ class DrimeServer {
       final json = jsonDecode(await _stateFile.readAsString()) as Map<String, dynamic>;
       _synced = (json['synced'] as Map?)?.cast<String, String>();
       _wasTold = json['told'] == true;
+      usesMobileData = json['mobileData'] == true;
       _pin = json['pin'] as String?;
       _wrongPins = json['wrongPins'] as int? ?? 0;
       _pinAgain = DateTime.tryParse('${json['pinAgain']}');
@@ -252,6 +299,7 @@ class DrimeServer {
       jsonEncode({
         'synced': _synced,
         'told': _wasTold,
+        'mobileData': usesMobileData,
         'pin': _pin,
         'wrongPins': _wrongPins,
         'pinAgain': _pinAgain?.toIso8601String(),
@@ -422,6 +470,8 @@ class DrimeServer {
           unawaited(_smart?.run());
         }
         return _reply(request, const <String, Object?>{});
+      case 'POST /api/drime/offline':
+        return _offline(request);
       case 'POST /api/drime/hidden-picture':
         final body = await _body(request);
         await _keepHiddenPicture(_entryId('${body['id']}')!, File(body['path'] as String));
@@ -447,6 +497,12 @@ class DrimeServer {
         }
         final (:ids, :checksums) = hearts.wanted;
         return _reply(request, {'ids': ids, 'checksums': checksums});
+      case 'POST /api/drime/network':
+        usesMobileData = (await _body(request))['mobileData'] == true;
+        await _save();
+        return _reply(request, const <String, Object?>{});
+      case 'POST /api/drime/account':
+        return _aboutAccount(request);
       case 'POST /api/drime/state':
         return _reply(request, {'needsReconnect': await _needsReconnect(), 'hiddenBroken': library.hiddenBroken});
       case 'POST /api/drime/state/tell':
@@ -582,6 +638,8 @@ class DrimeServer {
       switch (parts.skip(2).join('/')) {
         case 'thumbnail' when id != null:
           return _thumbnail(request, id);
+        case 'video/playback' when id != null && _clipOf(id) > 0:
+          return _clip(request, _visible(id), _clipOf(id));
         case 'original' || 'video/playback' when id != null:
           return _original(request, id);
       }
@@ -777,13 +835,7 @@ class DrimeServer {
         _ => 'Drime could not complete the sign-in. Try again later or connect with an access token.',
       });
     }
-    final (status, body) = await api.form('/oauth/token', {
-      'grant_type': 'authorization_code',
-      'code': code,
-      'redirect_uri': signIn.redirect,
-      'client_id': DrimeOAuth.clientId,
-      'code_verifier': signIn.verifier,
-    });
+    final (status, body) = await _exchange(code, signIn);
     final tokens = DrimeTokens.fromReply(status, body, now: DateTime.now());
     if (DrimeOAuth.missing(DrimeOAuth.needed, tokens.scope).isNotEmpty && tokens.scope.isNotEmpty) {
       unawaited(_giveBack(tokens));
@@ -794,6 +846,27 @@ class DrimeServer {
       );
     }
     return _inTurn(() => _connect(request, tokens, isEmpty: isEmpty));
+  }
+
+  /// Trades the code for the tokens. The app has just come back from the browser, and a phone often needs a moment then:
+  /// where no answer came, it is asked twice more. Only for the code: a renewal is never sent twice.
+  Future<(int, String)> _exchange(String code, _SignIn signIn) async {
+    for (var attempt = 1; ; attempt++) {
+      try {
+        return await api.form('/oauth/token', {
+          'grant_type': 'authorization_code',
+          'code': code,
+          'redirect_uri': signIn.redirect,
+          'client_id': DrimeOAuth.clientId,
+          'code_verifier': signIn.verifier,
+        });
+      } catch (error) {
+        if (attempt == 3 || error is! IOException && error is! TimeoutException) {
+          rethrow;
+        }
+        await Future<void>.delayed(retryPause);
+      }
+    }
   }
 
   static String _explain(DrimeSignInException error) => switch (error.failure) {
@@ -847,13 +920,7 @@ class DrimeServer {
   }
 
   /// An account is known, but its sign-in no longer works: only signing in again helps.
-  Future<bool> _needsReconnect() async {
-    if (_account == null) {
-      return false;
-    }
-    final tokens = await api.tokens.current();
-    return tokens == null || tokens.ended;
-  }
+  Future<bool> _needsReconnect() async => _account != null && await api.tokens.needsSignIn();
 
   void _signInEnded() {
     _isUnlocked = false;
@@ -895,7 +962,7 @@ class DrimeServer {
                     'out first, then sign in again.',
         );
       case DrimeOwner.same:
-        await api.tokens.replace(tokens);
+        await _keepSignIn(tokens);
         if (isEmpty) {
           _synced = null;
           _offered.clear();
@@ -904,7 +971,7 @@ class DrimeServer {
         await library.clear();
         await library.devices.signedIn(account.id);
         await hearts.clear();
-        await api.tokens.replace(tokens);
+        await _keepSignIn(tokens);
         _synced = null;
         _offered.clear();
         await library.adopt(account.id);
@@ -923,6 +990,17 @@ class DrimeServer {
       library.outdate();
     }
     return _reply(request, {'accessToken': secret, 'isSame': owner == DrimeOwner.same});
+  }
+
+  /// Stores a new sign-in. One that the phone can't keep is given back, so that it does not stay valid at Drime.
+  Future<void> _keepSignIn(DrimeTokens tokens) async {
+    try {
+      await api.tokens.replace(tokens);
+    } catch (error) {
+      _log.severe('The sign-in could not be stored: ${errorKind(error)}');
+      unawaited(_giveBack(tokens));
+      throw const DrimeException(HttpStatus.internalServerError, 'The sign-in could not be saved on this phone.');
+    }
   }
 
   /// Albums, captions and what is hidden, as far as Drime does not have them yet
@@ -1051,6 +1129,26 @@ class DrimeServer {
     'userDeleteDelay': 7,
   };
 
+  /// What the account page shows of Drime. What is not known is left out, never told as nothing.
+  Future<void> _aboutAccount(HttpRequest request) async {
+    final tokens = await api.tokens.current();
+    DrimeUsage? usage;
+    try {
+      usage = await api.usage();
+    } on DrimeException catch (error) {
+      _log.info('The storage is not known: ${errorKind(error)}');
+    }
+    // the files of "Camera uploads": originals, the motion of Live Photos and edits
+    final files = library.isKnown ? library.items.where((item) => item.folder != null && !item.isTrashed) : null;
+    return _reply(request, {
+      'isToken': tokens?.isPersonal ?? false,
+      'mayReadStorage': tokens?.mayReadUsage ?? false,
+      'used': usage?.used,
+      'total': usage?.total,
+      'photoBytes': files?.fold<int>(0, (sum, item) => sum + item.entry.size),
+    });
+  }
+
   Future<void> _storage(HttpRequest request) async {
     final usage = await api.usage() ?? (used: 0, total: 0);
     final free = usage.total > usage.used ? usage.total - usage.used : 0;
@@ -1120,10 +1218,11 @@ class DrimeServer {
     // reads them now and then; what is new comes with the next sync
     _later('Reading shared albums', shared.refresh());
     _later('Tidying hidden pictures', _tidyHiddenPictures());
+    _later('Tidying previews', _tidyPreviews());
     final strangers = {for (final stranger in _strangers()) stranger['id']! as String: stranger}..remove(owner);
     // before the photos and albums that belong to them
     for (final stranger in strangers.values) {
-      line('UserV1', stranger, 'UserV1|');
+      line('UserV1', stranger, 'UserV1|user ${stranger['id']}');
     }
 
     library.readPhoneDates();
@@ -1161,11 +1260,11 @@ class DrimeServer {
     }
 
     // everything else hangs on the photos: sent after them, and taken away before them
-    final rest = <(String, Map<String, Object?>)>[];
+    final rest = <(String, Map<String, Object?>, String)>[];
     void add(String key, String type, Map<String, Object?> data) {
       now[key] = _fingerprint(data);
       if (synced[key] != now[key]) {
-        rest.add((type, data));
+        rest.add((type, data, key));
       }
     }
 
@@ -1210,50 +1309,52 @@ class DrimeServer {
     }
 
     final gone = synced.keys.where((key) => !now.containsKey(key)).map((key) => key.split(' ')).toList();
+    void gonePart(String type, Map<String, Object?> data, List<String> key) =>
+        line(type, data, '$type|${key.join(' ')}');
     for (final parts in gone.where((parts) => parts.length > 1)) {
       switch (parts) {
         case ['in', final album, final asset] when now.containsKey('album $album'):
-          line('AlbumToAssetDeleteV1', {'albumId': album, 'assetId': asset}, 'AlbumToAssetDeleteV1|');
+          gonePart('AlbumToAssetDeleteV1', {'albumId': album, 'assetId': asset}, parts);
         case ['of', final memory, final asset] when now.containsKey('memory $memory'):
-          line('MemoryToAssetDeleteV1', {'memoryId': memory, 'assetId': asset}, 'MemoryToAssetDeleteV1|');
+          gonePart('MemoryToAssetDeleteV1', {'memoryId': memory, 'assetId': asset}, parts);
         case ['with', final album, final person] when now.containsKey('album $album'):
-          line('AlbumUserDeleteV1', {'albumId': album, 'userId': person}, 'AlbumUserDeleteV1|');
+          gonePart('AlbumUserDeleteV1', {'albumId': album, 'userId': person}, parts);
         case ['album', final album]:
-          line('AlbumDeleteV1', {'albumId': album}, 'AlbumDeleteV1|');
+          gonePart('AlbumDeleteV1', {'albumId': album}, parts);
         case ['memory', final memory]:
-          line('MemoryDeleteV1', {'memoryId': memory}, 'MemoryDeleteV1|');
+          gonePart('MemoryDeleteV1', {'memoryId': memory}, parts);
         case ['stack', final stack]:
-          line('StackDeleteV1', {'stackId': stack}, 'StackDeleteV1|');
+          gonePart('StackDeleteV1', {'stackId': stack}, parts);
         case ['person', final person]:
-          line('PersonDeleteV1', {'personId': person}, 'PersonDeleteV1|');
+          gonePart('PersonDeleteV1', {'personId': person}, parts);
         case ['face', final face]:
-          line('AssetFaceDeleteV1', {'assetFaceId': face}, 'AssetFaceDeleteV1|');
+          gonePart('AssetFaceDeleteV1', {'assetFaceId': face}, parts);
       }
     }
     // the text of a picture goes and comes as a whole
     final time = DateTime.now().toUtc().toIso8601String();
     for (final key in synced.keys.where((key) => key.startsWith('text ') && synced[key] != now[key])) {
       final asset = key.substring('text '.length);
-      line('AssetOcrDeleteV1', {'assetId': asset, 'id': asset, 'deletedAt': time}, 'AssetOcrDeleteV1|');
+      line('AssetOcrDeleteV1', {'assetId': asset, 'id': asset, 'deletedAt': time}, 'AssetOcrDeleteV1|$key');
     }
     for (final MapEntry(key: asset, value: lines) in texts.entries) {
       if (synced['text $asset'] != now['text $asset']) {
-        rest.addAll(lines.map((line) => ('AssetOcrV1', line)));
+        rest.addAll(lines.map((line) => ('AssetOcrV1', line, 'text $asset')));
       }
     }
     // first what is gone: a new file may have the content, and so the checksum, of one that went
     for (final [id] in gone.where((parts) => parts.length == 1)) {
-      line('AssetDeleteV1', {'assetId': id}, 'AssetDeleteV1|');
+      line('AssetDeleteV1', {'assetId': id}, 'AssetDeleteV1|$id');
     }
     // in the same way one that went to the trash gives its checksum back before another file takes it
     changed.sort((a, b) => (a.$1 ? 0 : 1).compareTo(b.$1 ? 0 : 1));
-    await _inPortions(response, changed, (item) => line('AssetV2', item.$2, 'AssetV2|'));
-    await _inPortions(response, changed, (item) => line('AssetExifV1', item.$3, 'AssetExifV1|'));
-    await _inPortions(response, rest, (item) => line(item.$1, item.$2, '${item.$1}|'));
+    await _inPortions(response, changed, (item) => line('AssetV2', item.$2, 'AssetV2|${item.$2['id']}'));
+    await _inPortions(response, changed, (item) => line('AssetExifV1', item.$3, 'AssetExifV1|${item.$2['id']}'));
+    await _inPortions(response, rest, (item) => line(item.$1, item.$2, '${item.$1}|${item.$3}'));
     // last, as everything of theirs has gone
     for (final parts in gone) {
       if (parts case ['user', final person] when person != owner) {
-        line('UserDeleteV1', {'userId': person}, 'UserDeleteV1|');
+        gonePart('UserDeleteV1', {'userId': person}, parts);
       }
     }
 
@@ -1274,13 +1375,23 @@ class DrimeServer {
 
   Future<void> _acknowledge(HttpRequest request) async {
     for (final ack in ((await _body(request))['acks'] as List? ?? const []).whereType<String>()) {
-      if (ack == 'SyncResetV1|') {
+      if (ack.startsWith(_failedAck)) {
+        // (what is sent every time anyway has no key)
+        if (ack.length > _failedAck.length) {
+          _failed.add(ack.substring(_failedAck.length));
+        }
+      } else if (ack == 'SyncResetV1|') {
         _synced = {};
         await _save();
       } else if (ack.startsWith('SyncCompleteV1|')) {
         final offered = _offered.remove(ack.substring('SyncCompleteV1|'.length));
         if (offered != null) {
           _offered.clear();
+          for (final key in _failed) {
+            // no fingerprint looks like this, so what is there is sent again, and what is gone is taken away again
+            offered[key] = '!';
+          }
+          _failed.clear();
           final wasSettled = isSettled;
           _synced = offered;
           await _save();
@@ -1326,12 +1437,7 @@ class DrimeServer {
       if (error.status != 0 || !(library.item(id)?.isHidden ?? false) || !kept.existsSync()) {
         rethrow;
       }
-      request.response.headers
-        ..set(HttpHeaders.contentTypeHeader, 'image/jpeg')
-        ..set(HttpHeaders.cacheControlHeader, 'no-store')
-        ..contentLength = await kept.length();
-      await request.response.addStream(kept.openRead());
-      await request.response.close();
+      await _jpeg(request, kept, cacheControl: 'no-store');
     }
   }
 
@@ -1363,6 +1469,19 @@ class DrimeServer {
     }
   }
 
+  /// Removes those of photos that are gone for good
+  Future<void> _tidyPreviews() async {
+    if (library.isKnown) {
+      bool isGone(String name) {
+        final id = int.tryParse(name.split('-').first);
+        return id == null || library.item(id) == null;
+      }
+
+      await previews.removeWhere(isGone);
+      await offlinePictures.removeWhere(isGone);
+    }
+  }
+
   Future<void> _picture(HttpRequest request, int id, DrimeEntry entry) async {
     final large = request.uri.queryParameters['size'] != 'thumbnail';
     if (request.uri.queryParameters['edited'] != 'false') {
@@ -1371,7 +1490,13 @@ class DrimeServer {
       }
     }
     if (large && !DrimeMedia.isVideo(entry)) {
+      if (request.uri.queryParameters['size'] == 'preview' && await _preview(request, entry)) {
+        return;
+      }
       return _original(request, id);
+    }
+    if (_keptPicture(entry) case final kept?) {
+      return _jpeg(request, kept, cacheControl: 'private, max-age=31536000, immutable');
     }
     final path = entry.thumbnail;
     if (path != null) {
@@ -1414,12 +1539,7 @@ class DrimeServer {
     if (file == null || !file.existsSync()) {
       return _fail(request, HttpStatus.notFound, 'There is no picture of this video.');
     }
-    request.response.headers
-      ..set(HttpHeaders.contentTypeHeader, 'image/jpeg')
-      ..set(HttpHeaders.cacheControlHeader, 'private, max-age=31536000, immutable')
-      ..contentLength = await file.length();
-    await request.response.addStream(file.openRead());
-    await request.response.close();
+    await _jpeg(request, file, cacheControl: 'private, max-age=31536000, immutable');
   }
 
   /// Fails only once per start of the app, so that a video nothing can be made of is not read again and again.
@@ -1474,6 +1594,10 @@ class DrimeServer {
     if (_pictures.existsSync()) {
       await _pictures.delete(recursive: true);
     }
+    _shrinking.clear();
+    _unshrinkable.clear();
+    await previews.clear();
+    await offlinePictures.clear();
   }
 
   /// The address of an original, for those who know the [secret]
@@ -1491,7 +1615,96 @@ class DrimeServer {
     }
     final reply = await api.download(entry.hash, range: request.headers.value(HttpHeaders.rangeHeader));
     // Drime calls everything application/octet-stream
-    return _pass(request, reply, cache: true, type: entry.mime ?? DrimeMedia.mime(entry.name));
+    return _pass(request, reply, cache: !_isLargePhoto(entry), type: entry.mime ?? DrimeMedia.mime(entry.name));
+  }
+
+  /// The length of the video inside a motion photo; 0 for every other file
+  int _clipOf(int id) => details.of(_visible(id))?.clip ?? 0;
+
+  /// The video of a motion photo, which is the end of its file: only that is loaded from Drime.
+  Future<void> _clip(HttpRequest request, DrimeEntry entry, int length) async {
+    final range = _range(request.headers.value(HttpHeaders.rangeHeader), length);
+    final (from, to) = range ?? (0, length - 1);
+    final bytes = await details.part(entry, entry.size - length + from, to - from + 1);
+    final response = request.response..statusCode = range == null ? HttpStatus.ok : HttpStatus.partialContent;
+    response.headers
+      ..set(HttpHeaders.contentTypeHeader, 'video/mp4')
+      ..set(HttpHeaders.acceptRangesHeader, 'bytes');
+    if (range != null) {
+      response.headers.set(HttpHeaders.contentRangeHeader, 'bytes $from-$to/$length');
+    }
+    response.contentLength = bytes.length;
+    response.add(bytes);
+    await response.close();
+  }
+
+  /// The first and last byte of [length] that a `Range` header asks for; null: all of them
+  static (int, int)? _range(String? header, int length) {
+    final match = RegExp(r'^bytes=([0-9]*)-([0-9]*)$').firstMatch(header ?? '');
+    final (first, last) = (int.tryParse(match?.group(1) ?? ''), int.tryParse(match?.group(2) ?? ''));
+    if (first == null) {
+      return last == null || last <= 0 ? null : (max(0, length - last), length - 1);
+    }
+    return first >= length ? null : (first, min(last ?? length - 1, length - 1));
+  }
+
+  /// A photo whose original would push many small pictures out of the app's cache
+  static bool _isLargePhoto(DrimeEntry entry) =>
+      entry.size > _smallOriginal &&
+      !DrimeMedia.isVideo(entry) &&
+      // a preview stands still
+      !const {'gif', 'webp'}.contains(DrimeApi.extension(entry.name));
+
+  /// Answers with the preview of a large photo, making it first. false: there is none, and the original has to do.
+  Future<bool> _preview(HttpRequest request, DrimeEntry entry) async {
+    if (shrink == null || !_isLargePhoto(entry) || _unshrinkable.contains(entry.id)) {
+      return false;
+    }
+    // (another size is another content)
+    final name = '${entry.id}-${entry.size}';
+    final file =
+        await previews.get(name) ??
+        // (removeWhere: remove would hand back this very future, which would then wait for itself)
+        await (_shrinking[entry.id] ??= _makePreview(
+          entry,
+          name,
+        ).whenComplete(() => _shrinking.removeWhere((id, _) => id == entry.id)));
+    if (file == null) {
+      return false;
+    }
+    // kept here, not a second time in the app's cache
+    await _jpeg(request, file, cacheControl: 'no-store');
+    return true;
+  }
+
+  static Future<void> _jpeg(HttpRequest request, File file, {required String cacheControl}) async {
+    request.response.headers
+      ..set(HttpHeaders.contentTypeHeader, 'image/jpeg')
+      ..set(HttpHeaders.cacheControlHeader, cacheControl)
+      ..contentLength = await file.length();
+    await request.response.addStream(file.openRead());
+    await request.response.close();
+  }
+
+  Future<File?> _makePreview(DrimeEntry entry, String name) async {
+    final original = File('${previews.directory.path}/$name.original');
+    try {
+      await previews.directory.create(recursive: true);
+      final reply = await api.download(entry.hash);
+      await reply.pipe(original.openWrite());
+      final file = await previews.put(name, (path) => shrink!(original.path, path, previewEdge));
+      if (file == null) {
+        _unshrinkable.add(entry.id);
+      }
+      return file;
+    } on FileSystemException {
+      // no room for it
+      return null;
+    } finally {
+      if (original.existsSync()) {
+        await original.delete();
+      }
+    }
   }
 
   static Future<void> _pass(HttpRequest request, HttpClientResponse from, {required bool cache, String? type}) async {
@@ -1521,7 +1734,9 @@ class DrimeServer {
   /// tells several files of one photo apart. The answer is a line per
   /// file, `id` and `proven`, and `sha256` of what is. Whatever fails counts as not proven.
   Future<void> _prove(HttpRequest request) async {
-    final files = ((await _body(request))['files'] as Map? ?? const {}).cast<String, String>().entries.toList();
+    final body = await _body(request);
+    final files = (body['files'] as Map? ?? const {}).cast<String, String>().entries.toList();
+    final readBack = body['readBack'] == true && await isFree();
     final response = request.response
       ..statusCode = HttpStatus.ok
       ..bufferOutput = false
@@ -1534,7 +1749,7 @@ class DrimeServer {
         String? hash;
         try {
           final entry = _entryId(id.split('#').first);
-          hash = entry == null ? null : await library.proof(entry, File(path));
+          hash = entry == null ? null : await library.proof(entry, File(path), readBack: readBack);
         } on Exception {
           hash = null;
         }

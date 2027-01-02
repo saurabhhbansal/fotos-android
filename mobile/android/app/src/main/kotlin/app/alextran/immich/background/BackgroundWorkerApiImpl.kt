@@ -78,6 +78,9 @@ class BackgroundWorkerApiImpl(context: Context, private val messenger: BinaryMes
 
   override fun backupEnded() = BackupHold.end()
 
+  override fun restoreBegan(title: String, stopLabel: String) =
+    BackupHold.beginRestore(ctx, messenger, title, stopLabel)
+
   override fun backUpAfterLeaving() = BackupHold.leave(ctx)
 
   override fun isCharging(): Boolean = ctx.getSystemService(BatteryManager::class.java).isCharging

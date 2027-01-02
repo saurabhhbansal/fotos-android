@@ -5,11 +5,13 @@ import 'dart:math';
 
 import 'package:collection/collection.dart' show MapEquality;
 import 'package:crypto/crypto.dart';
+import 'package:immich_mobile/domain/utils/raw_files.dart';
 import 'package:immich_mobile/drime/catalog_rules.dart';
 import 'package:immich_mobile/drime/device_list.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_devices.dart';
 import 'package:immich_mobile/drime/drime_records.dart';
+import 'package:immich_mobile/drime/stored_sum.dart';
 import 'package:logging/logging.dart';
 
 /// Which kind of file a name stands for, and its type for Drime
@@ -22,6 +24,12 @@ abstract final class DrimeMedia {
     'avi': 'video/x-msvideo',
     'mkv': 'video/x-matroska',
     'webm': 'video/webm',
+    '3g2': 'video/3gpp2',
+    'mts': 'video/mp2t',
+    'm2ts': 'video/mp2t',
+    'mpg': 'video/mpeg',
+    'mpeg': 'video/mpeg',
+    'wmv': 'video/x-ms-wmv',
   };
   static const _images = {
     'jpg': 'image/jpeg',
@@ -35,8 +43,8 @@ abstract final class DrimeMedia {
     'bmp': 'image/bmp',
     'tif': 'image/tiff',
     'tiff': 'image/tiff',
-    'dng': 'image/x-adobe-dng',
     'jxl': 'image/jxl',
+    ...rawTypes,
   };
 
   static String mime(String name) {
@@ -49,7 +57,9 @@ abstract final class DrimeMedia {
       (entry.mime?.startsWith('video/') ?? false) ||
       _videos.containsKey(DrimeApi.extension(entry.name));
 
+  /// (also by the ending: Drime holds files that were sent without their type)
   static bool isMedia(DrimeEntry entry) =>
+      mime(entry.name) != 'application/octet-stream' ||
       entry.type == 'image' ||
       entry.type == 'video' ||
       (entry.mime?.startsWith('image/') ?? false) ||
@@ -157,21 +167,75 @@ class DrimeItem {
     }
 
     final checksums = <String>{};
-    return _asOne([
-      for (final file in all)
-        if (file.$1 case final entry)
-          DrimeItem(
-            entry: entry,
-            folder: file.$2,
-            isVideo: DrimeMedia.isVideo(entry),
-            isMotion: used.contains(entry.id),
-            motionId: motionOf[entry.id],
-            isHidden: hidden.hides(entry) || DrimeMedia.isVideo(entry) && hiddenKeys.contains(key(file)),
-            isTrashed: file.$3,
-            // a file in the trash is no backup: the same photo on this phone is shown, and backed up again
-            checksum: file.$3 ? _own(entry) : _checksum(entry, checksums),
-          ),
-    ]);
+    return _withSmallCopies(
+      _asOne([
+        for (final file in all)
+          if (file.$1 case final entry)
+            DrimeItem(
+              entry: entry,
+              folder: file.$2,
+              isVideo: DrimeMedia.isVideo(entry),
+              isMotion: used.contains(entry.id),
+              motionId: motionOf[entry.id],
+              isHidden: hidden.hides(entry) || DrimeMedia.isVideo(entry) && hiddenKeys.contains(key(file)),
+              isTrashed: file.$3,
+              // a file in the trash is no backup: the same photo on this phone is shown, and backed up again
+              checksum: file.$3 ? _own(entry) : _checksum(entry, checksums),
+            ),
+      ]),
+    );
+  }
+
+  /// A small copy in Drime ("… (Drime preview)", put there by another app) is part of its original, as in the iPhone app:
+  /// same name, taken at the same moment. Without that original it is a photo of its own.
+  static List<DrimeItem> _withSmallCopies(List<DrimeItem> files) {
+    String? originalOf(DrimeItem file) => CatalogRules.copiedName(file.entry.name);
+    bool isPicture(DrimeItem file) => !file.isVideo && !file.isMotion && file.copyOf == null;
+    final small = [
+      for (final file in files)
+        if (isPicture(file) && originalOf(file) != null) file,
+    ];
+    if (small.isEmpty) {
+      return files;
+    }
+    final originals = <(String, bool), List<DrimeItem>>{};
+    for (final file in files) {
+      if (isPicture(file) && originalOf(file) == null) {
+        (originals[(CatalogRules.stem(file.entry.name), file.isTrashed)] ??= []).add(file);
+      }
+    }
+    final found = <int, List<DrimeItem>>{};
+    for (final file in small) {
+      // (".x": a dot in the name is not an ending)
+      final key = (CatalogRules.stem('${originalOf(file)}.x'), file.isTrashed);
+      final original = originals[key]?.where((other) => CatalogRules.sameMoment(other.taken, file.taken)).firstOrNull;
+      if (original != null) {
+        (found[original.entry.id] ??= []).add(file);
+      }
+    }
+    return _join(files, found);
+  }
+
+  /// [others] of a photo (by its number) are shown as that photo from now on. When one of them is hidden, it is hidden.
+  static List<DrimeItem> _join(List<DrimeItem> files, Map<int, List<DrimeItem>> others) {
+    if (others.isEmpty) {
+      return files;
+    }
+    final byId = {for (final file in files) file.entry.id: file};
+    for (final MapEntry(key: id, value: added) in others.entries) {
+      final photo = byId[id]!;
+      final all = [
+        ...photo.copies,
+        for (final other in added) ...[other, ...other.copies],
+      ];
+      final isHidden = photo.isHidden || all.any((file) => file.isHidden);
+      final copies = [for (final file in all) file._with(isHidden: isHidden, copyOf: id)];
+      byId[id] = photo._with(isHidden: isHidden, copies: copies);
+      for (final copy in copies) {
+        byId[copy.entry.id] = copy;
+      }
+    }
+    return byId.values.toList();
   }
 
   /// Files with the same content are one photo, a Live Photo only with the same motion. The one with the lowest number
@@ -244,6 +308,9 @@ class DrimeLibrary {
 
   /// How long a listing is good for. In the background Drime is listed at most every six hours, as on the iPhone.
   final Duration maxAge;
+
+  /// From this size on a file counts as large, see [proof]
+  final int largeFile;
   static const inFront = Duration(minutes: 15);
   static const inBackground = Duration(hours: 6);
 
@@ -339,6 +406,7 @@ class DrimeLibrary {
     required Directory directory,
     this.root = 'Camera uploads',
     this.maxAge = inFront,
+    this.largeFile = 1000 * 1000 * 1000,
     DateTime Function()? now,
   }) : devices = DrimeDevices(
          api,
@@ -448,24 +516,7 @@ class DrimeLibrary {
         }
       }
     }
-    if (forms.isEmpty) {
-      return files;
-    }
-    final byId = {for (final file in files) file.entry.id: file};
-    for (final MapEntry(key: id, value: others) in forms.entries) {
-      final photo = byId[id]!;
-      final all = [
-        ...photo.copies,
-        for (final other in others) ...[other, ...other.copies],
-      ];
-      final isHidden = photo.isHidden || all.any((file) => file.isHidden);
-      final copies = [for (final file in all) file._with(isHidden: isHidden, copyOf: id)];
-      byId[id] = photo._with(isHidden: isHidden, copies: copies);
-      for (final copy in copies) {
-        byId[copy.entry.id] = copy;
-      }
-    }
-    return byId.values.toList();
+    return DrimeItem._join(files, forms);
   }
 
   /// Photo → its edited picture, and those of earlier edits that are still there. They are not photos of their own, as
@@ -521,11 +572,17 @@ class DrimeLibrary {
     if (known != null && !known.isTrashed) {
       return known.copyOf ?? id;
     }
+    return withContent(set.hashOf(id) ?? entry(id)?.fileHash)?.entry.id ?? id;
+  }
+
+  /// The photo with this content (its SHA-256, in hex) that is not deleted
+  DrimeItem? withContent(String? hash) {
     final byContent = _byContent ??= {
       for (final item in items.reversed)
         if (!item.isTrashed && !item.isMotion) ?item.entry.fileHash: item.entry.id,
     };
-    return byContent[set.hashOf(id) ?? entry(id)?.fileHash] ?? id;
+    final id = byContent[hash];
+    return id == null ? null : file(id);
   }
 
   /// The photos in an album or stack. What was said last about a photo counts, under whichever number.
@@ -1419,9 +1476,9 @@ class DrimeLibrary {
     if (await _besides(beside) case final folder?) {
       return _upload(request, folder, hash, size, progress);
     }
-    final album = folderName(request.album ?? '');
     final base = await devices.claim();
-    final sub = [if (album.isNotEmpty) album];
+    final order = await devices.sortIn(base.entry);
+    final sub = LocationRules.below(order, album: request.album ?? '', taken: request.taken.toLocal());
     final folder = (entry: await _below(base.entry, sub), path: [base.path, ...sub].join('/'));
     return _upload(request, folder, hash, size, progress);
   }
@@ -1605,9 +1662,16 @@ class DrimeLibrary {
 
   // Proof
 
-  /// Whether Drime holds this file of the phone, byte for byte: Drime reads its own copy for this and compares. Only then
-  /// may it be removed from the phone. Returns the SHA-256 of both, or null.
-  Future<String?> proof(int id, File file) async {
+  /// Large files that were compared with the checksum of Drime's storage, for when Drime is asked about them again
+  final Map<int, ({String sha256, String tag})> _compared = {};
+
+  /// Whether Drime holds this file of the phone, byte for byte. Only then may it be removed from the phone. Returns the
+  /// SHA-256 of both, or null.
+  ///
+  /// Drime reads its own copy for this and compares. A large file takes it minutes, and a very large one too long: its
+  /// storage keeps a checksum of what it received, which is made here from the file, so that nothing is loaded. With
+  /// [readBack] a large file with no such checksum is loaded and compared here, as Hide does it on Wi-Fi.
+  Future<String?> proof(int id, File file, {bool readBack = false}) async {
     final entry = _files[id]?.$1;
     if (entry == null || await isTrashed(id) || !file.existsSync()) {
       return null;
@@ -1616,11 +1680,39 @@ class DrimeLibrary {
     if (size != entry.size) {
       return null;
     }
-    final hash = (await sha256.bind(file.openRead()).first).toString();
-    return await _holds(entry, hash) ? hash : null;
+    final isLarge = size >= largeFile;
+    final stored = isLarge ? await _storedTag(entry) : null;
+    final sums = [
+      if (stored != null && stored.size == size)
+        for (final part in StoredSum.parts(stored.tag, size)) StoredSum(part),
+    ];
+    final digest = await sha256
+        .bind(
+          file.openRead().map((bytes) {
+            for (final sum in sums) {
+              sum.add(bytes);
+            }
+            return bytes;
+          }),
+        )
+        .first;
+    final hash = digest.toString();
+    if (stored != null && sums.any((sum) => sum.tag() == stored.tag)) {
+      _compared[id] = (sha256: hash, tag: stored.tag);
+      return hash;
+    }
+    return await _holds(entry, hash, readBack: readBack && isLarge) ? hash : null;
   }
 
-  Future<bool> _holds(DrimeEntry entry, String hash) async {
+  Future<({String tag, int size})?> _storedTag(DrimeEntry entry) async {
+    try {
+      return await api.storedTag(entry.hash);
+    } on DrimeException {
+      return null;
+    }
+  }
+
+  Future<bool> _holds(DrimeEntry entry, String hash, {bool readBack = false}) async {
     try {
       return await api.verify(entry.id, hash);
     } on DrimeException catch (error) {
@@ -1628,7 +1720,13 @@ class DrimeLibrary {
         rethrow;
       }
     }
-    // Drime can't read a very large file in time: read it from there instead
+    // Drime can't read a very large file in time
+    if (_compared[entry.id] case final known? when known.sha256 == hash) {
+      return (await _storedTag(entry))?.tag == known.tag;
+    }
+    if (!readBack) {
+      return false;
+    }
     final stored = await sha256.bind(await api.download(entry.hash)).first;
     return stored.toString() == hash;
   }

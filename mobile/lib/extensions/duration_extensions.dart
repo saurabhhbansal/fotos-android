@@ -14,4 +14,7 @@ extension DurationFormatExtension on Duration {
     final hours = inHours.toString().padLeft(2, '0');
     return "$hours:$minutes:$seconds";
   }
+
+  /// [format] with hundredths of a second
+  String formatExact() => '${format()}.${(inMilliseconds.remainder(1000) ~/ 10).toString().padLeft(2, '0')}';
 }

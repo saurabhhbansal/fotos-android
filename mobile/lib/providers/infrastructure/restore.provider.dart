@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/services/restore_notice.service.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/restore_originals.dart';
 import 'package:immich_mobile/drime/small_copies.dart';
@@ -12,6 +13,7 @@ import 'package:immich_mobile/infrastructure/repositories/local_asset.repository
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/platform/smart_api.g.dart';
+import 'package:immich_mobile/providers/app_hold.provider.dart';
 import 'package:immich_mobile/providers/gallery_permission.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/small_copies.provider.dart';
@@ -20,6 +22,10 @@ import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:logging/logging.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
+
+/// Where the state of [account]'s restore is kept
+Future<File> restoreFile(String account) async =>
+    File('${(await getApplicationSupportDirectory()).path}/restore-$account.json');
 
 /// null while it is being opened, or nobody is signed in. There is one for every account; it goes on by itself.
 final restoreProvider = AsyncNotifierProvider<RestoreNotifier, RestoreOriginals?>(RestoreNotifier.new);
@@ -44,9 +50,8 @@ class RestoreNotifier extends AsyncNotifier<RestoreOriginals?> {
       // (asked for anew: what the app knows of it is "denied" until it has asked once)
       () async => (await ref.read(galleryPermissionNotifier.notifier).getGalleryPermissionStatus()).hasAccess,
     );
-    final support = await getApplicationSupportDirectory();
     final parts = await _partsDirectory();
-    final restore = RestoreOriginals(place, file: File('${support.path}/restore-$account.json'), parts: parts);
+    final restore = RestoreOriginals(place, file: await restoreFile(account), parts: parts);
     // backup and analysis rest while photos are coming in
     var isResting = false;
     void rest(bool isOn) {
@@ -56,13 +61,16 @@ class RestoreNotifier extends AsyncNotifier<RestoreOriginals?> {
       }
     }
 
+    final notice = RestoreNotice(ref.watch(appHoldProvider));
     restore.changed = () {
       rest(restore.isBusy);
+      notice.follow(restore);
       ref.notifyListeners();
     };
     ref.onDispose(() {
       restore.changed = null;
       rest(false);
+      notice.end();
       unawaited(restore.stop());
     });
     unawaited(restore.kick());

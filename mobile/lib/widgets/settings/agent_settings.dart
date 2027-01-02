@@ -10,6 +10,7 @@ import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/services/secret_clipboard.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_mobile/widgets/settings/agent_activity.dart';
 import 'package:immich_mobile/widgets/settings/agent_request.page.dart';
@@ -298,17 +299,32 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
     };
     final (url, key) = ('${link['url']}', '${link['key']}');
     final pictures = (state['sharing'] as Map)['pictures'] as int;
+    if (state['isTakenOver'] == true) {
+      return [
+        _About(t.agents_taken_over),
+        ListTile(title: Text(t.agents_server), subtitle: Text('${link['host']}')),
+        _disconnectTile(context, t.agents_disconnect_confirm_taken),
+      ];
+    }
     return [
       if (state['isSignedOut'] == true) ...[
         _About(t.agents_signed_out),
         if (_server['canAllow'] != false) _Button(t.agents_allow_again, () => _browser('allow')),
         TextButton(onPressed: _drimeToken, child: Text(t.agents_drime_token)),
+      ] else if (link['hasSignIn'] != true && _server['canAllow'] == true) ...[
+        // it was connected with a token, which reaches every file and is only gone once the person deletes it
+        _About(t.agents_allow_drime_about),
+        _Button(t.agents_allow_instead_of_token, () => _browser('allow')),
       ],
       ListTile(title: Text(t.agents_server), subtitle: Text('${link['host']}')),
       ListTile(
         title: Text(t.agents_updated),
         subtitle: Text(time(state['lastExport'])),
-        trailing: IconButton(icon: const Icon(Icons.sync), onPressed: _isBusy ? null : () => _do('sync')),
+        trailing: IconButton(
+          tooltip: t.refresh,
+          icon: const Icon(Icons.sync),
+          onPressed: _isBusy ? null : () => _do('sync'),
+        ),
       ),
       if (_server['lastUsed'] case final used?) ListTile(title: Text(t.agents_last_used), subtitle: Text(time(used))),
       if (state['syncProblem'] case final String problem) _About(problem),
@@ -350,15 +366,23 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
         if (_server['hasUpdate'] == true) ListTile(title: Text(t.agents_update_server), onTap: () => _choose('update')),
         ListTile(title: Text(t.agents_remove_server), onTap: () => _choose('remove')),
       ],
-      ListTile(
-        title: Text(t.agents_disconnect, style: TextStyle(color: context.colorScheme.error)),
-        onTap: () async {
-          if (await _asks(t.agents_disconnect, t.agents_disconnect_confirm, t.agents_disconnect)) {
-            await _do('disconnect');
-          }
-        },
+      _disconnectTile(
+        context,
+        link['hasSignIn'] == true ? t.agents_disconnect_confirm : t.agents_disconnect_confirm_token,
       ),
     ];
+  }
+
+  Widget _disconnectTile(BuildContext context, String warning) {
+    final t = context.t;
+    return ListTile(
+      title: Text(t.agents_disconnect, style: TextStyle(color: context.colorScheme.error)),
+      onTap: () async {
+        if (await _asks(t.agents_disconnect, warning, t.agents_disconnect)) {
+          await _do('disconnect');
+        }
+      },
+    );
   }
 
   /// Both need the access to Cloudflare once more.
@@ -465,7 +489,7 @@ class AgentCopyTile extends StatelessWidget {
     ),
     trailing: const Icon(Icons.copy_rounded),
     onTap: () async {
-      await Clipboard.setData(ClipboardData(text: value));
+      await (isSecret ? SecretClipboard.instance.copy(value) : Clipboard.setData(ClipboardData(text: value)));
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.t.copied_to_clipboard)));
       }

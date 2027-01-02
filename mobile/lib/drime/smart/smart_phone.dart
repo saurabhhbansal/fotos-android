@@ -77,12 +77,22 @@ class AndroidSmartPhone implements SmartPhone {
         PictureSource(localId: original.localId, isVideo: false, path: original.path),
         PictureEdit(
           crop: [recipe.left, recipe.top, recipe.right, recipe.bottom],
-          colors: EditRecipe.colors(recipe.look, recipe.tones) ?? const [],
+          colors: EditRecipe.colors(recipe.look, recipe.tones, filterAmount: recipe.filterAmount) ?? const [],
           mirrored: recipe.isMirrored,
           rotation: recipe.rotation,
         ),
         path,
         null,
+      )
+      .timeout(const Duration(minutes: 1), onTimeout: () => false);
+
+  /// See [DrimeServer.shrink].
+  Future<bool> shrink(String original, String path, int edge) => _api
+      .edit(
+        PictureSource(path: original),
+        PictureEdit(crop: const [0, 0, 1, 1], colors: const [], mirrored: false, rotation: 0),
+        path,
+        edge,
       )
       .timeout(const Duration(minutes: 1), onTimeout: () => false);
 

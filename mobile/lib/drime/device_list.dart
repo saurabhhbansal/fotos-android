@@ -280,6 +280,20 @@ class BackupLocation {
       BackupLocation(id: id, path: path, workspace: workspace, workspaceName: workspaceName);
 }
 
+/// How new files are sorted into the backup folder. Only new ones: nothing in Drime is moved.
+enum BackupFolders {
+  /// Into a folder named after the phone's album
+  album,
+
+  /// Into year and month folders ("2026/09"), as Drime's own app does it
+  month,
+
+  /// Directly into the backup folder
+  none;
+
+  static BackupFolders? of(Object? name) => values.where((order) => order.name == name).firstOrNull;
+}
+
 /// `root`: "Camera uploads", the folder Drime's own app makes for backups (the same English name in every language)
 abstract final class LocationRules {
   /// Every folder any device ever backed up to: they stay part of the library
@@ -296,6 +310,15 @@ abstract final class LocationRules {
 
   /// Folders that Drime's own app makes when it sorts by month
   static bool isYear(String name) => RegExp(r'^(19|20)\d\d$').hasMatch(name);
+
+  static bool sortedByMonth(Iterable<String> folders) => folders.any(isYear);
+
+  /// The folders below the backup folder that a new file goes into. [taken]: when it was taken, on this phone's clock
+  static List<String> below(BackupFolders order, {required String album, required DateTime taken}) => switch (order) {
+    BackupFolders.album => [if (folderName(album) case final name when name.isNotEmpty) name],
+    BackupFolders.month => ['${taken.year}', '${taken.month}'.padLeft(2, '0')],
+    BackupFolders.none => const [],
+  };
 
   /// A typed path as folder names; null if it can't be one
   static List<String>? typed(String text) {

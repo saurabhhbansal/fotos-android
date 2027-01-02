@@ -28,16 +28,20 @@ abstract final class AgentText {
   static bool isId(String? text) => text != null && _id.hasMatch(text);
 
   /// The library's ID for a person an assistant made under [id]
-  static String madePerson(String id) {
-    final hex = sha256.convert(utf8.encode(id)).toString();
-    final parts = [
+  static String madePerson(String id) => 'person-${_uuid(id)}';
+
+  /// The ID of the album an assistant asked for under [id]: asked for again, it is the same album
+  static String madeAlbum(String id) => _uuid('album $id');
+
+  static String _uuid(String seed) {
+    final hex = sha256.convert(utf8.encode(seed)).toString();
+    return [
       hex.substring(0, 8),
       hex.substring(8, 12),
       '4${hex.substring(12, 15)}',
       'a${hex.substring(15, 18)}',
       hex.substring(18, 30),
-    ];
-    return 'person-${parts.join('-')}';
+    ].join('-');
   }
 
   static bool isChangeId(String? text) => text != null && _changeId.hasMatch(text);

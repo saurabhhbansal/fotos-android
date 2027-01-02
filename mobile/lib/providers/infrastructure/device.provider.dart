@@ -1,5 +1,6 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/drime/device_list.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
@@ -16,6 +17,9 @@ class ThisDevice {
 
   /// Where in Drime its photos go
   final String path;
+
+  /// How new files are sorted into that folder
+  final BackupFolders sort;
 
   /// The workspace the library is in, null for the personal one
   final String? library;
@@ -34,6 +38,7 @@ class ThisDevice {
   const ThisDevice({
     required this.name,
     required this.path,
+    this.sort = BackupFolders.album,
     this.library,
     this.isFurther = false,
     this.isMissing = false,
@@ -45,6 +50,7 @@ class ThisDevice {
   factory ThisDevice.of(Map<String, dynamic> json) => ThisDevice(
     name: json['name'] as String,
     path: json['path'] as String,
+    sort: BackupFolders.of(json['sort']) ?? BackupFolders.album,
     library: json['library'] as String?,
     isFurther: json['isFurther'] as bool,
     isMissing: json['isMissing'] as bool,

@@ -216,6 +216,7 @@ class RemoteAlbumOption extends StatelessWidget {
       ],
       builder: (context, controller, child) {
         return IconButton(
+          tooltip: context.t.more,
           icon: Icon(Icons.more_vert_rounded, color: iconColor ?? Colors.white, shadows: iconShadows),
           onPressed: () => controller.isOpen ? controller.close() : controller.open(),
         );

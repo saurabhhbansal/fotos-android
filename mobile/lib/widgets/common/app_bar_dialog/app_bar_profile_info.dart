@@ -1,12 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/account.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
-import 'package:immich_mobile/widgets/common/user_circle_avatar.dart';
+import 'package:immich_mobile/widgets/common/app_bar_dialog/account_avatar.dart';
 
 class AppBarProfileInfoBox extends HookConsumerWidget {
   const AppBarProfileInfoBox({super.key});
@@ -25,36 +27,64 @@ class AppBarProfileInfoBox extends HookConsumerWidget {
         );
       }
 
-      return UserCircleAvatar(size: 44, user: user, hasBorder: true);
+      return AccountAvatar(size: 44, user: user);
     }
 
-    void toggleReadonlyMode() {
-      final isReadonlyModeEnabled = ref.read(readonlyModeProvider);
-      ref.read(readonlyModeProvider.notifier).toggleReadonlyMode();
+    final counts = ref.watch(accountCountsProvider).valueOrNull;
+    final hasPicture = ref.watch(accountPictureProvider).valueOrNull != null;
 
-      context.scaffoldMessenger.showSnackBar(
-        SnackBar(
-          duration: const Duration(seconds: 2),
-          content: Text(
-            isReadonlyModeEnabled ? context.t.readonly_mode_disabled : context.t.readonly_mode_enabled,
-            style: context.textTheme.bodyLarge?.copyWith(color: context.primaryColor),
+    Future<void> changePicture() async {
+      final picture = ref.read(accountPictureProvider.notifier);
+      var isChoosing = !hasPicture;
+      if (hasPicture) {
+        final choice = await showModalBottomSheet<bool>(
+          context: context,
+          builder: (context) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.photo_outlined),
+                  title: Text(context.t.account_picture_choose),
+                  onTap: () => Navigator.of(context).pop(true),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.delete_outline_rounded),
+                  title: Text(context.t.account_picture_remove),
+                  onTap: () => Navigator.of(context).pop(false),
+                ),
+              ],
+            ),
           ),
-        ),
-      );
+        );
+        if (choice == null) {
+          return;
+        }
+        isChoosing = choice;
+      }
+      await (isChoosing ? picture.choose() : picture.remove());
     }
 
     return ListTile(
       minLeadingWidth: 50,
-      leading: GestureDetector(
-        onLongPress: toggleReadonlyMode,
-        child: AbsorbPointer(child: buildUserProfileImage()),
+      leading: Semantics(
+        button: true,
+        label: context.t.account_picture_choose,
+        child: GestureDetector(
+          onTap: user == null ? null : () => unawaited(changePicture()),
+          child: AbsorbPointer(child: buildUserProfileImage()),
+        ),
       ),
       title: Text(
         authState.name,
         style: context.textTheme.titleMedium?.copyWith(color: context.primaryColor, fontWeight: FontWeight.w500),
       ),
       subtitle: Text(
-        authState.userEmail,
+        [
+          authState.userEmail,
+          if (counts != null)
+            '${context.t.account_photos(count: counts.photos)}, ${context.t.account_videos(count: counts.videos)}',
+        ].join('\n'),
         style: context.textTheme.bodySmall?.copyWith(color: context.colorScheme.onSurfaceSecondary),
       ),
     );

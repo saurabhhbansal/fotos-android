@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart' hide Store;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -8,6 +9,7 @@ import 'package:immich_mobile/drime/tips.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/pages/common/report_problem.page.dart';
+import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/common/immich_logo.dart';
 import 'package:immich_mobile/widgets/common/immich_title_text.dart';
 import 'package:immich_mobile/widgets/settings/delete_account_page.dart';
@@ -72,6 +74,11 @@ class AboutSettings extends HookConsumerWidget {
             subtitle: Uri.parse(fotosWebsite).host,
             onTap: () => open(fotosWebsite),
           ),
+        SettingListTile(
+          leading: const Icon(Icons.auto_awesome_outlined),
+          title: context.t.whats_new,
+          onTap: () => context.pushRoute(const WhatsNewRoute()),
+        ),
         SettingListTile(
           leading: const Icon(Icons.bug_report_outlined),
           title: context.t.about_report,

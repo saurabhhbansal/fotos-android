@@ -11,6 +11,12 @@ class FakeFile {
   int? parent;
   final bool folder;
   Uint8List data;
+
+  /// What the storage says about the content, when it came in parts
+  String? storedAs;
+
+  /// The storage sends the whole file without saying what it holds, as one that keeps no checksum
+  bool summed = true;
   final String mime;
   final int modified;
   final String? captured;
@@ -92,6 +98,9 @@ class FakeDrime {
   /// path → statuses to answer before the real answer
   final failures = <String, List<int>>{};
 
+  /// path → how often the connection is cut instead of an answer
+  final drops = <String, int>{};
+
   /// path → how long to wait before answering
   final delays = <String, Duration>{};
   int _next = 100;
@@ -123,6 +132,7 @@ class FakeDrime {
       'permissions': {'files.create': !readOnly.contains(file.id), 'files.download': true},
   };
   final _objects = <String, Uint8List>{};
+  final _tags = <String, String>{};
 
   /// Access of a server for assistants, which has a sign-in of its own
   static const serverAccess = 'server-access';
@@ -203,6 +213,11 @@ class FakeDrime {
     final bytes = body.takeBytes();
     final path = request.uri.path.replaceFirst('/api/v1/', '');
     calls.add('${request.method} $path');
+    if ((drops[path] ?? 0) > 0) {
+      drops[path] = drops[path]! - 1;
+      (await request.response.detachSocket(writeHeaders: false)).destroy();
+      return;
+    }
     if (delays[path] case final wait?) {
       await Future.delayed(wait);
     }
@@ -438,14 +453,19 @@ class FakeDrime {
       case 'POST s3/multipart/complete':
         final parts = _parts.remove(json['key'])!;
         final whole = BytesBuilder();
+        final sums = BytesBuilder();
+        var count = 0;
         for (final part in json['parts'] as List) {
           final data = parts[part['PartNumber']]!;
           if (part['ETag'] != '"${md5.convert(data)}"') {
             return (400, {'message': 'wrong tag'}, const {});
           }
           whole.add(data);
+          sums.add(md5.convert(data).bytes);
+          count++;
         }
         _objects[json['key'] as String] = whole.takeBytes();
+        _tags[json['key'] as String] = '${md5.convert(sums.takeBytes())}-$count';
         return _ok({'location': 'x'});
       case 'POST s3/multipart/abort':
         _parts.remove(json['key']);
@@ -461,7 +481,7 @@ class FakeDrime {
             data: data,
             mime: json['clientMime'] as String,
             modified: json['lastModified'] as int,
-          ),
+          )..storedAs = _tags.remove(key),
         );
         if (stored.sha != json['fileHash'] || data.length != json['size']) {
           return (422, {'message': 'does not match'}, const {});
@@ -541,6 +561,9 @@ class FakeDrime {
 
   int pageSize = 1000;
 
+  /// How often a whole file was loaded
+  int downloads = 0;
+
   /// Files that are no longer what their hash says
   final broken = <int>{};
   final brokenNames = <String>{};
@@ -558,6 +581,7 @@ class FakeDrime {
         final file = files[int.parse(query['id']!)]!;
         final range = RegExp(r'^bytes=(\d+)-(\d*)$').firstMatch(request.headers.value('range') ?? '');
         if (range == null) {
+          downloads++;
           return (200, file.data, const {'accept-ranges': 'bytes', 'content-type': 'application/octet-stream'});
         }
         final from = int.parse(range[1]!);
@@ -565,7 +589,11 @@ class FakeDrime {
         return (
           206,
           Uint8List.sublistView(file.data, from, to + 1),
-          {'accept-ranges': 'bytes', 'content-range': 'bytes $from-$to/${file.data.length}'},
+          {
+            'accept-ranges': 'bytes',
+            'content-range': 'bytes $from-$to/${file.data.length}',
+            if (file.summed) 'etag': '"${file.storedAs ?? md5.convert(file.data)}"',
+          },
         );
     }
   }

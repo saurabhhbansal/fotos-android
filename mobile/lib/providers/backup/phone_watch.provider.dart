@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/config/backup_config.dart';
 import 'package:immich_mobile/drime/drime_reconnect.dart';
+import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/providers/app_life_cycle.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/restore.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
@@ -65,6 +67,9 @@ class PhoneWatch implements PhoneEvents {
       if (before?.enabled != now.enabled) {
         _plan();
       }
+      if (before?.useCellularForPhotos != now.useCellularForPhotos) {
+        _tellNetwork(now);
+      }
       if (before?.pausedUntil != now.pausedUntil) {
         _waitForPause(now);
       }
@@ -72,7 +77,15 @@ class PhoneWatch implements PhoneEvents {
         goOn(isAtOnce: true);
       }
     });
-    _waitForPause(_ref.read(appConfigProvider).backup);
+    final config = _ref.read(appConfigProvider).backup;
+    _waitForPause(config);
+    _tellNetwork(config);
+  }
+
+  void _tellNetwork(BackupConfig config) {
+    if (DrimeService.isRunning) {
+      unawaited(DrimeService.instance.useMobileData(config.useCellularForPhotos));
+    }
   }
 
   /// What other apps shared goes also with the backup off or paused, as in the iPhone app.
@@ -80,6 +93,18 @@ class PhoneWatch implements PhoneEvents {
     if (_ref.read(currentUserProvider) != null && !_ref.read(reconnectProvider)) {
       unawaited(_ref.read(waitingSharesProvider.notifier).send());
     }
+  }
+
+  /// Hidden photos that are still on this phone may have waited for Wi-Fi.
+  void _finishHiding() {
+    unawaited(
+      _ref.read(hideFinisherProvider.future).then((finisher) => finisher?.resume()).catchError((
+        Object error,
+        StackTrace stack,
+      ) {
+        _log.warning('Hidden photos could not leave the phone', error, stack);
+      }),
+    );
   }
 
   static bool _letsMore(BackupConfig? before, BackupConfig now) =>
@@ -122,6 +147,7 @@ class PhoneWatch implements PhoneEvents {
     }
     if (change != .photos) {
       _sendShared();
+      _finishHiding();
       goOn();
     } else {
       _reading?.cancel();

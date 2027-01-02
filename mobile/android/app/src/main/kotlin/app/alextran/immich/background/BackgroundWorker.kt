@@ -94,10 +94,6 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
         loader.startInitialization(ctx)
       }
 
-      if (!isLook) {
-        showNotification()
-      }
-
       loader.ensureInitializationCompleteAsync(ctx, null, Handler(Looper.getMainLooper())) {
         if (isStopped || isComplete) {
           return@ensureInitializationCompleteAsync
@@ -141,6 +137,14 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
       flutterApi?.onAndroidLook(maxMinutesArg = RUN_MINUTES) { handleHostResult(it) }
     } else {
       flutterApi?.onAndroidUpload(maxMinutesArg = RUN_MINUTES) { handleHostResult(it) }
+    }
+  }
+
+  /** The notification of a run of its own, once something is sent. It goes away when the run ends. */
+  override fun showProgress(text: String, done: Long, total: Long) {
+    if (!isComplete) {
+      val notification = BackupHold.notification(ctx, text, done.toInt(), total.toInt())
+      notificationManager.notify(NOTIFICATION_ID, notification)
     }
   }
 

@@ -35,6 +35,7 @@ final backgroundSyncProvider = Provider<BackgroundSyncManager>((ref) {
         // only now does the database know what was just uploaded: the number left is counted again (#37)
         final userId = ref.read(currentUserProvider)?.id;
         if (isSuccess == true && userId != null) {
+          backupNotifier.readDrime();
           unawaited(backupNotifier.getBackupStatus(userId));
         }
       }

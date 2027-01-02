@@ -33,6 +33,7 @@ import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/drime/smart/smart_phone.dart';
 import 'package:immich_mobile/drime/smart/smart_store.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
+import 'package:immich_mobile/extensions/network_capability_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/services/api.service.dart';
@@ -222,6 +223,7 @@ typedef _LogLine = ({int level, String logger, String message, String? error, St
 
 typedef _Start = ({
   SendPort log,
+  SendPort waiting,
   SendPort ready,
   RootIsolateToken token,
   String directory,
@@ -353,6 +355,9 @@ typedef FoundMemory = ({
   String cover,
 });
 
+/// How the sign-in may see Drime's storage, and what is in it. null: not known.
+typedef AccountStorage = ({bool isToken, bool mayReadStorage, int? used, int? total, int? photoBytes});
+
 /// The connection of this engine to the server.
 class DrimeService {
   static DrimeService? _instance;
@@ -370,6 +375,10 @@ class DrimeService {
   const DrimeService(this.site, this.secret);
 
   String get endpoint => '$site/api';
+
+  /// How many proposals of AI assistants wait for the person, as the server tells it
+  static final waitingProposals = ValueNotifier<int>(0);
+  static final _waiting = ReceivePort()..listen((count) => waitingProposals.value = count as int);
 
   /// Lines of the server wait here until the app's log takes them
   static final _logLines = ReceivePort();
@@ -428,6 +437,7 @@ class DrimeService {
       _serve,
       (
         log: _logLines.sendPort,
+        waiting: _waiting.sendPort,
         ready: ready.sendPort,
         token: RootIsolateToken.instance!,
         directory: directory.path,
@@ -491,13 +501,19 @@ class DrimeService {
         places: places,
         videoPicture: phone.videoPicture,
         edit: phone.edit,
+        shrink: phone.shrink,
         isFree: isFree,
         agents: (server, host) => AgentCenter(
           api: server.api.personal,
           host: host,
           vault: const AgentSecureVault(),
           directory: directory,
-          isFree: isFree,
+          mayUseNetwork: () async {
+            final network = await connectivity.getCapabilities();
+            return network.isUnmetered || server.usesMobileData && !network.isSavingData;
+          },
+          isSaving: () async => (await connectivity.getLimits()).isPowerSaving,
+          onWaiting: start.waiting.send,
           code: agentServer,
           app: start.app,
         ),
@@ -807,6 +823,15 @@ class DrimeService {
             sha256: item['sha256'] as String?,
             isEdited: item['edited'] == true,
             album: item['album'] as String?,
+            motion: switch (item['motion']) {
+              final Map motion => (
+                id: motion['id'] as String,
+                name: motion['name'] as String,
+                size: motion['size'] as int,
+                sha256: motion['sha256'] as String?,
+              ),
+              _ => null,
+            },
           ),
       ],
     );
@@ -875,6 +900,26 @@ class DrimeService {
   /// The content of photos of this phone was read, or some are gone: search and people look at them. Nothing waits for it.
   Future<void> phoneChanged() => call('phone').then<void>((_) {}, onError: (_) {});
 
+  Future<AccountStorage> accountStorage() async {
+    final json = await call('account');
+    return (
+      isToken: json['isToken'] as bool,
+      mayReadStorage: json['mayReadStorage'] as bool,
+      used: json['used'] as int?,
+      total: json['total'] as int?,
+      photoBytes: json['photoBytes'] as int?,
+    );
+  }
+
+  /// Whether the backup may send over mobile data: what else goes to Drime by itself keeps to the same
+  Future<void> useMobileData(bool isAllowed) =>
+      call('network', {'mobileData': isAllowed}).then<void>((_) {}, onError: (_) {});
+
+  /// From the work in the background, and when the app is left: the assistants' changes are taken, and their list is
+  /// written if it is due
+  Future<void> wakeAgents({bool isLeaving = false}) =>
+      agents('wake', {'isLeaving': isLeaving}).then<void>((_) {}, onError: (_) {});
+
   /// Changes that are not in Drime yet, after one more try to send them
   Future<bool> hasUnsent() async => (await call('unsent'))['unsent'] == true;
 
@@ -924,6 +969,16 @@ class DrimeService {
   /// Takes over a picture of a hidden photo, so that the locked folder can show it without a connection. Only this app can
   /// read it there, and it goes when the photo is shown again, is deleted for good, or somebody signs out.
   Future<void> keepPicture(String asset, File picture) => call('hidden-picture', {'id': asset, 'path': picture.path});
+
+  /// Which of these photos in Drime have their small picture kept on this phone, and how much room all kept ones take.
+  /// With [keep] they are kept first, as far as that works.
+  Future<({Set<String> kept, int bytes})> offlinePictures(List<String> ids, {bool keep = false}) async {
+    final json = await call('offline', {'ids': ids, 'keep': keep});
+    return (kept: (json['ids'] as List).cast<String>().toSet(), bytes: json['bytes'] as int);
+  }
+
+  /// Removes all small pictures that are kept for when there is no connection.
+  Future<void> clearOfflinePictures() => call('offline', {'clear': true});
 
   /// The file as it is in Drime, or a small picture of it, or the photo as the editor left it
   /// With [resume] it goes on after what is in the file already, which an interrupted download left there.
@@ -1021,13 +1076,13 @@ class DrimeService {
 
   /// Lets Drime compare files of this phone with its own (`paths`: by item, see [DrimeServer]). Answers as they come.
   /// `sha256` is that of the file, and null when Drime does not hold it.
-  Stream<({String id, String? sha256})> prove(Map<String, String> paths) async* {
+  Stream<({String id, String? sha256})> prove(Map<String, String> paths, {bool readBack = false}) async* {
     if (paths.isEmpty) {
       return;
     }
     final client = HttpClient();
     try {
-      final response = await (await _post(client, 'prove', {'files': paths})).close();
+      final response = await (await _post(client, 'prove', {'files': paths, 'readBack': readBack})).close();
       if (response.statusCode != HttpStatus.ok) {
         final json = jsonDecode(await utf8.decodeStream(response)) as Map<String, dynamic>;
         throw DrimeException(response.statusCode, '${json['message']}');

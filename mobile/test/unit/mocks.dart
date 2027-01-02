@@ -115,6 +115,7 @@ class RepositoryMocks {
     when(permission.getStatus).thenAnswer((_) async => DevicePermissionStatus.denied);
     when(permission.request).thenAnswer((_) async => DevicePermissionStatus.denied);
     when(permission.getAndroidSdkVersion).thenAnswer((_) async => 34);
+    when(permission.hasManageMediaPermission).thenAnswer((_) async => false);
   }
 }
 
@@ -183,7 +184,6 @@ class ServiceMocks {
   void _stubAssetService() {
     when(asset.getAsset).thenAnswer((_) async => null);
     when(asset.update).thenAnswer((_) async {});
-    when(asset.stack).thenAnswer((_) async {});
     when(asset.unstack).thenAnswer((_) async {});
     when(asset.restoreTrash).thenAnswer((_) async {});
     when(asset.trash).thenAnswer((_) async {});
@@ -377,9 +377,6 @@ extension type const AssetServiceStub(MockAssetService service) implements Stub<
         location: any(named: 'location'),
       );
 
-  Future<void> Function() get stack =>
-      () => service.stack(any(), any());
-
   Future<void> Function() get unstack =>
       () => service.unstack(any());
 
@@ -488,6 +485,9 @@ extension type const PermissionRepositoryStub(MockPermissionRepository repo) imp
 
   Future<int> Function() get getAndroidSdkVersion =>
       () => repo.getAndroidSdkVersion();
+
+  Future<bool> Function() get hasManageMediaPermission =>
+      () => repo.hasManageMediaPermission();
 }
 
 extension type const TagApiRepositoryStub(MockTagApiRepository repo) implements Stub<MockTagApiRepository> {

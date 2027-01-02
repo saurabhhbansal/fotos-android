@@ -56,6 +56,7 @@ void main() {
       proof,
       smallCopies,
       freed,
+      keepPreviews: (ids) async => ids.toSet(),
       keepPicture: (id, _) async => keptPictures.add(id),
       isReachable: () async => true,
     );
@@ -69,6 +70,7 @@ void main() {
         uploaded: any(named: 'uploaded'),
         progress: any(named: 'progress'),
         isCancelled: any(named: 'isCancelled'),
+        readBack: any(named: 'readBack'),
       ),
     ).thenAnswer((_) async => {for (final id in proven) id: (remoteId: 'r$id', sha256: 's$id', file: file)});
 
@@ -103,6 +105,7 @@ void main() {
         proof,
         smallCopies,
         freed,
+        keepPreviews: (ids) async => ids.toSet(),
         isRestoring: () async => true,
       );
 
@@ -122,10 +125,27 @@ void main() {
         proof,
         smallCopies,
         freed,
+        keepPreviews: (ids) async => ids.toSet(),
         isReachable: () async => false,
       );
 
       await expectLater(offline.removeStoredInDrime(['a']), throwsA(isA<DrimeException>()));
+    });
+
+    test('a photo whose preview cannot be kept stays on the phone', () async {
+      answer(['a', 'b']);
+      final sut = CleanupService(
+        localAssetRepository,
+        assetMediaRepository,
+        proof,
+        smallCopies,
+        freed,
+        keepPreviews: (ids) async => {'ra'},
+        isReachable: () async => true,
+      );
+
+      expect(await sut.removeStoredInDrime(['a', 'b']), (deleted: 1, kept: 1));
+      verify(() => assetMediaRepository.deleteAll(['a'], trash: true)).called(1);
     });
 
     test('after a "No" nothing more is asked', () async {
@@ -473,6 +493,7 @@ void main() {
         proof,
         smallCopies,
         freed,
+        keepPreviews: (ids) async => ids.toSet(),
         original: (id) async => id == 'roffline'
             ? throw const DrimeException(0, 'gone')
             : (File('${directory.path}/$id')..writeAsBytesSync(bytes)),
@@ -647,12 +668,13 @@ void main() {
         proof,
         smallCopies,
         freed,
+        keepPreviews: (ids) async => ids.toSet(),
         edited: (_) async => loaded..writeAsBytesSync([1]),
         original: (_) async => loaded..writeAsBytesSync([2]),
       );
       addTearDown(() => expect(loaded.existsSync(), isFalse));
       registerFallbackValue(loaded);
-      when(() => proof.proven(any())).thenAnswer(
+      when(() => proof.proven(any(), readBack: any(named: 'readBack'))).thenAnswer(
         (call) async => {
           for (final id in call.positionalArguments.first as List<String>)
             id: (remoteId: asset.id, sha256: 's', file: file),
@@ -704,7 +726,7 @@ void main() {
 
     test('nothing is touched when Drime can’t confirm the original', () async {
       onPhone(['a']);
-      when(() => proof.proven(any())).thenAnswer((_) async => const {});
+      when(() => proof.proven(any(), readBack: any(named: 'readBack'))).thenAnswer((_) async => const {});
       expect(await sut.showEdited(asset), isFalse);
       expect(order, isEmpty);
     });

@@ -20,9 +20,10 @@ import 'package:immich_mobile/presentation/widgets/images/image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/images/progressive_image.widget.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
-import 'package:immich_mobile/providers/asset_viewer/is_motion_video_playing.provider.dart';
+import 'package:immich_mobile/providers/asset_viewer/motion_playback.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
+import 'package:immich_mobile/providers/network.provider.dart';
 import 'package:immich_mobile/providers/view_intent/view_intent_file_path.provider.dart';
 import 'package:immich_mobile/widgets/common/immich_loading_indicator.dart';
 import 'package:immich_mobile/widgets/photo_view/photo_view.dart';
@@ -41,6 +42,17 @@ class AssetPage extends ConsumerStatefulWidget {
 }
 
 class _AssetPageState extends ConsumerState<AssetPage> {
+  /// A photo that is only swiped past does not move, and its motion is not loaded
+  static const _beforeGlance = Duration(milliseconds: 500);
+
+  Timer? _glanceTimer;
+
+  /// The photo that has moved by itself, or is about to, since it came to the screen
+  String? _glanced;
+
+  /// Counts the returns of the network
+  int _reconnects = 0;
+
   PhotoViewControllerBase? _viewController;
   StreamSubscription? _scaleBoundarySub;
   StreamSubscription? _eventSubscription;
@@ -93,6 +105,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
 
   @override
   void dispose() {
+    _glanceTimer?.cancel();
     _scrollController.dispose();
     unawaited(_scaleBoundarySub?.cancel());
     unawaited(_eventSubscription?.cancel());
@@ -169,7 +182,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
         _ => _DragIntent.none,
       };
       if (_dragIntent == _DragIntent.dismiss) {
-        _wasMotionPlayingAtDismiss = ref.read(isPlayingMotionVideoProvider);
+        _wasMotionPlayingAtDismiss = ref.read(motionPlaybackProvider) != null;
       }
     }
 
@@ -294,9 +307,28 @@ class _AssetPageState extends ConsumerState<AssetPage> {
     }
   }
 
+  /// A motion photo moves once when it comes to rest, if videos play by themselves
+  void _glanceAt(BaseAsset asset, {required bool isCurrent}) {
+    final photo = isCurrent && asset.isMotionPhoto ? asset.heroTag : null;
+    if (photo == _glanced) {
+      return;
+    }
+    _glanced = photo;
+    _glanceTimer?.cancel();
+    if (photo == null || !ref.read(appConfigProvider).viewer.autoPlayVideo) {
+      return;
+    }
+    _glanceTimer = Timer(_beforeGlance, () {
+      final isBusy = _isZoomed || _showingDetails || _dragStart != null;
+      if (mounted && !isBusy && ref.read(motionPlaybackProvider) == null) {
+        ref.read(motionPlaybackProvider.notifier).state = MotionPlayback.glance;
+      }
+    });
+  }
+
   void _onLongPress(BuildContext context, LongPressStartDetails details, PhotoViewControllerValue controllerValue) {
     _isHeld = true;
-    ref.read(isPlayingMotionVideoProvider.notifier).playing = true;
+    ref.read(motionPlaybackProvider.notifier).state = MotionPlayback.held;
   }
 
   /// The motion of a held photo ends with the finger. (The photo's own gestures don't notice that: the player took its place.)
@@ -305,7 +337,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
       return;
     }
     _isHeld = false;
-    ref.read(isPlayingMotionVideoProvider.notifier).playing = false;
+    ref.read(motionPlaybackProvider.notifier).state = null;
   }
 
   void _onScaleStateChanged(PhotoViewScaleState scaleState) {
@@ -363,11 +395,23 @@ class _AssetPageState extends ConsumerState<AssetPage> {
     _listenForScaleBoundaries(controller);
   }
 
+  /// Forgets what came of the picture so far, and loads it anew
+  Future<void> _loadAgain(BaseAsset asset, Size? remoteThumbnailSize) async {
+    final size = context.sizeData;
+    for (final isSharp in const [false, true]) {
+      await getFullImageProvider(asset, size: size, remoteThumbnailSize: remoteThumbnailSize, isSharp: isSharp).evict();
+    }
+    if (mounted) {
+      setState(() => _reconnects++);
+    }
+  }
+
   Widget _buildPhotoView({
     required BaseAsset asset,
     required PhotoViewHeroAttributes? heroAttributes,
     required bool isCurrent,
     required bool isPlayingMotionVideo,
+    required MotionPlayback? motion,
     required String? localFilePath,
     required Size? remoteThumbnailSize,
     required bool isZoomed,
@@ -386,8 +430,10 @@ class _AssetPageState extends ConsumerState<AssetPage> {
       return SharpWhenAtRest(
         isCurrent: isCurrent,
         isZoomed: isZoomed,
-        always: alwaysSharp,
+        // a photo that is only in Drime loads its original when somebody zooms in
+        always: alwaysSharp && asset.hasLocal,
         builder: (isSharp) => ProgressiveImage(
+          key: ValueKey(_reconnects),
           provider: picture(isSharp: isSharp),
           builder: (context, provider) => PhotoView(
             key: Key(asset.heroTag),
@@ -429,6 +475,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
       onDragEnd: _onDragEnd,
       onDragCancel: _onDragCancel,
       onTapUp: _onTapUp,
+      onLongPressStart: asset.isMotionPhoto ? _onLongPress : null,
       scaleStateChangedCallback: _onScaleStateChanged,
       heroAttributes: heroAttributes,
       filterQuality: FilterQuality.high,
@@ -445,7 +492,12 @@ class _AssetPageState extends ConsumerState<AssetPage> {
         asset: asset,
         localFilePath: localFilePath,
         isCurrent: isCurrent,
-        sound: asset.isMotionPhoto ? VideoSound.on : VideoSound.viewer,
+        sound: switch (motion) {
+          _ when !asset.isMotionPhoto => VideoSound.viewer,
+          MotionPlayback.glance => VideoSound.off,
+          _ => VideoSound.on,
+        },
+        loopOverride: asset.isMotionPhoto ? motion == MotionPlayback.held : null,
         image: Image(image: picture(), fit: BoxFit.contain, alignment: Alignment.center),
       ),
     );
@@ -458,11 +510,11 @@ class _AssetPageState extends ConsumerState<AssetPage> {
     );
     _showingDetails = ref.watch(assetViewerProvider.select((s) => s.showingDetails));
     final stackIndex = ref.watch(assetViewerProvider.select((s) => s.stackIndex));
-    final liveMotionPlaying = ref.watch(isPlayingMotionVideoProvider);
+    final motion = ref.watch(motionPlaybackProvider);
     // Preserve the playback status while dismissing to prevent switching views mid-animation.
     final isPlayingMotionVideo = (_dragIntent == _DragIntent.dismiss || _isDismissAnimating)
         ? _wasMotionPlayingAtDismiss
-        : liveMotionPlaying;
+        : motion != null;
     final timelineOrigin = ref.watch(timelineServiceProvider).origin;
     final isZoomed = ref.watch(assetViewerProvider.select((s) => s.isZoomed));
     final alwaysSharp = ref.watch(appConfigProvider.select((config) => config.image.loadOriginal));
@@ -482,6 +534,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
     }
 
     final isCurrent = currentAsset != null && currentAsset.refersToSameAsset(displayAsset);
+    _glanceAt(displayAsset, isCurrent: isCurrent);
 
     final viewportWidth = MediaQuery.widthOf(context);
     final viewportHeight = MediaQuery.heightOf(context);
@@ -497,6 +550,13 @@ class _AssetPageState extends ConsumerState<AssetPage> {
     }
 
     final viewIntentFilePath = timelineOrigin == TimelineOrigin.deepLink ? ref.watch(viewIntentFilePathProvider) : null;
+
+    // what could not load without a network is asked for again
+    ref.listen(isOfflineProvider, (before, now) {
+      if (before?.valueOrNull == true && now.valueOrNull == false) {
+        unawaited(_loadAgain(displayAsset, thumbnailSize));
+      }
+    });
 
     return Stack(
       children: [
@@ -520,6 +580,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
                           : null,
                       isCurrent: isCurrent,
                       isPlayingMotionVideo: isPlayingMotionVideo && isCurrent && displayAsset.isMotionPhoto,
+                      motion: motion,
                       localFilePath: viewIntentFilePath,
                       remoteThumbnailSize: thumbnailSize,
                       isZoomed: isZoomed,

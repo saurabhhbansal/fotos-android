@@ -114,15 +114,20 @@ class AgentDrive {
     await _discard(old.where((entry) => entry.id != fresh.id).toList());
   }
 
+  /// So many pictures in a row that can't be sent: the rest wait for another time
+  static const _failuresInRow = 3;
+
   /// Writes what is new, then the index, then clears away what it no longer names. Nothing is written if the index would
   /// say the same as [last], its fingerprint, which is returned. `picture`: makes a small one; null: none are made now.
-  Future<String> export(
+  /// [isUrgent]: the list has to name less, so it goes before any picture. Not complete: pictures are still missing.
+  Future<({String print, bool isComplete})> export(
     AgentCatalog catalog, {
     required int generation,
     required DateTime now,
     required String app,
     required String? last,
     required Future<Uint8List?> Function(String item)? picture,
+    bool isUrgent = false,
   }) async {
     final known = <String, DrimeEntry>{};
     for (final entry in await api.children(folder)) {
@@ -136,31 +141,45 @@ class AgentDrive {
       for (final entry in await api.children(pictures))
         if (!entry.isFolder && entry.name.endsWith('.bin')) entry.id: entry,
     };
-    final plan = AgentFiles.pictures(
-      [for (final row in catalog.rows) row.id],
-      catalog.sharing.pictures,
-      [for (final entry in there.values) (id: entry.id, name: entry.name)],
-    );
+    final versions = {for (final row in catalog.rows) row.id: row.version};
+    final plan = AgentFiles.pictures(versions, catalog.sharing.pictures, [
+      for (final entry in there.values) (id: entry.id, name: entry.name),
+    ]);
     final hashes = {for (final MapEntry(:key, :value) in plan.keep.entries) key: there[value]!.hash};
     Future<String> write(String? last) =>
         _write(catalog, generation: generation, now: now, app: app, last: last, pictures: hashes, known: known);
 
     var print = last;
+    var failed = 0;
+    var failedInRow = 0;
     if (picture != null && plan.missing.isNotEmpty) {
       // they take a while: the list is there before them
-      if (_newest(known.values, AgentFormat.index) == null) {
-        print = await write(null);
+      if (isUrgent || _newest(known.values, AgentFormat.index) == null) {
+        print = await write(print);
       }
       for (final id in plan.missing) {
-        final bytes = await picture(id);
-        if (bytes != null && bytes.length <= 200000) {
-          hashes[id] = (await _upload(bytes, '$id.1.bin', pictures)).hash;
+        if (failedInRow == _failuresInRow) {
+          break;
+        }
+        // one that can't be sent does not hold back the list
+        try {
+          final bytes = await picture(id);
+          if (bytes != null && bytes.length <= 200000) {
+            hashes[id] = (await _upload(bytes, AgentFiles.pictureName(id, versions[id]!), pictures)).hash;
+          }
+          failedInRow = 0;
+        } on DrimeException {
+          failed++;
+          failedInRow++;
+        } on IOException {
+          failed++;
+          failedInRow++;
         }
       }
     }
-    print = await write(print);
+    final written = await write(print);
     await _trash([for (final id in plan.stale) there[id]!]);
-    return print;
+    return (print: written, isComplete: failed == 0);
   }
 
   Future<String> _write(

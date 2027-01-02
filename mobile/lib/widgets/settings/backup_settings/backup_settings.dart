@@ -16,6 +16,7 @@ import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/permission.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/backup_notices.dart';
+import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:immich_ui/immich_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -64,7 +65,8 @@ class _AlbumSyncActionButtonState extends ConsumerState<_AlbumSyncActionButton> 
       final backgroundSync = ref.read(backgroundSyncProvider);
       await backgroundSync.syncLinkedAlbum();
       await backgroundSync.syncRemote();
-    } catch (_) {
+    } catch (error, stack) {
+      handleError(error, stack: stack, description: 'Failed to sync the albums');
     } finally {
       Future.delayed(const Duration(seconds: 1), () {
         if (!mounted) {
@@ -133,6 +135,7 @@ class _AlbumSyncActionButtonState extends ConsumerState<_AlbumSyncActionButton> 
                                   child: CircularProgressIndicator.adaptive(strokeWidth: 2),
                                 )
                               : IconButton(
+                                  tooltip: context.t.refresh,
                                   onPressed: _manualSyncAlbums,
                                   icon: const Icon(Icons.sync_rounded),
                                   color: context.colorScheme.onSurface.withValues(alpha: 0.7),

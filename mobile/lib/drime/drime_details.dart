@@ -50,11 +50,17 @@ class DrimeDetailsStore {
     _ => null,
   };
 
-  /// Read by a version that did not look how a video is stored. Only the kind Apple's cameras write can be ProRes or Spatial.
+  /// Read by a version that did not look how a video is stored, or for the video of a motion photo. Only the kind Apple's
+  /// cameras write can be ProRes or Spatial, and what they take is no motion photo of Android.
   bool _isOld(DrimeEntry entry) => switch (of(entry)) {
-    final known? => known.duration != null && known.codec == null && entry.name.toLowerCase().endsWith('.mov'),
+    final known? =>
+      known.duration != null && known.codec == null && entry.name.toLowerCase().endsWith('.mov') ||
+          known.clip == null && known.make != 'Apple' && _mayHoldClip(entry),
     null => false,
   };
+
+  static bool _mayHoldClip(DrimeEntry entry) =>
+      const {'jpg', 'jpeg', 'heic', 'heif'}.contains(DrimeApi.extension(entry.name));
 
   Future<void> load() async {
     try {
@@ -181,7 +187,7 @@ class DrimeDetailsStore {
     final round = _round;
     DrimeDetails details;
     try {
-      details = await DrimeMediaReader(entry.size, (from, length) => _part(entry, from, length)).read();
+      details = await DrimeMediaReader(entry.size, (from, length) => part(entry, from, length)).read();
     } on DrimeException catch (error) {
       if (error.status != 403 && error.status != 404) {
         rethrow;
@@ -191,13 +197,22 @@ class DrimeDetailsStore {
       }
       details = const DrimeDetails();
     }
+    if (round != _round) {
+      return;
+    }
+    final known = of(entry);
     // (what was known stays when the file says nothing now)
-    if (round == _round && (of(entry) == null || details.codec != null)) {
-      _set(entry, details);
+    final found = known == null || details.codec != null || details.clip != null ? details : known;
+    if (found.clip == null && _mayHoldClip(entry)) {
+      // looked, and found no video inside: not read again
+      _set(entry, found.withClip(0));
+    } else if (!identical(found, known)) {
+      _set(entry, found);
     }
   }
 
-  Future<Uint8List> _part(DrimeEntry entry, int from, int length) async {
+  /// [length] bytes of a file in Drime, from [from] on
+  Future<Uint8List> part(DrimeEntry entry, int from, int length) async {
     final reply = await api.download(entry.hash, range: 'bytes=$from-${from + length - 1}');
     final bytes = BytesBuilder(copy: false);
     // a server that sends the whole file is left after the part that is needed

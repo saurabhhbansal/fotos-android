@@ -52,6 +52,7 @@ class _ImmichPasswordInputState extends State<ImmichPasswordInput> {
       smartQuotesType: .disabled,
       suffixIcon: IconButton(
         onPressed: _toggleVisibility,
+        tooltip: _visible ? context.translations.hidePassword : context.translations.showPassword,
         icon: Icon(_visible ? Icons.visibility_off_rounded : Icons.visibility_rounded),
       ),
       autofillHints: const [AutofillHints.password],

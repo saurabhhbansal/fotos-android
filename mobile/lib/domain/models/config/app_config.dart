@@ -6,7 +6,6 @@ import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/config/album_config.dart';
 import 'package:immich_mobile/domain/models/config/backup_config.dart';
 import 'package:immich_mobile/domain/models/config/cleanup_config.dart';
-import 'package:immich_mobile/domain/models/config/feature_message_config.dart';
 import 'package:immich_mobile/domain/models/config/image_config.dart';
 import 'package:immich_mobile/domain/models/config/map_config.dart';
 import 'package:immich_mobile/domain/models/config/network_config.dart';
@@ -19,7 +18,6 @@ import 'package:immich_mobile/domain/models/log.model.dart';
 import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
 import 'package:immich_mobile/providers/album/album_sort_by_options.provider.dart';
-import 'package:immich_mobile/utils/semver.dart';
 
 part 'app_config.freezed.dart';
 
@@ -43,7 +41,6 @@ abstract class AppConfig with _$AppConfig {
     @Default(NetworkConfig()) NetworkConfig network,
     @Default(ShareConfig()) ShareConfig share,
     Set<String>? supportedFileExtensions,
-    @Default(FeatureMessageConfig()) FeatureMessageConfig featureMessage,
   }) = _AppConfig;
 
   T read<T>(SettingsKey<T> key) =>
@@ -53,7 +50,6 @@ abstract class AppConfig with _$AppConfig {
             .themeMode => theme.mode,
             .themeDynamic => theme.dynamicTheme,
             .themeColorfulInterface => theme.colorfulInterface,
-            .imagePreferRemote => image.preferRemote,
             .imageLoadOriginal => image.loadOriginal,
             .viewerLoopVideo => viewer.loopVideo,
             .viewerLoadOriginalVideo => viewer.loadOriginalVideo,
@@ -97,6 +93,10 @@ abstract class AppConfig with _$AppConfig {
             .cleanupCutoffDaysAgo => cleanup.cutoffDaysAgo,
             .cleanupDefaultsInitialized => cleanup.defaultsInitialized,
             .cleanupEditExplained => cleanup.editExplained,
+            .cleanupOfflinePreviews => cleanup.offlinePreviews,
+            .cleanupOptimize => cleanup.optimize,
+            .cleanupOptimizeReminder => cleanup.optimizeReminder,
+            .cleanupOptimizeMinimumMb => cleanup.optimizeMinimumMb,
             .shareLocation => share.location,
             .shareCaptions => share.captions,
             .shareCompatible => share.compatible,
@@ -106,7 +106,6 @@ abstract class AppConfig with _$AppConfig {
             .slideshowLook => slideshow.look,
             .slideshowDirection => slideshow.direction,
             .supportedFileExtensions => supportedFileExtensions,
-            .featureMessageSeenRelease => featureMessage.seenRelease,
           })
           as T;
 
@@ -120,7 +119,6 @@ abstract class AppConfig with _$AppConfig {
       .themeMode => copyWith(theme: theme.copyWith(mode: value as ThemeMode)),
       .themeDynamic => copyWith(theme: theme.copyWith(dynamicTheme: value as bool)),
       .themeColorfulInterface => copyWith(theme: theme.copyWith(colorfulInterface: value as bool)),
-      .imagePreferRemote => copyWith(image: image.copyWith(preferRemote: value as bool)),
       .imageLoadOriginal => copyWith(image: image.copyWith(loadOriginal: value as bool)),
       .viewerLoopVideo => copyWith(viewer: viewer.copyWith(loopVideo: value as bool)),
       .viewerLoadOriginalVideo => copyWith(viewer: viewer.copyWith(loadOriginalVideo: value as bool)),
@@ -166,6 +164,10 @@ abstract class AppConfig with _$AppConfig {
       .cleanupCutoffDaysAgo => copyWith(cleanup: cleanup.copyWith(cutoffDaysAgo: value as int)),
       .cleanupDefaultsInitialized => copyWith(cleanup: cleanup.copyWith(defaultsInitialized: value as bool)),
       .cleanupEditExplained => copyWith(cleanup: cleanup.copyWith(editExplained: value as bool)),
+      .cleanupOfflinePreviews => copyWith(cleanup: cleanup.copyWith(offlinePreviews: value as bool)),
+      .cleanupOptimize => copyWith(cleanup: cleanup.copyWith(optimize: value as bool)),
+      .cleanupOptimizeReminder => copyWith(cleanup: cleanup.copyWith(optimizeReminder: value as OptimizeReminder)),
+      .cleanupOptimizeMinimumMb => copyWith(cleanup: cleanup.copyWith(optimizeMinimumMb: value as int)),
       .shareLocation => copyWith(share: share.copyWith(location: value as bool)),
       .shareCaptions => copyWith(share: share.copyWith(captions: value as bool)),
       .shareCompatible => copyWith(share: share.copyWith(compatible: value as bool)),
@@ -175,7 +177,6 @@ abstract class AppConfig with _$AppConfig {
       .slideshowLook => copyWith(slideshow: slideshow.copyWith(look: value as SlideshowLook)),
       .slideshowDirection => copyWith(slideshow: slideshow.copyWith(direction: value as SlideshowDirection)),
       .supportedFileExtensions => copyWith(supportedFileExtensions: value as Set<String>?),
-      .featureMessageSeenRelease => copyWith(featureMessage: featureMessage.copyWith(seenRelease: value as SemVer)),
     };
   }
 }

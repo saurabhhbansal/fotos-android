@@ -48,6 +48,7 @@ import 'package:immich_mobile/presentation/pages/album_options.page.dart';
 import 'package:immich_mobile/presentation/pages/arrange_library.page.dart';
 import 'package:immich_mobile/presentation/pages/asset_selection_timeline.page.dart';
 import 'package:immich_mobile/presentation/pages/asset_troubleshoot.page.dart';
+import 'package:immich_mobile/presentation/pages/backup/background_activity.page.dart';
 import 'package:immich_mobile/presentation/pages/category.page.dart';
 import 'package:immich_mobile/presentation/pages/cleanup_preview.page.dart';
 import 'package:immich_mobile/presentation/pages/create_album.page.dart';
@@ -58,7 +59,6 @@ import 'package:immich_mobile/presentation/pages/device_photos.page.dart';
 import 'package:immich_mobile/presentation/pages/duplicates.page.dart';
 import 'package:immich_mobile/presentation/pages/edit/edit.page.dart';
 import 'package:immich_mobile/presentation/pages/favorite.page.dart';
-import 'package:immich_mobile/presentation/pages/feature_message/whats_new.page.dart';
 import 'package:immich_mobile/presentation/pages/featured.page.dart';
 import 'package:immich_mobile/presentation/pages/library.page.dart';
 import 'package:immich_mobile/presentation/pages/local_album.page.dart';
@@ -67,6 +67,8 @@ import 'package:immich_mobile/presentation/pages/locked_folder.page.dart';
 import 'package:immich_mobile/presentation/pages/map.page.dart';
 import 'package:immich_mobile/presentation/pages/memory.page.dart';
 import 'package:immich_mobile/presentation/pages/memory_list.page.dart';
+import 'package:immich_mobile/presentation/pages/nearby_photos.page.dart';
+import 'package:immich_mobile/presentation/pages/optimize_review.page.dart';
 import 'package:immich_mobile/presentation/pages/partner_detail.page.dart';
 import 'package:immich_mobile/presentation/pages/people_collection.page.dart';
 import 'package:immich_mobile/presentation/pages/people_group.page.dart';
@@ -84,6 +86,7 @@ import 'package:immich_mobile/presentation/pages/smart_album.page.dart';
 import 'package:immich_mobile/presentation/pages/trash.page.dart';
 import 'package:immich_mobile/presentation/pages/trips.page.dart';
 import 'package:immich_mobile/presentation/pages/video.page.dart';
+import 'package:immich_mobile/presentation/pages/whats_new/whats_new.page.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/asset_viewer.page.dart';
 import 'package:immich_mobile/providers/api.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
@@ -193,6 +196,7 @@ class AppRouter extends RootStackRouter {
     AutoRoute(page: CreateAlbumRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: PlaceRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: PlaceDetailRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: NearbyPhotosRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: DuplicatesRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: FeaturedRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: PersonReviewRoute.page, guards: [_authGuard, _duplicateGuard]),
@@ -217,9 +221,11 @@ class AppRouter extends RootStackRouter {
     AutoRoute(page: EditImageRoute.page),
     AutoRoute(page: ActivitiesRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: BackupAssetDetailRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: BackgroundActivityRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: DeletedInDrimeRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: AssetTroubleshootRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: CleanupPreviewRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: OptimizeReviewRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: SlideshowRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: MemoryListRoute.page, guards: [_authGuard, _duplicateGuard]),
     // required to handle all deeplinks in deep_link.service.dart

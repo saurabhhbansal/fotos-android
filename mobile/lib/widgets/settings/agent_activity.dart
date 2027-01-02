@@ -116,9 +116,22 @@ class _AgentActivityPageState extends State<AgentActivityPage> {
       _history = (state?['history'] as List?)?.cast<Map<String, dynamic>>() ?? _history;
       _problem = _history == null ? problem : null;
     });
+    if (action == 'undo' && state != null) {
+      problem = _aboutUndo(how['id'], state['undone']);
+    }
     if (problem != null && _history != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
     }
+  }
+
+  /// What there is to say after "Undo": something could not be taken back, or nothing was left to take back because it
+  /// was changed again since. null: it is undone.
+  String? _aboutUndo(Object? id, Object? undone) {
+    final change = _history?.where((change) => change['id'] == id).firstOrNull;
+    if (change != null && change['status'] != 'undone') {
+      return context.t.agents_undo_failed;
+    }
+    return undone == 0 ? context.t.agents_undo_nothing : null;
   }
 
   @override

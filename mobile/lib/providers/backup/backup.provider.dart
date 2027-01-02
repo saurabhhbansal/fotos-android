@@ -6,15 +6,19 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/background_visit.dart';
 import 'package:immich_mobile/domain/models/backup_rules.dart';
 import 'package:immich_mobile/domain/models/freed_asset.model.dart';
+import 'package:immich_mobile/domain/services/app_hold.service.dart';
 import 'package:immich_mobile/domain/services/background_worker.service.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/infrastructure/repositories/background_history.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
-import 'package:immich_mobile/platform/background_worker_api.g.dart';
+import 'package:immich_mobile/providers/app_hold.provider.dart';
+import 'package:immich_mobile/providers/backup/background_history.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/sync_status.provider.dart';
@@ -66,31 +70,18 @@ abstract class BackupState with _$BackupState {
 }
 
 final backupProvider = StateNotifierProvider<BackupNotifier, BackupState>((ref) {
-  final notifier = BackupNotifier(
+  return BackupNotifier(
     ref.watch(foregroundUploadServiceProvider),
     ref.watch(backgroundUploadServiceProvider),
     UploadSpeedManager(),
     phone: ref.watch(backgroundWorkerFgServiceProvider),
+    hold: ref.watch(appHoldProvider),
     glance: ref.watch(backupGlanceProvider),
     gate: ref.watch(backupGateProvider),
     notices: ref.watch(backupNoticesProvider),
+    history: ref.watch(backgroundHistoryRepositoryProvider),
   );
-  if (CurrentPlatform.isAndroid) {
-    BackupHoldFlutterApi.setUp(_BackupStop(notifier));
-    ref.onDispose(() => BackupHoldFlutterApi.setUp(null));
-  }
-  return notifier;
 });
-
-/// "Stop" in the notification of the backup
-class _BackupStop extends BackupHoldFlutterApi {
-  final BackupNotifier _backup;
-
-  _BackupStop(this._backup);
-
-  @override
-  void onStop() => _backup.stopForegroundBackup(reason: 'stopped in the notification');
-}
 
 class BackupNotifier extends StateNotifier<BackupState> {
   BackupNotifier(
@@ -98,10 +89,13 @@ class BackupNotifier extends StateNotifier<BackupState> {
     this._backgroundUploadService,
     this._uploadSpeedManager, {
     this._phone,
+    AppHold? hold,
     this._glance,
     this._gate,
     this._notices,
-  }) : super(
+    this._history,
+  }) : _hold = hold ?? (_phone == null ? null : AppHold(_phone)),
+       super(
          const BackupState(
            totalCount: 0,
            backupCount: 0,
@@ -117,13 +111,18 @@ class BackupNotifier extends StateNotifier<BackupState> {
   final BackgroundUploadService _backgroundUploadService;
   final UploadSpeedManager _uploadSpeedManager;
 
-  /// Keeps the app going after it was left
   final BackgroundWorkerFgService? _phone;
+
+  /// Keeps the app going after it was left
+  final AppHold? _hold;
 
   /// The widget "Backup"
   final BackupGlance? _glance;
   final BackupGate? _gate;
   final BackupNotices? _notices;
+
+  /// "Recent Activity"
+  final BackgroundHistoryRepository? _history;
   Completer<void>? _cancelToken;
   bool _isAsked = false;
   bool _hasRun = false;
@@ -133,6 +132,13 @@ class BackupNotifier extends StateNotifier<BackupState> {
   DateTime? _lastGlance;
   Timer? _awakeTimer;
   Future<void>? _run;
+
+  /// The photos still to be sent: the numbers shown are counted from them, each once.
+  Set<String> _remaining = {};
+
+  /// Sent by this app, and the database may not know it yet (it learns it from the next look into Drime, [readDrime])
+  final Set<String> _sent = {};
+  String? _sentBy;
 
   final _logger = Logger("BackupNotifier");
 
@@ -160,13 +166,21 @@ class BackupNotifier extends StateNotifier<BackupState> {
       return;
     }
 
+    if (_sentBy != userId) {
+      _sent.clear();
+      _sentBy = userId;
+    }
+    _remaining = counts.left.difference(_sent);
     state = state.copyWith(
       totalCount: counts.total,
-      backupCount: counts.total - counts.remainder,
-      remainderCount: counts.remainder,
+      backupCount: counts.total - _remaining.length,
+      remainderCount: _remaining.length,
       processingCount: counts.processing,
     );
   }
+
+  /// Drime was read: the database knows what was sent, also that an edited photo is to be sent again.
+  void readDrime() => _sent.clear();
 
   void updateError(BackupError error) {
     if (!mounted) {
@@ -237,8 +251,6 @@ class BackupNotifier extends StateNotifier<BackupState> {
       await _backgroundUploadService.cancel();
     }
 
-    // Re-baseline the counters against the same DB read that feeds this run's candidate list,
-    // otherwise a resume counts duplicate successes against the old baseline (#26215).
     _logger.info('Backup starts, asked for: $_isAsked');
     await getBackupStatus(userId);
     if (cancelToken.isCompleted) {
@@ -252,9 +264,9 @@ class BackupNotifier extends StateNotifier<BackupState> {
     await _begin();
     _logger.info('${state.remainderCount} of ${state.totalCount} are to be backed up');
 
-    // a photo counts once, and only in the run that sent it
-    final counted = <String>{};
-    bool isMine(String id) => !cancelToken.isCompleted && counted.add(id);
+    final began = DateTime.now();
+    // what a run that was replaced still reports belongs to it
+    bool isMine() => !cancelToken.isCompleted;
     String? full;
     final isFinished = await _foregroundUploadService.uploadCandidates(
       userId,
@@ -262,7 +274,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
       isAsked: () => _isAsked,
       callbacks: UploadCallbacks(
         onProgress: _handleForegroundBackupProgress,
-        onSuccess: (id, remoteId) => isMine(id) ? _handleForegroundBackupSuccess(id, remoteId) : null,
+        onSuccess: (id, remoteId) => isMine() ? _handleForegroundBackupSuccess(id, remoteId) : null,
         onError: _handleForegroundBackupError,
         onWait: _removeUploadItem,
         onEnd: (failure, status) {
@@ -271,14 +283,23 @@ class BackupNotifier extends StateNotifier<BackupState> {
             state = state.copyWith(stopped: failure.reason);
           }
         },
-        onSkip: (id) => isMine(id) ? _handleForegroundBackupSkip(id) : null,
+        onSkip: (id) => isMine() ? _handleForegroundBackupSkip(id) : null,
         onICloudProgress: _handleICloudProgress,
       ),
     );
     if (!cancelToken.isCompleted) {
+      // counted anew: photos may have been taken while it ran
+      await getBackupStatus(userId);
       await _glance?.tell(isChecked: true);
-      if (_notices case final notices? when !isInFront()) {
-        await notices.afterRun(sent: _done, left: state.remainderCount, isFinished: isFinished, full: full);
+      final isToldOf = _history != null || _notices != null;
+      if (isToldOf && !isInFront()) {
+        // the app was left while it ran
+        if (_done > 0) {
+          await _history?.note(
+            BackgroundVisit(.continued, began, length: DateTime.now().difference(began), saved: _done),
+          );
+        }
+        await _notices?.afterRun(sent: _done, left: state.remainderCount, isFinished: isFinished, full: full);
       }
     }
   }
@@ -303,7 +324,12 @@ class BackupNotifier extends StateNotifier<BackupState> {
     _left = state.remainderCount;
     _done = 0;
     _lastTold = null;
-    await _tell((phone) => phone.backupBegan(isAsked: _isAsked, left: _left));
+    await _hold?.begin(
+      HoldUser.backup,
+      isAsked: _isAsked,
+      left: _left,
+      onStop: () => stopForegroundBackup(reason: 'stopped in the notification'),
+    );
     unawaited(_glance?.tell(isWorking: true));
     _lastGlance = DateTime.now();
     _awakeTimer ??= Timer.periodic(const Duration(seconds: 15), (_) => unawaited(_lookAtCharger()));
@@ -314,7 +340,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
     _awakeTimer?.cancel();
     _awakeTimer = null;
     KeepAwake.set(this, isOn: false);
-    unawaited(_tell((phone) => phone.backupEnded()));
+    unawaited(_hold?.end(HoldUser.backup));
   }
 
   /// The screen stays on while the backup runs on the charger.
@@ -337,7 +363,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
     }
     final total = max(_left, _done);
     final text = StaticTranslations.instance.backup_progress(done: _done, total: total);
-    unawaited(_tell((phone) => phone.backupProgress(text, done: _done, total: total)));
+    unawaited(_hold?.progress(HoldUser.backup, text, done: _done, total: total));
   }
 
   @override
@@ -412,11 +438,11 @@ class BackupNotifier extends StateNotifier<BackupState> {
       _logger.warning("Skip _handleForegroundBackupSuccess: notifier disposed");
       return;
     }
-    state = state.copyWith(
-      // (one that was counted already, by its name)
-      backupCount: min(state.backupCount + 1, state.totalCount),
-      remainderCount: max(state.remainderCount - 1, 0),
-    );
+    // (a photo taken while the run goes on is not among those counted yet)
+    _sent.add(localAssetId);
+    if (_remaining.remove(localAssetId)) {
+      state = state.copyWith(backupCount: state.totalCount - _remaining.length, remainderCount: _remaining.length);
+    }
     _countDone();
     _uploadSpeedManager.removeTask(localAssetId);
 
@@ -426,8 +452,8 @@ class BackupNotifier extends StateNotifier<BackupState> {
   }
 
   void _handleForegroundBackupSkip(String localAssetId) {
-    if (mounted) {
-      state = state.copyWith(totalCount: state.totalCount - 1, remainderCount: max(state.remainderCount - 1, 0));
+    if (mounted && _remaining.remove(localAssetId)) {
+      state = state.copyWith(totalCount: state.totalCount - 1, remainderCount: _remaining.length);
     }
   }
 

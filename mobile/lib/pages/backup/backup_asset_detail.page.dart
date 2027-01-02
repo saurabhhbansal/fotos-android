@@ -12,6 +12,7 @@ import 'package:immich_mobile/extensions/datetime_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
@@ -42,6 +43,9 @@ class _BackupAssetDetailPageState extends ConsumerState<BackupAssetDetailPage> {
     setState(() {});
     final backup = ref.read(backupProvider.notifier);
     final user = ref.read(currentUserProvider);
+    final toasts = ref.read(toastServiceProvider);
+    final t = context.t;
+    var waiting = 0;
     void done(String id) {
       _trying.remove(id);
       if (mounted) {
@@ -54,8 +58,15 @@ class _BackupAssetDetailPageState extends ConsumerState<BackupAssetDetailPage> {
           .read(foregroundUploadServiceProvider)
           .uploadManual(
             left,
-            callbacks: UploadCallbacks(onSuccess: (id, _) => done(id), onError: (id, _) => done(id)),
+            callbacks: UploadCallbacks(
+              onSuccess: (id, _) => done(id),
+              onError: (id, _) => done(id),
+              onWait: (_) => waiting++,
+            ),
           );
+      if (waiting > 0) {
+        toasts.error(t.upload_waits_wifi(count: waiting));
+      }
     } finally {
       for (final asset in left) {
         done(asset.id);

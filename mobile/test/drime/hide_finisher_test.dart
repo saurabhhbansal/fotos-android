@@ -52,9 +52,9 @@ class _Phone implements HidePlace {
   }
 
   @override
-  Future<Map<String, String>> send(Map<String, String?> files, {Set<String>? wait}) async {
-    final now = files.keys.where((id) => wait == null || !needsWifi.contains(id)).toList();
-    wait?.addAll(files.keys.where(needsWifi.contains));
+  Future<Map<String, String>> send(Map<String, String?> files, {required Set<String> wait}) async {
+    final now = files.keys.where((id) => !needsWifi.contains(id)).toList();
+    wait.addAll(files.keys.where(needsWifi.contains));
     sent.addAll(now);
     if (showsWhileSending) {
       here.removeWhere((id, _) => now.contains(id));
@@ -168,21 +168,22 @@ void main() {
     expect(phone.asked, hasLength(4), reason: 'Try Again waits for nothing');
   });
 
-  test('Hide takes them right away, also on mobile data, and then leaves them for a while', () async {
+  test('Hide takes them right away, but what has to be sent first waits for Wi-Fi', () async {
     phone.here['new'] = null;
-    phone.needsWifi.addAll(['new', 'other']);
-    phone.here['other'] = null;
+    phone.needsWifi.add('new');
     final sut = open();
-    expect(await sut.hide({'new'}, const {}), (files: 0, copies: 0));
-    expect(phone.sent, ['new']);
-    expect(phone.asked, [
-      ['new'],
-    ], reason: 'what Drime does not have is not asked about before');
+    expect(await sut.hide({'new'}, const {}), (files: 1, copies: 0));
+    expect(phone.sent, isEmpty);
+    expect(phone.asked, isEmpty, reason: 'what Drime does not have is not asked about before');
     expect(sut.reasons, [(trouble: HideTrouble.wifi, count: 1)]);
+    // also when somebody asks once more, as on the iPhone
+    await sut.tryAgain();
+    expect(phone.sent, isEmpty);
 
     phone.needsWifi.clear();
-    await sut.resume();
+    await sut.tryAgain();
     expect(phone.sent, ['new']);
+    expect(phone.here, isEmpty);
   });
 
   test('Hide says what stays: a photo no picture could be kept of, and a small copy', () async {
@@ -219,18 +220,6 @@ void main() {
     phone.isOnline = true;
     now = now.add(const Duration(minutes: 11));
     await sut.resume();
-    expect(phone.here, isEmpty);
-  });
-
-  test('what the settings keep off mobile data waits for Wi-Fi, unless somebody asks', () async {
-    hide('1', isInDrime: false);
-    phone.needsWifi.add('1');
-    final sut = open();
-    await sut.resume();
-    expect(phone.sent, isEmpty);
-    expect(sut.reasons, [(trouble: HideTrouble.wifi, count: 1)]);
-
-    await sut.tryAgain();
     expect(phone.here, isEmpty);
   });
 }

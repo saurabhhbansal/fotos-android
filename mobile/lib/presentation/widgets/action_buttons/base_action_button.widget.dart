@@ -42,7 +42,7 @@ class BaseActionButton extends StatelessWidget {
       return IconButton(
         onPressed: onPressed,
         onLongPress: onLongPressed,
-        icon: Icon(iconData, size: iconSize, color: iconColor),
+        icon: Icon(iconData, size: iconSize, color: iconColor, semanticLabel: label),
       );
     }
 

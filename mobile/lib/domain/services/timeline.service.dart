@@ -118,6 +118,12 @@ class TimelineService {
   int _totalAssets = 0;
   int get totalAssets => _totalAssets;
 
+  /// Done once the timeline was read for the first time
+  final _loaded = Completer<void>();
+
+  /// How far [find] looks beyond the day: its date can be another one than the buckets say, by the time zone
+  static const _searchMargin = 500;
+
   TimelineService(TimelineQuery query)
     : this._(assetSource: query.assetSource, bucketSource: query.bucketSource, origin: query.origin);
 
@@ -148,6 +154,9 @@ class TimelineService {
 
           // change the state's total assets count only after the buffer is reloaded
           _totalAssets = totalAssets;
+          if (!_loaded.isCompleted) {
+            _loaded.complete();
+          }
           EventStream.shared.emit(const TimelineReloadEvent());
         }),
       );
@@ -234,6 +243,32 @@ class TimelineService {
       return null;
     }
     return _buffer.elementAt(index - _bufferOffset);
+  }
+
+  /// Where [asset], which is in Drime, is in this timeline, and the timeline's own entry for it. It is looked for
+  /// around the day it was taken. null: it is not here.
+  Future<({int index, BaseAsset asset})?> find(BaseAsset asset) async {
+    await _loaded.future;
+    final taken = asset.createdAt.toLocal();
+    final day = DateTime(taken.year, taken.month, taken.day);
+    var newer = 0;
+    var ofThatDay = 0;
+    for (final bucket in await watchBuckets().first) {
+      if (bucket is TimeBucket && bucket.date.isAfter(day)) {
+        newer += bucket.assetCount;
+      } else {
+        ofThatDay = bucket.assetCount;
+        break;
+      }
+    }
+    final start = math.max(0, newer - _searchMargin);
+    final end = math.min(_totalAssets, newer + ofThatDay + _searchMargin);
+    if (end <= start) {
+      return null;
+    }
+    final around = await loadAssets(start, end - start);
+    final at = around.indexWhere((other) => other.remoteId == asset.remoteId);
+    return at < 0 ? null : (index: start + at, asset: around[at]);
   }
 
   /// Finds the index of an asset by its heroTag within the current buffer.

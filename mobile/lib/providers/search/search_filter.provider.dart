@@ -10,7 +10,6 @@ abstract class SearchSuggestionArgs with _$SearchSuggestionArgs {
   const factory SearchSuggestionArgs({
     required SearchSuggestionType type,
     String? locationCountry,
-    String? locationState,
     String? make,
     String? model,
   }) = _SearchSuggestionArgs;
@@ -25,7 +24,6 @@ final getSearchSuggestionsProvider = FutureProvider.autoDispose.family<List<Stri
   final suggestions = await service.getSearchSuggestions(
     args.type,
     country: args.locationCountry,
-    state: args.locationState,
     make: args.make,
     model: args.model,
   );

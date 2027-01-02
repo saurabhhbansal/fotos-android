@@ -5,7 +5,10 @@ typedef AgentPeopleResult = ({int applied, int already, Map<String, int> refused
 /// What a change needs from the library. Items that an assistant may not know about (hidden, deleted, of shared albums) do
 /// not exist here.
 abstract interface class AgentLibrary {
-  bool exists(String item);
+  /// The ID an item has now, which may be another than the one the assistant saw. null: nothing can be changed on it,
+  /// as it is gone or only on the phone.
+  String? current(String item);
+  bool isOnlyOnPhone(String item);
   bool isFavorite(String item);
   String caption(String item);
 
@@ -16,7 +19,9 @@ abstract interface class AgentLibrary {
 
   Future<void> setFavorite(List<String> items, bool value);
   Future<void> setCaptions(Map<String, String> captions);
-  Future<String> createAlbum(String name, List<String> items);
+
+  /// [request]: the assistant's own ID for the album. Asked twice, there is still one.
+  Future<String> createAlbum(String name, List<String> items, {required String request});
   Future<void> renameAlbum(String album, String name);
   Future<void> addToAlbum(String album, List<String> items);
   Future<void> removeFromAlbum(String album, List<String> items);
@@ -43,6 +48,7 @@ abstract interface class AgentLibrary {
 class AgentApplier {
   static const _attempts = 3;
   static const _gone = 'No longer in the library (or hidden).';
+  static const _onlyOnPhone = 'Not backed up yet; only the phone has it.';
   static const _albumGone = 'The album no longer exists.';
   static const _personGone = 'The person no longer exists.';
   static const _phoneWins = 'Changed on the phone in the meantime; the phone’s version was kept.';
@@ -154,13 +160,18 @@ class AgentApplier {
     return real != null && library.personName(real) != null ? real : null;
   }
 
-  /// Each once and only those that are there; the others count as skipped.
-  List<String> _present(List<String> ids, AgentResult result) {
-    final unique = ids.toSet();
-    final there = unique.where(library.exists).toList();
-    result.skip(unique.length - there.length, _gone);
-    return there;
+  /// The item as it is named now; else it counts as skipped.
+  String? _current(String id, AgentResult result) {
+    final now = library.current(id);
+    if (now == null) {
+      result.skip(1, library.isOnlyOnPhone(id) ? _onlyOnPhone : _gone);
+    }
+    return now;
   }
+
+  /// Each once and only those that can be changed
+  List<String> _present(List<String> ids, AgentResult result) =>
+      {for (final id in ids.toSet()) ?_current(id, result)}.toList();
 
   /// What was done, and what takes it back
   Future<(AgentResult, AgentOp?)> _run(AgentOp op, AgentBatch batch) async {
@@ -193,19 +204,19 @@ class AgentApplier {
         final todo = <String, String>{};
         final before = <Map<String, String>>[];
         for (final (:id, :was, :text) in op.captions) {
-          if (!library.exists(id)) {
-            result.skip(1, _gone);
+          final item = _current(id, result);
+          if (item == null) {
             continue;
           }
-          final now = todo[id] ?? library.caption(id);
+          final now = todo[item] ?? library.caption(item);
           if (now == text) {
             result.already++;
           } else if (now != was) {
             result.skip(1, _phoneWins);
           } else {
-            todo[id] = text;
+            todo[item] = text;
             result.applied++;
-            before.add({'id': id, 'was': text, 'text': now});
+            before.add({'id': item, 'was': text, 'text': now});
           }
         }
         if (todo.isNotEmpty) {
@@ -219,7 +230,7 @@ class AgentApplier {
         if (_album(op.album) != null) {
           result.already++;
         } else {
-          final made = await library.createAlbum(name, there);
+          final made = await library.createAlbum(name, there, request: op.album!);
           state.albumIds[op.album!] = made;
           result.applied = 1;
           undo = back('take_album_back', {'items': there, 'album': made, 'name': name});

@@ -146,6 +146,7 @@ class HeaderKeyValueSettings extends StatelessWidget {
                 child: IconButton(
                   style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
                   color: Colors.red[400],
+                  tooltip: context.t.remove,
                   onPressed: onRemove,
                   icon: const Icon(Icons.delete_outline),
                 ),

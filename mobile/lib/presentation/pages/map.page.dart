@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
+import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/map/map.widget.dart';
 import 'package:immich_mobile/presentation/widgets/map/map_filter_chip.widget.dart';
 import 'package:immich_mobile/presentation/widgets/map/map_settings_sheet.dart';
@@ -37,6 +38,7 @@ class MapPage extends StatelessWidget {
             top: 70,
             child: IconButton.filled(
               color: Colors.white,
+              tooltip: context.t.back,
               onPressed: () => ContextHelper(context).pop(),
               icon: const Icon(Icons.arrow_back_ios_new_rounded),
               style: IconButton.styleFrom(
@@ -55,6 +57,7 @@ class MapPage extends StatelessWidget {
               top: 70,
               child: IconButton.filled(
                 color: Colors.white,
+                tooltip: context.t.more,
                 onPressed: () => onSettingsPressed(context),
                 icon: const Icon(Icons.more_vert_rounded),
                 style: IconButton.styleFrom(

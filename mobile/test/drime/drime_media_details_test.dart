@@ -6,6 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/drime/drime_media_details.dart';
 import 'package:immich_mobile/drime/drime_place_names.dart';
 
+/// A box of a video or HEIC file
+List<int> box(String type, List<int> content) => [
+  ...(ByteData(4)..setUint32(0, content.length + 8)).buffer.asUint8List(),
+  ...type.codeUnits,
+  ...content,
+];
+
 void main() {
   Future<(DrimeDetails, int)> read(Uint8List bytes) async {
     var sent = 0;
@@ -48,11 +55,6 @@ void main() {
         ..setUint32(4, seconds)
         ..setUint32(12, 1000)
         ..setUint32(16, 2500);
-      List<int> box(String type, List<int> content) => [
-        ...(ByteData(4)..setUint32(0, content.length + 8)).buffer.asUint8List(),
-        ...type.codeUnits,
-        ...content,
-      ];
       return Uint8List.fromList([
         ...box('ftyp', 'isom0000'.codeUnits),
         ...box('moov', box('mvhd', head.buffer.asUint8List())),
@@ -80,6 +82,50 @@ void main() {
     final india = (await read(picture('2026:07:04 15:00:00', '+05:30'))).$1;
     expect(india.taken, day);
     expect((await read(picture('0000:00:00 00:00:00', '+05:30'))).$1.taken, null);
+  });
+
+  /// What a motion photo has at its end
+  final clip = [...box('ftyp', 'mp420000'.codeUnits), ...box('mdat', List.filled(300, 7))];
+
+  Uint8List motionJpeg(String xmp, {List<int>? end}) {
+    final segment = [...'http://ns.adobe.com/xap/1.0/'.codeUnits, 0, ...xmp.codeUnits];
+    return Uint8List.fromList([
+      0xFF, 0xD8, 0xFF, 0xE1, ...(ByteData(2)..setUint16(0, segment.length + 2)).buffer.asUint8List(), ...segment, //
+      0xFF, 0xC0, 0, 11, 8, 0, 80, 0, 120, 1, 1, 0x11, 0, 0xFF, 0xD9, //
+      ...end ?? clip,
+    ]);
+  }
+
+  test('a motion photo of Android: how long the video at its end is', () async {
+    final container =
+        '<rdf:li><Container:Item Item:Mime="image/jpeg" Item:Semantic="Primary" Item:Length="0"/></rdf:li>'
+        '<rdf:li><Container:Item Item:Length="${clip.length}" Item:Mime="video/mp4" Item:Semantic="MotionPhoto"/></rdf:li>';
+    final (motion, _) = await read(motionJpeg('<x GCamera:MotionPhoto="1">$container</x>'));
+    expect((motion.clip, motion.width, motion.height), (clip.length, 120, 80));
+    expect(DrimeDetails.fromJson(motion.toJson()).clip, clip.length);
+
+    // as older cameras marked it
+    expect((await read(motionJpeg('<x GCamera:MicroVideoOffset="${clip.length}"/>'))).$1.clip, clip.length);
+    expect(
+      (await read(motionJpeg('<GCamera:MicroVideoOffset>${clip.length}</GCamera:MicroVideoOffset>'))).$1.clip,
+      clip.length,
+    );
+  });
+
+  test('no video is taken for granted', () async {
+    expect((await fixture('photo.jpg')).clip, 0);
+    expect((await fixture('photo.heic')).clip, 0);
+    expect((await fixture('photo.png')).clip, null);
+    // the mark without the video, and a mark that points elsewhere
+    expect((await read(motionJpeg('<x GCamera:MicroVideoOffset="${clip.length}"/>', end: []))).$1.clip, 0);
+    expect((await read(motionJpeg('<x GCamera:MicroVideoOffset="${clip.length - 1}"/>'))).$1.clip, 0);
+    expect((await read(motionJpeg('<x Item:Semantic="MotionPhoto" Item:Length="99999999"/>'))).$1.clip, 0);
+  });
+
+  test('a motion photo of the HEIC kind keeps its video in a box of its own', () async {
+    final picture = File('test/drime/fixtures/photo.heic').readAsBytesSync();
+    final (motion, _) = await read(Uint8List.fromList([...picture, ...box('mpvd', clip)]));
+    expect(motion.clip, clip.length);
   });
 
   test('videos: length, size and place, as Android and Apple write them', () async {

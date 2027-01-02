@@ -26,6 +26,16 @@ class ViewIntentService {
     }
   }
 
+  /// A copy of the viewed file in the cache; null: it can't be read any more
+  Future<String?> copyViewedFile(String uri, String mimeType) async {
+    try {
+      return await _viewIntentHostApi.copyViewedFile(uri, mimeType);
+    } catch (error, stack) {
+      Logger('ViewIntentService').warning('A viewed file could not be copied', error, stack);
+      return null;
+    }
+  }
+
   Future<void> setShortcuts(List<AppShortcut> shortcuts) async {
     try {
       await _viewIntentHostApi.setShortcuts(shortcuts);

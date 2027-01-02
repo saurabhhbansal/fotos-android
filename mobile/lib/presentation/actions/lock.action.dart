@@ -133,11 +133,14 @@ class LockAction extends AssetActionBuilder {
         ...await assetService.getPhoneFiles([...state.assets, ...state.here]),
       };
       final remoteIds = {for (final asset in state.assets) asset.id};
-      final left = await (await opening)?.hide(files, remoteIds);
+      final finisher = await opening;
+      final left = await finisher?.hide(files, remoteIds);
       if (left == null) {
         return;
       }
-      if (left.files > 0) {
+      if (left.files > 0 && finisher!.reasons.any((reason) => reason.trouble == .wifi)) {
+        toastService.error(t.hide_waits_wifi(count: left.files));
+      } else if (left.files > 0) {
         toastService.error(
           t.move_to_lock_folder_partial_prompt(count: state.assets.length + state.here.length, files: left.files),
         );

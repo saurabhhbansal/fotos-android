@@ -75,12 +75,19 @@ class AgentRow {
   final List<String> labels;
   final String text;
 
-  /// The file in Drime, and the motion of a Live Photo
-  final AgentStored original;
+  /// The file in Drime, and the motion of a Live Photo. null: it is only on this phone, not backed up yet.
+  final AgentStored? original;
   final AgentStored? motion;
 
-  /// The edited version is made on the phone. It is not a file in Drime.
-  final bool isEdited;
+  /// The photo with its edit, as Drime has it
+  final AgentStored? edited;
+
+  /// Edited in a way Drime does not have yet: only the original can be had
+  final bool isStale;
+
+  /// Of what the photo looks like: another one after an edit, so that its small picture is made again. In the picture's
+  /// name; "1" is the photo as it came.
+  final String version;
 
   const AgentRow({
     required this.id,
@@ -89,7 +96,7 @@ class AgentRow {
     required this.offset,
     required this.name,
     required this.size,
-    required this.original,
+    this.original,
     this.width = 0,
     this.height = 0,
     this.duration,
@@ -104,8 +111,12 @@ class AgentRow {
     this.labels = const [],
     this.text = '',
     this.motion,
-    this.isEdited = false,
+    this.edited,
+    this.isStale = false,
+    this.version = '1',
   });
+
+  bool get isBackedUp => original != null;
 }
 
 typedef AgentGroup = ({String id, String name, Set<String> items});
@@ -212,7 +223,7 @@ class AgentCatalog {
     'people': ?_peopleOf[row.id],
     // "drime" would mean that it can't be in an album
     'where': row.isOnPhone ? 'phone' : 'freed',
-    'backed_up': true,
+    'backed_up': row.isBackedUp,
     if (sharing.locations && row.latitude != null && row.longitude != null) ...{
       'lat': row.latitude,
       'lon': row.longitude,
@@ -220,7 +231,7 @@ class AgentCatalog {
     'unknown_faces': ?unknown[row.id],
   };
 
-  Map<String, Object?> _files(AgentRow row) {
+  Map<String, Object?> _files(AgentRow row, AgentStored original) {
     Map<String, Object?> file(AgentStored stored) => {
       'hash': stored.hash,
       'name': stored.name,
@@ -228,9 +239,10 @@ class AgentCatalog {
       'mime': stored.mime,
     };
     return {
-      'original': file(row.original),
+      'original': file(original),
       if (row.motion case final motion?) 'live': file(motion),
-      if (row.isEdited) 'stale': true,
+      if (row.edited case final edited?) 'current': file(edited),
+      if (row.isStale) 'stale': true,
     };
   }
 
@@ -267,7 +279,10 @@ class AgentCatalog {
       if (shown.isNotEmpty) 'pictures': AgentDraft('pictures', slice.key, {'pictures': shown}),
       if (sharing.originals)
         'files': AgentDraft('files', slice.key, {
-          'files': {for (final row in slice.rows) row.id: _files(row)},
+          'files': {
+            for (final row in slice.rows)
+              if (row.original case final original?) row.id: _files(row, original),
+          },
         }),
     };
   }
@@ -382,7 +397,7 @@ class AgentCatalog {
       'videos': rows.where((row) => row.isVideo).length,
       'live_photos': rows.where((row) => row.isLive).length,
       'favorites': rows.where((row) => row.isFavorite).length,
-      'backed_up': rows.length,
+      'backed_up': rows.where((row) => row.isBackedUp).length,
       if (rows.isNotEmpty) ...{'oldest': _time(rows.first), 'newest': _time(rows.last)},
       'per_year': years,
       'phone': part((row) => row.isOnPhone),
@@ -392,7 +407,7 @@ class AgentCatalog {
       'video': part((row) => row.isVideo),
       'screenshot': part((row) => row.kinds.contains('screenshot')),
       'in_drime': part((_) => true),
-      'can_be_freed': part((row) => row.isOnPhone),
+      'can_be_freed': part((row) => row.isOnPhone && row.isBackedUp),
     };
   }
 
@@ -449,14 +464,17 @@ abstract final class AgentFiles {
   /// A list of this export by its whole name, also with the number Drime adds. Only these are ever deleted for good.
   static bool isList(String name) => _list.hasMatch(name);
 
+  static String pictureName(String item, String version) => '$item.$version.bin';
+
   /// Which small pictures are there, which are missing and which have to go. Wanted are those of the newest [limit]; ones
   /// that slipped a little out of that range stay, so that a new photo does not throw out an old picture every time.
   static ({Map<String, int> keep, List<String> missing, List<int> stale}) pictures(
-    List<String> items,
+    Map<String, String> versions,
     int limit,
     List<({int id, String name})> there,
   ) {
-    final wanted = {for (final id in items.reversed.take(limit + limit ~/ 4)) '$id.1.bin': id};
+    final items = versions.keys.toList();
+    final wanted = {for (final id in items.reversed.take(limit + limit ~/ 4)) pictureName(id, versions[id]!): id};
     final keep = <String, int>{};
     final stale = <int>[];
     for (final entry in there.toList()..sort((a, b) => b.id.compareTo(a.id))) {

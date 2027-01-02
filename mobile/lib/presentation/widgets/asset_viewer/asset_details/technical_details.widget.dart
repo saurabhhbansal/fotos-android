@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
+import 'package:immich_mobile/domain/utils/photo_source.dart';
 import 'package:immich_mobile/drime/small_copies.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
@@ -39,6 +40,22 @@ class TechnicalDetails extends ConsumerWidget {
           titleStyle: context.textTheme.labelLarge?.copyWith(color: context.colorScheme.onSurfaceSecondary),
         ),
         _buildFileInfoTile(context, ref, asset, exifInfo),
+        if (PhotoSource.of(name: asset.name, isVideo: asset.isVideo, make: exifInfo?.make) case final source?) ...[
+          const SizedBox(height: 16),
+          SheetTile(
+            title: switch (source) {
+              Screenshot() => context.t.source_screenshot,
+              ScreenRecording() => context.t.source_screen_recording,
+              SavedFrom(:final app) => context.t.source_saved_from(app: app),
+            },
+            titleStyle: context.textTheme.labelLarge,
+            leading: Icon(
+              source is SavedFrom ? Icons.download_outlined : Icons.screenshot_outlined,
+              size: 24,
+              color: context.textTheme.labelLarge?.color,
+            ),
+          ),
+        ],
         if (asset is LocalAsset && SmallCopies.isAlone(asset.name)) ...[
           const SizedBox(height: 16),
           SheetTile(

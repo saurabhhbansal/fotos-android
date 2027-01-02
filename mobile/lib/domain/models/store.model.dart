@@ -31,11 +31,15 @@ enum StoreKey<T> {
   backupNotices<String>._(2007),
   // up to when Android's notes on how earlier runs ended are in the log
   exitsNotedAt<int>._(2008),
+  // the newer version of the app that was found last
+  newerApp<String>._(2009),
+  // the version the news of `assets/whats-new.json` were last shown in
+  seenNews<String>._(2010),
   // `CrashAsk`: when a report was last asked for after a crash, and whether to ask at all
-  reportAskedAt<int>._(2009),
-  reportAfterCrash<bool>._(2010),
+  reportAskedAt<int>._(2011),
+  reportAfterCrash<bool>._(2012),
   // Read-only Mode settings
-  readonlyModeEnabled<bool>._(138),
+  legacyReadonlyModeEnabled<bool>._(138),
 
   syncMigrationStatus<String>._(1013),
 

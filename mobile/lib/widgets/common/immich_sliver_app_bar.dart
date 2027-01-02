@@ -9,16 +9,16 @@ import 'package:immich_mobile/drime/app_update.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
+import 'package:immich_mobile/providers/network.provider.dart';
 import 'package:immich_mobile/providers/sync_status.provider.dart';
 import 'package:immich_mobile/providers/timeline/multiselect.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
+import 'package:immich_mobile/widgets/common/app_bar_dialog/account_avatar.dart';
 import 'package:immich_mobile/widgets/common/app_bar_dialog/app_bar_dialog.dart';
 import 'package:immich_mobile/widgets/common/immich_logo.dart';
 import 'package:immich_mobile/widgets/common/immich_title_text.dart';
-import 'package:immich_mobile/widgets/common/user_circle_avatar.dart';
 
 class ImmichSliverAppBar extends ConsumerWidget {
   final List<Widget>? actions;
@@ -42,7 +42,6 @@ class ImmichSliverAppBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isReadonlyModeEnabled = ref.watch(readonlyModeProvider);
     final isMultiSelectEnabled = ref.watch(multiSelectProvider.select((s) => s.isEnabled));
 
     return SliverIgnorePointer(
@@ -66,7 +65,7 @@ class ImmichSliverAppBar extends ConsumerWidget {
           actions: [
             const _SyncStatusIndicator(),
             ...?actions,
-            if (showUploadButton && !isReadonlyModeEnabled) const _BackupIndicator(),
+            if (showUploadButton) const _BackupIndicator(),
             const _ProfileIndicator(),
             const SizedBox(width: 8),
           ],
@@ -76,18 +75,40 @@ class ImmichSliverAppBar extends ConsumerWidget {
   }
 }
 
-class _ImmichLogoWithText extends StatelessWidget {
+class _ImmichLogoWithText extends ConsumerWidget {
   const _ImmichLogoWithText();
 
   @override
-  Widget build(BuildContext context) => AnimatedOpacity(
-    opacity: IconTheme.of(context).opacity ?? 1,
-    duration: kThemeChangeDuration,
-    child: const Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [ImmichLogo(size: 28), SizedBox(width: 8), ImmichTitleText(fontSize: 22)],
-    ),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isOffline = ref.watch(isOfflineProvider).valueOrNull == true;
+    return AnimatedOpacity(
+      opacity: IconTheme.of(context).opacity ?? 1,
+      duration: kThemeChangeDuration,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const ImmichLogo(size: 28),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const ImmichTitleText(fontSize: 22),
+                if (isOffline)
+                  Text(
+                    context.t.offline_only_previews,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.textTheme.labelSmall,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ProfileIndicator extends ConsumerWidget {
@@ -103,21 +124,6 @@ class _ProfileIndicator extends ConsumerWidget {
     // TODO: remove this when update Flutter version newer than 3.35.7
     final isIpad = defaultTargetPlatform == TargetPlatform.iOS && !context.isMobile;
 
-    void toggleReadonlyMode() {
-      final isReadonlyModeEnabled = ref.read(readonlyModeProvider);
-      ref.read(readonlyModeProvider.notifier).toggleReadonlyMode();
-
-      context.scaffoldMessenger.showSnackBar(
-        SnackBar(
-          duration: const Duration(seconds: 2),
-          content: Text(
-            isReadonlyModeEnabled ? context.t.readonly_mode_disabled : context.t.readonly_mode_enabled,
-            style: context.textTheme.bodyLarge?.copyWith(color: context.primaryColor),
-          ),
-        ),
-      );
-    }
-
     return IconButton(
       onPressed: () => showDialog(
         context: context,
@@ -125,7 +131,6 @@ class _ProfileIndicator extends ConsumerWidget {
         barrierDismissible: !isIpad,
         builder: (ctx) => const ImmichAppBarDialog(),
       ),
-      onLongPress: () => toggleReadonlyMode(),
       icon: Badge(
         label: _BadgeLabel(
           Icon(
@@ -145,12 +150,8 @@ class _ProfileIndicator extends ConsumerWidget {
                 label: context.t.logged_in_as(user: user.name),
                 child: AbsorbPointer(
                   child: Builder(
-                    builder: (context) => UserCircleAvatar(
-                      size: 34,
-                      user: user,
-                      opacity: IconTheme.of(context).opacity ?? 1,
-                      hasBorder: true,
-                    ),
+                    builder: (context) =>
+                        AccountAvatar(size: 34, user: user, opacity: IconTheme.of(context).opacity ?? 1),
                   ),
                 ),
               ),
@@ -177,6 +178,7 @@ class _BackupIndicator extends ConsumerWidget {
     );
 
     return IconButton(
+      tooltip: context.t.backup,
       onPressed: () => context.pushRoute(const BackupRoute()),
       icon: Badge(
         label: indicatorIcon,

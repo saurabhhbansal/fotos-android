@@ -227,7 +227,7 @@ class FakeCloudflare {
         return _json(200, {'access_key': key, 'manage_key': manage, 'mcp_url': '$host/mcp'});
     }
     if (headers['Authorization'] != 'Bearer $key') {
-      return no(401, 'unauthorized');
+      return no(401, 'wrong_key');
     }
     if (call == 'GET /api/status' || call == 'POST /api/renew') {
       return _json(200, {'connected': credential != null, 'sign_in': credential is Map});

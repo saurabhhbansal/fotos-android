@@ -74,6 +74,7 @@ class _MesmerizingSliverAppBarState extends ConsumerState<PersonSliverAppBar> {
       elevation: 0,
       leading: hideWhenSelecting(
         IconButton(
+          tooltip: context.t.back,
           icon: Icon(
             Platform.isIOS ? Icons.arrow_back_ios_new_rounded : Icons.arrow_back,
             color: Color.lerp(Colors.white, context.primaryColor, _scrollProgress),
@@ -91,6 +92,7 @@ class _MesmerizingSliverAppBarState extends ConsumerState<PersonSliverAppBar> {
       actions: [
         hideWhenSelecting(
           IconButton(
+            tooltip: context.t.more,
             icon: Icon(Icons.more_vert, color: actionIconColor, shadows: actionIconShadows),
             onPressed: widget.onShowOptions,
           ),

@@ -14,7 +14,10 @@ class ViewIntentPayload {
   final String mimeType;
   final String? localAssetId;
 
-  const ViewIntentPayload({this.path, required this.mimeType, this.localAssetId});
+  /// Where the other app showed the file from
+  final String? uri;
+
+  const ViewIntentPayload({this.path, required this.mimeType, this.localAssetId, this.uri});
 }
 
 /// An entry of the menu that a long press on the app's icon opens
@@ -35,6 +38,10 @@ class AppShortcut {
 abstract class ViewIntentHostApi {
   @async
   ViewIntentPayload? consumeViewIntent();
+
+  /// The file at [uri] as a copy in the app's cache, for one the app does not know. null: it can't be read.
+  @async
+  String? copyViewedFile(String uri, String mimeType);
 
   /// These instead of those there were, the first at the top
   void setShortcuts(List<AppShortcut> shortcuts);

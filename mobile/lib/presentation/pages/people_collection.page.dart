@@ -178,6 +178,7 @@ class _PeopleCollectionPageState extends ConsumerState<PeopleCollectionPage> {
                   onPressed: () => setState(() => _showsHidden = !showsHidden),
                 ),
               IconButton(
+                tooltip: _search != null ? context.t.close : context.t.search,
                 icon: Icon(_search != null ? Icons.close : Icons.search),
                 onPressed: () {
                   setState(() => _search = _search == null ? '' : null);

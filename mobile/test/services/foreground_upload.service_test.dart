@@ -57,6 +57,7 @@ void main() {
     mockStorageRepository = MockStorageRepository();
     mockBackupRepository = MockBackupRepository();
     mockConnectivityApi = MockConnectivityApi();
+    when(() => mockConnectivityApi.getCapabilities()).thenAnswer((_) async => [NetworkCapability.unmetered]);
     mockAssetMediaRepository = MockAssetMediaRepository();
     mockAssetService = MockAssetService();
     when(() => mockAssetService.getLocalAsset(any())).thenAnswer((_) async => null);
@@ -139,6 +140,20 @@ void main() {
       expect(captured[0].containsKey('livePhotoVideoId'), isFalse);
       expect(captured[1].containsKey('visibility'), isFalse);
       expect(captured[1]['livePhotoVideoId'], equals('remote-1'));
+    });
+
+    test('an upload by hand waits for Wi-Fi like the backup, and says so', () async {
+      final asset = LocalAssetStub.image1;
+      when(() => mockStorageRepository.clearCache()).thenAnswer((_) async {});
+      when(() => mockConnectivityApi.getCapabilities()).thenAnswer((_) async => [NetworkCapability.cellular]);
+      final captured = captureFields();
+      final held = <String>[];
+
+      await sut.uploadManual([asset], callbacks: UploadCallbacks(onWait: held.add));
+
+      expect(held, [asset.id]);
+      expect(captured, isEmpty);
+      verifyNever(() => mockBackupRepository.addIssue(any(), any(), any()));
     });
 
     test('sends a photo that is known as backed up once more, instead of an item that does not hold it', () async {

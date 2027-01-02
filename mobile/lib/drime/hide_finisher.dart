@@ -25,9 +25,9 @@ abstract interface class HidePlace {
     Map<String, String> uploaded = const {},
   });
 
-  /// Sends the files that Drime does not have, or did not confirm once more. Returns those sent, with their item. [wait]: those that wait for
-  /// Wi-Fi, as the settings of the backup say; null when somebody asked for it.
-  Future<Map<String, String>> send(Map<String, String?> files, {Set<String>? wait});
+  /// Sends the files that Drime does not have, or did not confirm once more. Returns those sent, with their item. Those
+  /// that wait for Wi-Fi, as the mobile data settings say, are added to [wait], also when somebody asked for them.
+  Future<Map<String, String>> send(Map<String, String?> files, {required Set<String> wait});
 
   /// Takes small copies off this phone. Returns those that stay.
   Future<Set<String>> removeCopies(Set<String> remoteIds);
@@ -95,8 +95,8 @@ class HideFinisher {
     });
   }
 
-  /// Hide: takes these photos off the phone now, on any network. Returns what is still here of them: [files], and items in
-  /// Drime ([remoteIds]) with a small copy.
+  /// Hide: takes these photos off the phone now. One that has to be sent first waits for a network that it may use.
+  /// Returns what is still here of them: [files], and items in Drime ([remoteIds]) with a small copy.
   Future<({int files, int copies})> hide(Set<String> files, Set<String> remoteIds) async {
     while (_run != null) {
       await _run;
@@ -191,7 +191,7 @@ class HideFinisher {
     };
     if (due.isNotEmpty) {
       try {
-        await _hide(due, isAsked);
+        await _hide(due);
       } on DrimeException {
         _note(due.keys, HideTrouble.offline);
       }
@@ -213,7 +213,7 @@ class HideFinisher {
     _save();
   }
 
-  Future<void> _hide(Map<String, String?> due, bool Function(String id) isAsked) async {
+  Future<void> _hide(Map<String, String?> due) async {
     final known = [
       for (final MapEntry(:key, :value) in due.entries)
         if (value != null) key,
@@ -231,8 +231,7 @@ class HideFinisher {
     _note(missing, HideTrouble.upload);
     final wait = <String>{};
     final sent = {
-      ...await _send(due, missing.where(isAsked)),
-      ...await _send(due, missing.where((id) => !isAsked(id)), wait: wait),
+      ...await _place.send({for (final id in missing) id: due[id]}, wait: wait),
     };
     _note(wait, HideTrouble.wifi);
     // (a long video takes a while: it can have been shown again meanwhile)
@@ -246,9 +245,6 @@ class HideFinisher {
     _note(second.confirmed, HideTrouble.refused);
     _note(second.unpictured, HideTrouble.picture);
   }
-
-  Future<Map<String, String>> _send(Map<String, String?> due, Iterable<String> ids, {Set<String>? wait}) async =>
-      ids.isEmpty ? const {} : _place.send({for (final id in ids) id: due[id]}, wait: wait);
 
   void _note(Iterable<String> ids, HideTrouble trouble) {
     final at = _now();

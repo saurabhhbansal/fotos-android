@@ -19,6 +19,7 @@ class ImmichCloseButton extends StatelessWidget {
     icon: Icons.close,
     color: color,
     variant: variant,
+    semanticLabel: MaterialLocalizations.of(context).closeButtonLabel,
     onPressed: onPressed ?? () => Navigator.of(context).pop(),
   );
 }

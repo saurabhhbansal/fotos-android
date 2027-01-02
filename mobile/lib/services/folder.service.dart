@@ -4,13 +4,11 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/models/folder/recursive_folder.model.dart';
 import 'package:immich_mobile/models/folder/root_folder.model.dart';
 import 'package:immich_mobile/repositories/folder_api.repository.dart';
-import 'package:logging/logging.dart';
 
 final folderServiceProvider = Provider((ref) => FolderService(ref.watch(folderApiRepositoryProvider)));
 
 class FolderService {
   final FolderApiRepository _folderApiRepository;
-  final Logger _log = Logger("FolderService");
 
   FolderService(this._folderApiRepository);
 
@@ -79,25 +77,18 @@ class FolderService {
   }
 
   Future<List<RemoteAssetExif>> getFolderAssets(RootFolder folder, SortOrder order) async {
-    try {
-      if (folder is RecursiveFolder) {
-        String fullPath = folder.path.isEmpty ? folder.name : '${folder.path}/${folder.name}';
-        fullPath = fullPath[0] == '/' ? fullPath.substring(1) : fullPath;
-        final result = await _folderApiRepository.getAssetsForPath(fullPath);
-
-        if (order == SortOrder.desc) {
-          result.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-        } else {
-          result.sort((a, b) => a.createdAt.compareTo(b.createdAt));
-        }
-
-        return result;
-      }
-      final result = await _folderApiRepository.getAssetsForPath('/');
-      return result;
-    } catch (e, stack) {
-      _log.severe("Failed to fetch assets for a folder", e, stack);
-      return [];
+    if (folder is! RecursiveFolder) {
+      return _folderApiRepository.getAssetsForPath('/');
     }
+
+    var fullPath = folder.path.isEmpty ? folder.name : '${folder.path}/${folder.name}';
+    fullPath = fullPath[0] == '/' ? fullPath.substring(1) : fullPath;
+    final result = await _folderApiRepository.getAssetsForPath(fullPath);
+    result.sort(
+      order == SortOrder.desc
+          ? (a, b) => b.createdAt.compareTo(a.createdAt)
+          : (a, b) => a.createdAt.compareTo(b.createdAt),
+    );
+    return result;
   }
 }

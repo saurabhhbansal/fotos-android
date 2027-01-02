@@ -33,3 +33,6 @@ enum DevicePermissionStatus {
 
   bool get hasAccess => this == granted || this == limited;
 }
+
+/// How Optimize Storage says that photos are ready to be removed
+enum OptimizeReminder { inApp, notification, both }

@@ -69,6 +69,19 @@ void main() {
     return asset.id;
   }
 
+  test('the account page counts what All Photos shows, each once', () async {
+    final camera = await newPhoneAlbum();
+    await newPhonePhoto(camera, checksum: 'only here');
+    await newPhonePhoto(camera, checksum: 'in both');
+    await newCloudPhoto(checksum: 'in both');
+    await newCloudPhoto();
+    await ctx.newRemoteAsset(ownerId: userId, type: .video);
+    await ctx.newRemoteAsset(ownerId: userId, visibility: .locked);
+
+    expect(await sut.watchCounts([userId]).first, (photos: 3, videos: 1));
+    expect(await allPhotos(), hasLength(4));
+  });
+
   test('photos that Drime does not have yet: of all folders, and only when their content was read', () async {
     final camera = (await ctx.newLocalAlbum(name: 'Camera', backupSelection: .selected)).id;
     final chat = (await ctx.newLocalAlbum(name: 'Chat', backupSelection: .none)).id;

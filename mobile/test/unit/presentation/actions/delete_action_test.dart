@@ -35,7 +35,6 @@ void main() {
 
   tearDown(() async {
     debugDefaultTargetPlatformOverride = null;
-    await StoreService.I.put(StoreKey.deleteWithoutAsking, false);
     await context.dispose();
   });
 
@@ -256,7 +255,7 @@ void main() {
 
       testWidgets('does not trash a merged asset when the MANAGE_MEDIA prompt is cancelled', (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
-        await StoreService.I.put(StoreKey.deleteWithoutAsking, true);
+        when(context.repository.permission.hasManageMediaPermission).thenAnswer((_) async => true);
         final asset = owned(localId: 'local');
 
         await pumpDelete(tester, {asset});
@@ -349,7 +348,10 @@ void main() {
       await tester.pumpTestAction(
         context,
         const DeleteAction(source: .timeline),
-        overrides: [...context.selected({asset}), inLockedViewProvider.overrideWithValue(true)],
+        overrides: [
+          ...context.selected({asset}),
+          inLockedViewProvider.overrideWithValue(true),
+        ],
       );
       await tester.pumpUntilFound(find.text(StaticTranslations.instance.delete_hidden_here(count: 1)));
       await tester.tap(find.text(StaticTranslations.instance.delete_permanently));
@@ -469,7 +471,7 @@ void main() {
 
       testWidgets('local only delete on Android with MANAGE_MEDIA shows the prompt', (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
-        await StoreService.I.put(StoreKey.deleteWithoutAsking, true);
+        when(context.repository.permission.hasManageMediaPermission).thenAnswer((_) async => true);
         final asset = LocalAssetFactory.create();
 
         await pumpDelete(tester, {asset});
@@ -486,7 +488,7 @@ void main() {
 
       testWidgets('local only delete on Android with MANAGE_MEDIA deletes nothing when cancelled', (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
-        await StoreService.I.put(StoreKey.deleteWithoutAsking, true);
+        when(context.repository.permission.hasManageMediaPermission).thenAnswer((_) async => true);
         final asset = LocalAssetFactory.create();
 
         await pumpDelete(tester, {asset});
@@ -540,6 +542,31 @@ void main() {
         debugDefaultTargetPlatformOverride = null;
       });
     });
+
+    for (final (hasRight, isSwitchedOn) in [(false, false), (false, true), (true, false), (true, true)]) {
+      for (final isBackedUp in [true, false]) {
+        testWidgets('right to manage media: $hasRight, switch: $isSwitchedOn, backed up: $isBackedUp', (tester) async {
+          debugDefaultTargetPlatformOverride = TargetPlatform.android;
+          await StoreService.I.put(StoreKey.deleteWithoutAsking, isSwitchedOn);
+          when(context.repository.permission.hasManageMediaPermission).thenAnswer((_) async => hasRight);
+          final asset = LocalAssetFactory.create(remoteId: isBackedUp ? 'remote' : null);
+
+          await pumpDelete(tester, {asset});
+          await tester.pump(const Duration(milliseconds: 300));
+
+          // without the right Android asks by itself, whatever the switch says
+          expect(find.byType(ConfirmDialog), hasRight ? findsOneWidget : findsNothing);
+          if (hasRight) {
+            final warning = StaticTranslations.instance.delete_trash_alert_local_non_backed_up;
+            expect(find.text(warning), isBackedUp ? findsNothing : findsOneWidget);
+            await respondToDialog(tester, confirm: false);
+            verifyNever(() => cleanupService.deleteLocalAssets(any()));
+          }
+          await StoreService.I.put(StoreKey.deleteWithoutAsking, false);
+          debugDefaultTargetPlatformOverride = null;
+        });
+      }
+    }
 
     testWidgets('is hidden when nothing can be deleted', (tester) async {
       await tester.pumpTestWidget(

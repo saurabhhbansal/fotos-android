@@ -31,43 +31,45 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
   /// - processing: number of those assets that are still preparing/have a null checksum
   ///
   /// Unsupported assets that are not on the server are left out, and what was deleted there ([watchDeletedInDrime]).
-  Future<({int total, int remainder, int processing})> getAllCounts(String userId) async {
-    // (a small copy without its original is shown, but it is not the original)
-    final sql =
-        '''
-        SELECT
-        COUNT(*) AS total_count,
-        COUNT(*) FILTER (WHERE lae.checksum IS NULL) AS processing_count,
-        COUNT(*) FILTER (
-            WHERE rae.id IS NULL AND lae.id NOT IN (SELECT asset_id FROM assumed_local_asset)
-        ) AS remainder_count
+  /// A photo of the backed up folders that counts. (`?1` is the account.)
+  static String get _counted =>
+      '''
         FROM local_asset_entity lae
         LEFT JOIN main.remote_asset_entity rae
             ON lae.checksum = rae.checksum AND rae.owner_id = ?1
         WHERE ${BackupScopeSql.holds('lae')}
         AND (lae.unsupported = 0 OR rae.id IS NOT NULL)
-        AND lae.name NOT LIKE '%${SmallCopies.marker}%'
+        AND lae.name NOT LIKE '${SmallCopies.namePattern}'
         AND (rae.id IS NOT NULL OR NOT EXISTS (
             SELECT 1 FROM backed_up_asset_entity bu WHERE bu.account_id = ?1 AND bu.checksum = lae.checksum
         ))
-;
       ''';
 
+  /// One of those that is still to be backed up
+  static const _isLeft = 'rae.id IS NULL AND lae.id NOT IN (SELECT asset_id FROM assumed_local_asset)';
+
+  Set<ResultSetImplementation<dynamic, dynamic>> get _countedFrom => {
+    _db.localAlbumAssetEntity,
+    _db.localAlbumEntity,
+    _db.localAssetEntity,
+    _db.remoteAssetEntity,
+    _db.backedUpAssetEntity,
+    _db.likelySameAssetEntity,
+    _db.settingsEntity,
+  };
+
+  Future<({int total, int remainder, int processing})> getAllCounts(String userId) async {
     final row = await _db
         .customSelect(
-          sql,
-          variables: [
-            Variable.withString(userId),
-          ],
-          readsFrom: {
-            _db.localAlbumAssetEntity,
-            _db.localAlbumEntity,
-            _db.localAssetEntity,
-            _db.remoteAssetEntity,
-            _db.backedUpAssetEntity,
-            _db.likelySameAssetEntity,
-            _db.settingsEntity,
-          },
+          '''
+            SELECT
+            COUNT(*) AS total_count,
+            COUNT(*) FILTER (WHERE lae.checksum IS NULL) AS processing_count,
+            COUNT(*) FILTER (WHERE $_isLeft) AS remainder_count
+            $_counted
+          ''',
+          variables: [Variable.withString(userId)],
+          readsFrom: _countedFrom,
         )
         .getSingle();
 
@@ -77,6 +79,18 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
       remainder: (data['remainder_count'] as int?) ?? 0,
       processing: (data['processing_count'] as int?) ?? 0,
     );
+  }
+
+  /// The ids of the photos that are still to be backed up
+  Future<Set<String>> getLeft(String userId) async {
+    final rows = await _db
+        .customSelect(
+          'SELECT lae.id AS id $_counted AND $_isLeft',
+          variables: [Variable.withString(userId)],
+          readsFrom: _countedFrom,
+        )
+        .get();
+    return {for (final row in rows) row.read<String>('id')};
   }
 
   /// The photos of this account in Drime, without those in the trash and the locked folder
@@ -102,7 +116,7 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
       SELECT laa.album_id AS folder, $bits AS kinds, COUNT(*) AS photos
       FROM local_asset_entity lae
       INNER JOIN local_album_asset_entity laa ON laa.asset_id = lae.id
-      WHERE lae.name NOT LIKE '%${SmallCopies.marker}%'
+      WHERE lae.name NOT LIKE '${SmallCopies.namePattern}'
       GROUP BY 1, 2
       ''').get();
     return [
@@ -215,7 +229,7 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
                 ),
             ) &
             (wasThere ? hasBeenThere : hasBeenThere.not()) &
-            lae.name.like('%${SmallCopies.marker}%').not();
+            lae.name.like(SmallCopies.namePattern).not();
       })
       ..where((lae) => withUnsupported ? const Constant(true) : lae.unsupported.equals(false))
       ..orderBy([(localAsset) => OrderingTerm.desc(localAsset.createdAt)]);

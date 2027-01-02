@@ -6,14 +6,17 @@ import 'package:flutter/rendering.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
+import 'package:immich_mobile/extensions/datetime_extensions.dart';
 import 'package:immich_mobile/extensions/duration_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
+import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/constants.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/backup/asset_upload_progress.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/timeline/multiselect.provider.dart';
+import 'package:intl/intl.dart' show DateFormat;
 
 class ThumbnailTile extends ConsumerStatefulWidget {
   const ThumbnailTile(
@@ -64,57 +67,64 @@ class _ThumbnailTileState extends ConsumerState<ThumbnailTile> with TickerProvid
 
     final overlays = asset == null ? const <Widget>[] : _overlays(asset, storageIndicator);
 
-    return _SelectionFrame(
-      vsync: this,
-      colors: isSelected
-          ? (background: _selectionColor, check: widget.lockSelection ? Colors.grey : context.primaryColor)
-          : null,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: Hero(
-              // This key resets the hero animation when the asset is changed in the asset viewer.
-              // It doesn't seem like the best solution, and only works to reset the hero, not prime the hero of the new active asset for animation,
-              // but other solutions have failed thus far.
-              key: ValueKey(isCurrentAsset),
-              tag: '${asset?.heroTag}_$heroIndex',
-              child: Thumbnail.fromAsset(asset: asset, size: widget.size, remoteSize: widget.remoteSize),
-              // Placeholderbuilder used to hide indicators on first hero animation, since flightShuttleBuilder isn't called until both source and destination hero exist in widget tree.
-              placeholderBuilder: (context, heroSize, child) {
-                if (!_hideIndicators) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    setState(() => _hideIndicators = true);
-                  });
-                }
-                return const SizedBox();
-              },
-              flightShuttleBuilder: (context, animation, direction, from, to) {
-                void animationStatusListener(AnimationStatus status) {
-                  if (!mounted) {
-                    return;
-                  }
-                  final heroInFlight = status == AnimationStatus.forward || status == AnimationStatus.reverse;
-                  if (_hideIndicators != heroInFlight) {
-                    setState(() => _hideIndicators = heroInFlight);
-                  }
-                  if (status == AnimationStatus.completed || status == AnimationStatus.dismissed) {
-                    animation.removeStatusListener(animationStatusListener);
-                  }
-                }
+    // worked out only while something reads the screen out, so that scrolling stays smooth
+    final label = asset != null && MediaQuery.accessibleNavigationOf(context) ? _spoken(context, asset) : null;
 
-                animation.addStatusListener(animationStatusListener);
-                return direction == HeroFlightDirection.push ? from.widget : to.widget;
-              },
+    return Semantics(
+      label: label,
+      selected: isSelected ? true : null,
+      child: _SelectionFrame(
+        vsync: this,
+        colors: isSelected
+            ? (background: _selectionColor, check: widget.lockSelection ? Colors.grey : context.primaryColor)
+            : null,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Hero(
+                // This key resets the hero animation when the asset is changed in the asset viewer.
+                // It doesn't seem like the best solution, and only works to reset the hero, not prime the hero of the new active asset for animation,
+                // but other solutions have failed thus far.
+                key: ValueKey(isCurrentAsset),
+                tag: '${asset?.heroTag}_$heroIndex',
+                child: Thumbnail.fromAsset(asset: asset, size: widget.size, remoteSize: widget.remoteSize),
+                // Placeholderbuilder used to hide indicators on first hero animation, since flightShuttleBuilder isn't called until both source and destination hero exist in widget tree.
+                placeholderBuilder: (context, heroSize, child) {
+                  if (!_hideIndicators) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      setState(() => _hideIndicators = true);
+                    });
+                  }
+                  return const SizedBox();
+                },
+                flightShuttleBuilder: (context, animation, direction, from, to) {
+                  void animationStatusListener(AnimationStatus status) {
+                    if (!mounted) {
+                      return;
+                    }
+                    final heroInFlight = status == AnimationStatus.forward || status == AnimationStatus.reverse;
+                    if (_hideIndicators != heroInFlight) {
+                      setState(() => _hideIndicators = heroInFlight);
+                    }
+                    if (status == AnimationStatus.completed || status == AnimationStatus.dismissed) {
+                      animation.removeStatusListener(animationStatusListener);
+                    }
+                  }
+
+                  animation.addStatusListener(animationStatusListener);
+                  return direction == HeroFlightDirection.push ? from.widget : to.widget;
+                },
+              ),
             ),
-          ),
-          if (overlays.isNotEmpty)
-            _Fade(
-              vsync: this,
-              visible: !_hideIndicators,
-              child: Stack(children: overlays),
-            ),
-          if (uploadProgress != null) _UploadProgressOverlay(progress: uploadProgress),
-        ],
+            if (overlays.isNotEmpty)
+              _Fade(
+                vsync: this,
+                visible: !_hideIndicators,
+                child: Stack(children: overlays),
+              ),
+            if (uploadProgress != null) _UploadProgressOverlay(progress: uploadProgress),
+          ],
+        ),
       ),
     );
   }
@@ -125,6 +135,13 @@ class _ThumbnailTileState extends ConsumerState<ThumbnailTile> with TickerProvid
     }
     return context.isDarkTheme ? context.primaryColor.darken(amount: 0.4) : context.primaryColor.lighten(amount: 0.75);
   }
+
+  /// What TalkBack says: which kind of thing, from which day, and whether it is only on the phone
+  String _spoken(BuildContext context, BaseAsset asset) => [
+    asset.isVideo ? context.t.video : context.t.photo,
+    DateFormat.yMMMMd(resolvedDateTimeLocale()).format(asset.createdAt.toLocal()),
+    if (asset.storage == AssetState.local) context.t.not_backed_up_yet,
+  ].join(', ');
 
   List<Widget> _overlays(BaseAsset asset, bool storageIndicator) {
     final typeIcons = [

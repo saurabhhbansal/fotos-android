@@ -43,6 +43,7 @@ void main() {
         uploaded: any(named: 'uploaded'),
         progress: any(named: 'progress'),
         isCancelled: any(named: 'isCancelled'),
+        readBack: any(named: 'readBack'),
       ),
     ).thenAnswer((_) async {
       final file = (path: '/nowhere', size: 1, modified: DateTime(2026), changed: DateTime(2026));
@@ -75,6 +76,7 @@ void main() {
       proof,
       smallCopies,
       freed,
+      keepPreviews: (ids) async => ids.toSet(),
     ).removeStoredInDrime(days.keys.toList(), smallCopies: true);
 
     expect(result, (deleted: 5, kept: 0));

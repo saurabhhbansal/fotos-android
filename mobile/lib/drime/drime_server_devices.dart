@@ -39,6 +39,8 @@ extension _Devices on DrimeServer {
         if (await _choose(body) case final other?) {
           return DrimeServer._reply(request, {'takenBy': other});
         }
+      case 'sort':
+        await _own.sortInto(BackupFolders.values.byName('${body['sort']}'));
       case 'photos':
         return DrimeServer._reply(request, _photosFrom('${body['id']}'));
     }
@@ -48,6 +50,7 @@ extension _Devices on DrimeServer {
   Map<String, Object?> get _deviceState => {
     'name': _own.name,
     'path': _own.path,
+    'sort': _own.sort.name,
     'library': _own.libraryName,
     'isAsked': _own.isAsked,
     'isFurther': _own.isFurther,
@@ -169,6 +172,12 @@ extension _Devices on DrimeServer {
         return other.name;
       }
       await _own.choose(id, there.names, replaces: replaces);
+      try {
+        // so that the Backup page says right away how this folder is sorted
+        await _own.sortIn(there.folder.entry);
+      } on DrimeException {
+        // with the first upload
+      }
     } else {
       await _own.chooseOwn();
     }

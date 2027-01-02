@@ -13,12 +13,12 @@ import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/common/search_field.dart';
 
 @RoutePage()
-class PlacePage extends StatelessWidget {
+class PlacePage extends HookWidget {
   const PlacePage({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final ValueNotifier<String?> search = ValueNotifier(null);
+    final search = useState<String?>(null);
 
     return Scaffold(
       body: ValueListenableBuilder(
@@ -66,6 +66,7 @@ class _PlaceSliverAppBar extends HookWidget {
           : Text(context.t.places),
       actions: [
         IconButton(
+          tooltip: search.value != null ? context.t.close : context.t.search,
           icon: Icon(search.value != null ? Icons.close : Icons.search),
           onPressed: () {
             search.value = search.value == null ? '' : null;

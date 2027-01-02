@@ -7,7 +7,7 @@ import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/asset_page.widget.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/video_viewer.widget.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
-import 'package:immich_mobile/providers/asset_viewer/is_motion_video_playing.provider.dart';
+import 'package:immich_mobile/providers/asset_viewer/motion_playback.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -72,21 +72,21 @@ void main() {
 
   testWidgets('only the photo on the screen moves, and leaving it ends the motion', (tester) async {
     final container = await open(tester);
-    container.read(isPlayingMotionVideoProvider.notifier).playing = true;
+    container.read(motionPlaybackProvider.notifier).state = MotionPlayback.started;
     await tester.pump();
     expect(playing(tester), {live});
 
     container.read(assetViewerProvider.notifier).setAsset(nextLive);
     await tester.pump();
     expect(playing(tester), isEmpty);
-    expect(container.read(isPlayingMotionVideoProvider), isFalse);
+    expect(container.read(motionPlaybackProvider), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('a still photo never opens in the video player', (tester) async {
     final container = await open(tester);
     container.read(assetViewerProvider.notifier).setAsset(still);
-    container.read(isPlayingMotionVideoProvider.notifier).playing = true;
+    container.read(motionPlaybackProvider.notifier).state = MotionPlayback.started;
     await tester.pump();
     expect(playing(tester), isEmpty);
     await tester.pumpWidget(const SizedBox());
@@ -96,10 +96,45 @@ void main() {
     final container = await open(tester);
     final finger = await tester.startGesture(tester.getCenter(find.byType(AssetPage).first));
     await tester.pump(const Duration(milliseconds: 600));
-    expect(container.read(isPlayingMotionVideoProvider), isTrue);
+    expect(container.read(motionPlaybackProvider), MotionPlayback.held);
     await finger.up();
     await tester.pump();
-    expect(container.read(isPlayingMotionVideoProvider), isFalse);
+    expect(container.read(motionPlaybackProvider), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  NativeVideoViewer viewer(WidgetTester tester) => tester.widget(find.byType(NativeVideoViewer));
+
+  testWidgets('a photo that comes to rest moves once, without sound', (tester) async {
+    final container = await open(tester);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(playing(tester), isEmpty);
+
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(playing(tester), {live});
+    expect((viewer(tester).sound, viewer(tester).loopOverride), (VideoSound.off, false));
+
+    // it is over, and does not begin again
+    container.read(motionPlaybackProvider.notifier).state = null;
+    await tester.pump(const Duration(seconds: 2));
+    expect(playing(tester), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a finger on a photo that is moving keeps it going, with sound', (tester) async {
+    final container = await open(tester);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+
+    final finger = await tester.startGesture(tester.getCenter(find.byType(AssetPage).first));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(container.read(motionPlaybackProvider), MotionPlayback.held);
+    expect((viewer(tester).sound, viewer(tester).loopOverride), (VideoSound.on, true));
+
+    await finger.up();
+    await tester.pump();
+    expect(playing(tester), isEmpty);
     await tester.pumpWidget(const SizedBox());
   });
 }

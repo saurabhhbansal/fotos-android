@@ -5,7 +5,6 @@ import 'package:immich_mobile/domain/models/log.model.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
 import 'package:immich_mobile/domain/models/value_codec.dart';
 import 'package:immich_mobile/providers/album/album_sort_by_options.provider.dart';
-import 'package:immich_mobile/utils/semver.dart';
 
 enum SettingsKey<T> {
   // Theme
@@ -15,7 +14,6 @@ enum SettingsKey<T> {
   themeColorfulInterface<bool>(),
 
   // Image
-  imagePreferRemote<bool>(),
   imageLoadOriginal<bool>(),
 
   // Viewer
@@ -76,6 +74,10 @@ enum SettingsKey<T> {
   cleanupCutoffDaysAgo<int>(),
   cleanupDefaultsInitialized<bool>(),
   cleanupEditExplained<bool>(),
+  cleanupOfflinePreviews<bool>(),
+  cleanupOptimize<bool>(),
+  cleanupOptimizeReminder<OptimizeReminder>(codec: EnumCodec(OptimizeReminder.values)),
+  cleanupOptimizeMinimumMb<int>(),
 
   // Share
   shareLocation<bool>(),
@@ -90,10 +92,7 @@ enum SettingsKey<T> {
   slideshowDirection<SlideshowDirection>(codec: EnumCodec(SlideshowDirection.values)),
 
   // Server
-  supportedFileExtensions<Set<String>?>(codec: SetCodec(PrimitiveCodec.string)),
-
-  // Feature message
-  featureMessageSeenRelease<SemVer>(codec: SemVerCodec());
+  supportedFileExtensions<Set<String>?>(codec: SetCodec(PrimitiveCodec.string));
 
   final ValueCodec<T>? _codecOverride;
 

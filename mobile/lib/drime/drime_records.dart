@@ -35,9 +35,13 @@ class DrimeHidden {
       }
       newest = max(newest, copy.written);
       for (final mark in marks.whereType<Map>()) {
-        final flag = (hidden: mark['h'] != false, at: (mark['t'] as num?)?.toDouble() ?? 0);
-        final hash = mark['s'] as String?;
-        _add((mark['e'] as num).toInt(), hash, flag);
+        // (the list can be written by hand or by another app: a mark that can't be read doesn't take the others with it)
+        final (entry, at, hash) = (mark['e'], mark['t'], mark['s']);
+        if (entry is! num) {
+          continue;
+        }
+        final flag = (hidden: mark['h'] != false, at: at is num ? at.toDouble() : 0.0);
+        _add(entry.toInt(), hash is String ? hash : null, flag);
         marked.add('$hash'.toLowerCase());
       }
     }
@@ -342,19 +346,26 @@ class DrimeNotes {
     return node is Map<String, dynamic> && _value(node, 'deleted') != true ? DrimeSet._(id, node) : null;
   }
 
-  DrimeSet create(String kind, DateTime now) {
+  /// Also one that was deleted since
+  bool has(String kind, String id) => _node([kind])[id] != null;
+
+  static String _newId() {
     final random = Random.secure();
     final hex = [for (var i = 0; i < 32; i++) random.nextInt(16).toRadixString(16)];
     hex[12] = '4';
     hex[16] = '89ab'[random.nextInt(4)];
     final digits = hex.join();
-    final id = [
+    return [
       digits.substring(0, 8),
       digits.substring(8, 12),
       digits.substring(12, 16),
       digits.substring(16, 20),
       digits.substring(20),
     ].join('-');
+  }
+
+  DrimeSet create(String kind, DateTime now, {String? id}) {
+    id ??= _newId();
     _set([kind, id], 'created', now.millisecondsSinceEpoch, now);
     return DrimeSet._(id, _node([kind, id]));
   }

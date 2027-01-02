@@ -39,6 +39,10 @@ abstract class BackgroundWorkerFgHostApi {
 
   void backupEnded();
 
+  // Originals come back from Drime: like a backup somebody started, but the notification says this. It moves on with
+  // backupProgress and ends with backupEnded.
+  void restoreBegan(String title, String stopLabel);
+
   // The app was left while there is something to back up
   void backUpAfterLeaving();
 
@@ -50,6 +54,9 @@ abstract class BackgroundWorkerBgHostApi {
   // Called from the background flutter engine when it has bootstrapped and established the
   // required platform channels to notify the native side to start the background upload
   void onInitialized();
+
+  // Android only: what is being sent, for the notification of this run
+  void showProgress(String text, int done, int total);
 
   // Called from the background flutter engine to request the native side to cleanup
   void close();
@@ -68,7 +75,7 @@ enum BackgroundRun {
 
 @FlutterApi()
 abstract class BackupHoldFlutterApi {
-  // "Stop" in the notification of the backup that goes on after the app was left
+  // The button in the notification of what goes on after the app was left
   void onStop();
 }
 

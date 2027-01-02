@@ -5,8 +5,23 @@ import 'package:immich_mobile/extensions/network_capability_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/platform/background_worker_api.g.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
+import 'package:immich_mobile/platform/smart_api.g.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/restore.provider.dart';
+import 'package:logging/logging.dart';
+
+/// Whether battery saver is on. Nothing is sent in the background then, as in Low Power Mode on the iPhone; with the app
+/// open the backup runs.
+final batterySaverProvider = Provider<Future<bool> Function()>(
+  (_) => () async {
+    try {
+      return (await SmartApi().phoneState()).isSaving;
+    } catch (error, stack) {
+      Logger('BackupGate').warning('The phone does not say whether battery saver is on', error, stack);
+      return false;
+    }
+  },
+);
 
 /// What the backup waits for
 enum BackupWait { paused, restore, connection, charger, wifi }

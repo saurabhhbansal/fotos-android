@@ -27,7 +27,7 @@ import 'package:immich_mobile/presentation/actions/share.action.dart';
 import 'package:immich_mobile/presentation/actions/share_link.action.dart';
 import 'package:immich_mobile/presentation/actions/similar_photos.action.dart';
 import 'package:immich_mobile/presentation/actions/slideshow.action.dart';
-import 'package:immich_mobile/presentation/actions/stack.action.dart';
+import 'package:immich_mobile/presentation/actions/unstack.action.dart';
 import 'package:immich_mobile/presentation/actions/upload.action.dart';
 import 'package:immich_mobile/presentation/widgets/action_buttons/base_action_button.widget.dart';
 import 'package:immich_mobile/routing/router.dart';
@@ -119,7 +119,8 @@ enum ActionButtonType {
             !context.isInLockedView && //
             context.currentAlbum != null,
       ActionButtonType.setAlbumCover =>
-        !context.isInLockedView && //
+        context.canEditAlbum && //
+            !context.isInLockedView && //
             context.currentAlbum != null && //
             !SharedAlbums.isId(context.currentAlbum!.id) &&
             context.selectedCount == 1,
@@ -183,7 +184,7 @@ enum ActionButtonType {
       ActionButtonType.setAlbumCover => ActionMenuItem(
         action: SetAlbumCoverAction(source: context.source, albumId: context.currentAlbum!.id),
       ),
-      ActionButtonType.unstack => ActionMenuItem(action: StackAction(source: context.source)),
+      ActionButtonType.unstack => ActionMenuItem(action: UnstackAction(source: context.source)),
       ActionButtonType.openInBrowser => ActionMenuItem(
         action: OpenInBrowserAction(remoteId: context.asset.remoteId!, origin: context.timelineOrigin),
       ),

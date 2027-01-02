@@ -8,8 +8,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline.state.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline_drag_region.dart';
-import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/timeline_read_only.provider.dart';
 import 'package:immich_mobile/providers/timeline/multiselect.provider.dart';
 
 /// Listens to long hold drags on a timeline [ScrollView] and handles multi-select scenarios with automated scrolling
@@ -97,16 +97,16 @@ class _TimelineDragSelectionState extends ConsumerState<TimelineDragSelection> {
 
   @override
   Widget build(BuildContext context) {
-    final isReadonlyModeEnabled = ref.watch(readonlyModeProvider);
+    final isReadOnly = ref.watch(timelineReadOnlyProvider);
 
     return TimelineDragRegion(
-      onStart: !isReadonlyModeEnabled ? _setDragStartIndex : null,
+      onStart: !isReadOnly ? _setDragStartIndex : null,
       onAssetEnter: _handleDragAssetEnter,
-      onEnd: !isReadonlyModeEnabled ? _stopDrag : null,
+      onEnd: !isReadOnly ? _stopDrag : null,
       onScroll: (direction) => unawaited(_dragScroll(direction)),
       onScrollStart: () {
         // Minimize the bottom sheet when drag selection starts
-        // TODO(agg23): When isReadonlyModeEnabled, onEnd has not been set, so there is never a trailing setScrolling(false), sticking to isInteracting until the next interaction
+        // TODO(agg23): When isReadOnly, onEnd has not been set, so there is never a trailing setScrolling(false), sticking to isInteracting until the next interaction
         ref.read(timelineStateProvider.notifier).setScrolling(true);
       },
       child: widget.builder(_scrollPhysics),

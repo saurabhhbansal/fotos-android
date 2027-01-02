@@ -3,12 +3,14 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
+import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/asset_viewer/asset_viewer.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/current_album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/remote_album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/setting.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/providers/routes.provider.dart';
+import 'package:immich_mobile/providers/test_version.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/utils/action_button.utils.dart';
 import 'package:immich_ui/immich_ui.dart';
@@ -32,7 +34,8 @@ class ViewerKebabMenu extends ConsumerWidget {
     final currentAlbum = ref.watch(currentRemoteAlbumProvider);
     final canEditAlbum =
         currentAlbum != null && (ref.watch(canEditAlbumProvider(currentAlbum.id)).valueOrNull ?? false);
-    final advancedTroubleshooting = ref.watch(settingsProvider.notifier).get(.advancedTroubleshooting);
+    final isTestVersion = ref.watch(isTestVersionProvider).valueOrNull ?? false;
+    final advancedTroubleshooting = isTestVersion && ref.watch(settingsProvider.notifier).get(.advancedTroubleshooting);
 
     final isExcludedFromTimeline = ref.watch(isExcludedFromTimelineProvider(asset)).valueOrNull ?? false;
 
@@ -77,6 +80,7 @@ class ViewerKebabMenu extends ConsumerWidget {
       ],
       builder: (context, controller, child) {
         return IconButton(
+          tooltip: context.t.more,
           icon: const Icon(Icons.more_vert_rounded),
           onPressed: () => controller.isOpen ? controller.close() : controller.open(),
         );

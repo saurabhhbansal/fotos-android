@@ -5,8 +5,8 @@ import 'dart:ui' as ui;
 import 'package:async/async.dart';
 import 'package:flutter/widgets.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/services/small_copy_index.dart';
 import 'package:immich_mobile/infrastructure/loaders/image_request.dart';
-import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/presentation/widgets/images/local_image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/images/remote_image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/constants.dart';
@@ -219,6 +219,8 @@ ImageProvider getFullImageProvider(
       isAnimated: asset.isAnimatedImage,
       edited: edited,
       thumbnailSize: remoteThumbnailSize,
+      smallCopy: _smallCopyOf(asset),
+      isSharp: isSharp && asset.isImage && !asset.isAnimatedImage,
     );
   }
 
@@ -240,12 +242,23 @@ ImageProvider? getThumbnailImageProvider(
 
   final assetId = asset is RemoteAsset ? asset.id : (asset as LocalAsset).remoteId;
   final thumbhash = asset is RemoteAsset ? asset.thumbHash ?? "" : "";
-  return assetId != null
-      ? RemoteImageProvider.thumbnail(assetId: assetId, thumbhash: thumbhash, edited: edited, decodeSize: remoteSize)
-      : null;
+  if (assetId == null) {
+    return null;
+  }
+  final copy = _smallCopyOf(asset);
+  return RemoteImageProvider.thumbnail(
+    assetId: assetId,
+    thumbhash: thumbhash,
+    edited: edited,
+    decodeSize: remoteSize,
+    smallCopy: copy == null ? null : (id: copy, size: size),
+  );
 }
 
-bool _shouldUseLocalAsset(BaseAsset asset) =>
-    asset.hasLocal &&
-    (!asset.hasRemote || !SettingsRepository.instance.appConfig.image.preferRemote) &&
-    !asset.isEdited;
+/// The small copy on this phone that shows [asset], which is only in Drime. None for an edited one, whose copy may show
+/// it as it was.
+String? _smallCopyOf(BaseAsset asset) =>
+    asset is RemoteAsset && asset.isImage && !asset.isEdited ? SmallCopyIndex.instance.of(asset.id) : null;
+
+/// A photo that is on the phone is read from there, unless it was edited in the app.
+bool _shouldUseLocalAsset(BaseAsset asset) => asset.hasLocal && !asset.isEdited;

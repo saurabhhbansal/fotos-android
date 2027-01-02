@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
@@ -12,6 +11,7 @@ import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
+import 'package:immich_mobile/drime/drime_sign_in.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -20,12 +20,12 @@ import 'package:immich_mobile/infrastructure/repositories/settings.repository.da
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
-import 'package:immich_mobile/providers/feature_message.provider.dart';
 import 'package:immich_mobile/providers/gallery_permission.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/phone_upkeep.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/providers/view_intent/view_intent_handler.provider.dart';
 import 'package:immich_mobile/providers/websocket.provider.dart';
+import 'package:immich_mobile/providers/whats_new.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/services/share_inbox.dart';
 import 'package:immich_mobile/utils/provider_utils.dart';
@@ -83,6 +83,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     });
     // the person who was signed in before, if somebody was
     ref.invalidate(currentUserProvider);
+    final (notOpened, failed) = (context.t.drime_sign_in_page_not_opened, context.t.drime_sign_in_failed);
     String? problem;
     var isOther = false;
     try {
@@ -92,10 +93,10 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
       isOther = error.status == DrimeOAuth.otherAccount;
     } on PlatformException catch (error) {
       // the person closed the page
-      problem = error.code == 'CANCELED' ? null : 'The sign-in page could not be opened.';
+      problem = error.code == 'CANCELED' ? null : notOpened;
     } catch (error, stack) {
       _log.severe('Sign-in failed', error, stack);
-      problem = 'The sign-in did not work. Please try again.';
+      problem = failed;
     }
     if (mounted) {
       setState(() {
@@ -106,20 +107,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     }
   }
 
-  Future<void> _browser({int attempt = 0}) async {
-    final start = await _drime.call('sign-in', {'attempt': attempt});
-    await FlutterWebAuth2.authenticate(url: start['url'] as String, callbackUrlScheme: DrimeOAuth.doneScheme);
-    final Map<String, dynamic> answer;
-    try {
-      answer = await _drime.call('sign-in/finish', {'isEmpty': _isEmpty});
-    } on DrimeException catch (error) {
-      if (error.message == 'invalid_scope' && attempt + 1 < DrimeOAuth.attempts.length) {
-        return _browser(attempt: attempt + 1);
-      }
-      rethrow;
-    }
-    await _goOn(answer);
-  }
+  Future<void> _browser() async => _goOn(await signInWithDrime(_drime, isEmpty: _isEmpty));
 
   Future<void> _useToken() async {
     final answer = await _drime.call('token', {'token': _token.text, 'isEmpty': _isEmpty});
@@ -205,9 +193,14 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
       return;
     }
     ref.read(websocketProvider.notifier).connect();
-    unawaited(ref.read(featureMessageServiceProvider).markSeen());
     // asked once
     final needsConsent = !SettingsRepository.instance.appConfig.backup.decided;
+    if (needsConsent) {
+      await ref.read(whatsNewServiceProvider).welcomeNewcomer();
+      if (!mounted) {
+        return;
+      }
+    }
     final navigator = context.router.root.navigatorKey.currentState;
     unawaited(context.router.replaceAll([const TabShellRoute(), if (needsConsent) const BackupConsentRoute()]));
     if (!needsConsent && navigator != null) {
@@ -292,7 +285,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
 
   List<Widget> _signIn(BuildContext context) => [
     Text(
-      widget.isReconnect ? context.t.reconnect_drime_description : 'Your photos, backed up to your own Drime.',
+      widget.isReconnect ? context.t.reconnect_drime_description : context.t.drime_sign_in_intro,
       textAlign: TextAlign.center,
       style: context.textTheme.bodyLarge?.copyWith(color: context.colorScheme.onSurfaceVariant),
     ),
@@ -304,20 +297,23 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
         obscureText: true,
         autocorrect: false,
         enableSuggestions: false,
-        decoration: const InputDecoration(
-          labelText: 'Access token',
-          helperText: 'Create one in Drime: Settings → Developers',
+        decoration: InputDecoration(
+          labelText: context.t.drime_sign_in_access_token,
+          helperText: context.t.drime_sign_in_access_token_help,
           helperMaxLines: 2,
-          border: OutlineInputBorder(),
+          border: const OutlineInputBorder(),
         ),
         onSubmitted: (_) => unawaited(_run(_useToken)),
       ),
-      FilledButton(onPressed: _busy ? null : () => unawaited(_run(_useToken)), child: const Text('Connect')),
+      FilledButton(
+        onPressed: _busy ? null : () => unawaited(_run(_useToken)),
+        child: Text(context.t.drime_sign_in_connect),
+      ),
     ] else
       FilledButton(
         style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
         onPressed: _busy ? null : () => unawaited(_run(_browser)),
-        child: const Text('Sign in with Drime'),
+        child: Text(context.t.drime_sign_in_browser),
       ),
     TextButton(
       onPressed: _busy
@@ -326,7 +322,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
               _byToken = !_byToken;
               _problem = null;
             }),
-      child: Text(_byToken ? 'Sign in with Drime instead' : 'Use an access token'),
+      child: Text(_byToken ? context.t.drime_sign_in_use_browser : context.t.drime_sign_in_use_token),
     ),
     if (!widget.isReconnect) ...[
       if (ref.watch(waitingSharesProvider) case final waiting when waiting > 0)

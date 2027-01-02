@@ -5,7 +5,13 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/domain/services/app_hold.service.dart';
+import 'package:immich_mobile/domain/services/background_worker.service.dart';
+import 'package:immich_mobile/domain/services/restore_notice.service.dart';
 import 'package:immich_mobile/drime/restore_originals.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _Worker extends Mock implements BackgroundWorkerFgService {}
 
 class _Place implements RestorePlace {
   final files = <String, List<int>>{};
@@ -41,6 +47,7 @@ class _Place implements RestorePlace {
     int day = 1,
     bool isHashed = true,
     String? album,
+    List<int>? motion,
   }) {
     final id = 'item-${items.length}';
     files[id] = data;
@@ -53,7 +60,13 @@ class _Place implements RestorePlace {
       sha256: isHashed ? '${sha256.convert(data)}' : null,
       isEdited: false,
       album: album,
+      motion: motion == null
+          ? null
+          : (id: '$id-motion', name: '$name.mov', size: motion.length, sha256: '${sha256.convert(motion)}'),
     ));
+    if (motion != null) {
+      files['$id-motion'] = motion;
+    }
     return id;
   }
 
@@ -179,6 +192,32 @@ void main() {
     expect(Directory('${directory.path}/parts').listSync(), isEmpty);
   });
 
+  test('a Live Photo comes back with its video, and counts once', () async {
+    place.add('IMG_1.heic', [1, 2], motion: [3, 4, 5]);
+    expect((await restore.overview()).devices, {'Galaxy S25': (count: 1, bytes: 5)});
+    await restore.start({'Galaxy S25'});
+    expect(place.phone.values, unorderedEquals([[1, 2], [3, 4, 5]]));
+    expect((restore.state.done, restore.state.doneBytes, restore.failed), (1, 5, 0));
+  });
+
+  test('a Live Photo whose video does not come is not brought at all, and comes whole the next time', () async {
+    final id = place.add('IMG_1.heic', [1, 2], motion: [3, 4, 5]);
+    place.damaged.add('$id-motion');
+    await restore.start({'Galaxy S25'});
+    expect(place.phone, isEmpty);
+    expect((restore.state.done, restore.failed), (0, 1));
+    place.damaged.clear();
+    await restore.retry();
+    expect(place.phone, hasLength(2));
+  });
+
+  test('a video that is on the phone already does not come twice', () async {
+    place.phone['here'] = [3];
+    final id = place.add('IMG_1.heic', [1], motion: [3]);
+    expect(await restore.bring({id}), (saved: 1, failed: 0, isShort: false));
+    expect(place.phone.values, unorderedEquals([[3], [1]]));
+  });
+
   test('what came back is not counted as missing before the app has read it', () async {
     final id = place.add('a.jpg', [1]);
     place.add('other.jpg', [2], device: 'iPhone');
@@ -281,6 +320,52 @@ void main() {
     place.isOnline = true;
     await restore.kick();
     expect((restore.state.done, restore.state.isActive), (1, false));
+  });
+
+  test('keeps the app going while it runs or waits, with a button in the notification that pauses', () async {
+    final phone = _Worker();
+    when(
+      () => phone.restoreBegan(
+        title: any(named: 'title'),
+        stopLabel: any(named: 'stopLabel'),
+      ),
+    ).thenAnswer((_) async {});
+    when(
+      () => phone.backupProgress(
+        any(),
+        done: any(named: 'done'),
+        total: any(named: 'total'),
+      ),
+    ).thenAnswer((_) async {});
+    when(phone.backupEnded).thenAnswer((_) async {});
+    final hold = AppHold(phone);
+    final notice = RestoreNotice(hold);
+    restore.changed = () => notice.follow(restore);
+    place
+      ..add('a.jpg', [1])
+      ..isWifi = false;
+
+    await restore.start({'Galaxy S25'});
+    await pumpEventQueue();
+    expect(restore.goesOn, isTrue);
+    verify(
+      () => phone.restoreBegan(
+        title: any(named: 'title'),
+        stopLabel: any(named: 'stopLabel'),
+      ),
+    ).called(1);
+    verifyNever(phone.backupEnded);
+
+    hold.onStop();
+    await pumpEventQueue();
+    expect((restore.state.isPaused, restore.goesOn), (true, false));
+    verify(phone.backupEnded).called(1);
+
+    place.isWifi = true;
+    await restore.resume();
+    await pumpEventQueue();
+    expect((restore.state.isActive, restore.goesOn), (false, false));
+    verify(phone.backupEnded).called(1);
   });
 
   test('what this app took off the phone comes back without choosing a folder, and only that', () async {

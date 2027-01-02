@@ -13,6 +13,7 @@ import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/remote_album.service.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/domain/services/sync_stream.service.dart';
+import 'package:immich_mobile/drime/agents/agent_catalog.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_details.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
@@ -73,6 +74,7 @@ void main() {
   var mayErase = false;
   var isFree = false;
   Future<Uint8List?> Function(Uri video)? videoPicture;
+  Future<bool> Function(String original, String path, int edge)? shrink;
   Future<bool> Function(({String? localId, String? path}) original, EditRecipe recipe, String path)? edit;
   FakeLooker? looker;
   bool? mayFindPeople = true;
@@ -97,14 +99,17 @@ void main() {
         deviceId: () async => deviceId ?? 'this-phone',
         phoneDates: () => phoneDates,
         directory: directory,
+        largeFile: 2000,
         now: () => now,
       ),
       secret: 'secret',
       directory: directory,
       heartbeat: heartbeat,
+      retryPause: Duration.zero,
       places: places,
       isFree: () async => isFree,
       videoPicture: (video) async => videoPicture?.call(video),
+      shrink: (original, path, edge) async => shrink?.call(original, path, edge) ?? false,
       edit: (original, recipe, path) async => edit?.call(original, recipe, path) ?? false,
       smart: looker == null
           ? null
@@ -294,6 +299,24 @@ void main() {
       expect((await api.serverInfoApi.getStorage())?.diskSizeRaw, 1 << 40);
     });
 
+    test('a connection that is lost while the code is traded costs no new sign-in', () async {
+      Future<http.Response> signIn(int drops) async {
+        store.tokens = null;
+        final url = Uri.parse(jsonDecode((await client.post(uri('/api/drime/sign-in'))).body)['url'] as String);
+        drime.challenge = url.queryParameters['code_challenge'];
+        drime.drops['/oauth/token'] = drops;
+        await browser({'state': url.queryParameters['state']!, 'code': 'good'});
+        return client.post(uri('/api/drime/sign-in/finish'));
+      }
+
+      expect((await signIn(2)).statusCode, 200);
+      expect(store.tokens?.access, drime.access);
+      expect(drime.asked('/oauth/token'), 3);
+
+      expect((await signIn(3)).statusCode, 502);
+      expect(drime.asked('/oauth/token'), 6);
+    });
+
     test('declined', () async {
       final url = Uri.parse(jsonDecode((await client.post(uri('/api/drime/sign-in'))).body)['url'] as String);
       await browser({'state': url.queryParameters['state']!, 'error': 'access_denied'});
@@ -384,6 +407,39 @@ void main() {
       expect(answer.statusCode, DrimeOAuth.otherAccount);
       expect(store.tokens, isNull);
       expect(server.library.items, isNotEmpty);
+    });
+
+    test('the account page hears what Drime has, and nothing where that is not known', () async {
+      Future<Map> account() async => jsonDecode((await client.post(uri('/api/drime/account'))).body) as Map;
+      final folder = drime.folder('iPhone', drime.folder('Camera uploads'));
+      drime.file('a.jpg', folder, [1, 2, 3]);
+      drime.file('elsewhere.jpg', drime.folder('Holiday'), [1]);
+      await syncNow();
+
+      expect(await account(), {
+        'isToken': false,
+        'mayReadStorage': true,
+        'used': 1024,
+        'total': 1 << 40,
+        'photoBytes': 3,
+      });
+
+      // a sign-in that may not ask for the storage
+      store.tokens = DrimeTokens(
+        access: drime.access,
+        refresh: drime.refresh,
+        expires: DateTime.now().add(const Duration(hours: 1)),
+        scope: 'files.write folders.write',
+      );
+      await server.stop();
+      await startServer();
+      expect(await account(), {
+        'isToken': false,
+        'mayReadStorage': false,
+        'used': null,
+        'total': null,
+        'photoBytes': 3,
+      });
     });
 
     group('that Drime has ended', () {
@@ -835,6 +891,60 @@ void main() {
       expect(assets['IMG_8.MOV'].visibility, AssetVisibility.timeline);
     });
 
+    test('what the app could not store is sent again, and only that', () async {
+      final first = drime.file('IMG_1.jpg', iPhone, [1]);
+      drime.file('IMG_2.jpg', iPhone, [2]);
+      await syncNow();
+
+      /// What a sync sends about photos, as "type number", and confirms it but for [failing]
+      Future<List<String>> stream({String? failing}) async {
+        final response = await client.post(uri('/api/sync/stream'), body: jsonEncode({'types': <String>[]}));
+        final lines = [
+          for (final line in const LineSplitter().convert(response.body)) jsonDecode(line) as Map<String, dynamic>,
+        ];
+        await client.post(
+          uri('/api/sync/ack'),
+          body: jsonEncode({
+            'acks': [?failing, lines.last['ack']],
+          }),
+        );
+        return [
+          for (final line in lines)
+            if ('${line['type']}'.startsWith('Asset'))
+              '${line['type']} ${(line['data'] as Map)['id'] ?? (line['data'] as Map)['assetId']}',
+        ];
+      }
+
+      final id = DrimeServer.assetId(first.id);
+      expect(await stream(), isEmpty);
+      await stream(failing: 'Failed|$id');
+      expect(await stream(), unorderedEquals(['AssetV2 $id', 'AssetExifV1 $id']));
+      expect(await stream(), isEmpty);
+
+      // also the news that one is gone
+      drime.files.remove(first.id);
+      await server.library.refresh(force: true);
+      expect(await stream(failing: 'Failed|$id'), ['AssetDeleteV1 $id']);
+      expect(await stream(), ['AssetDeleteV1 $id']);
+      expect(await stream(), isEmpty);
+    });
+
+    test('Restore Originals takes a Live Photo as one, with its video', () async {
+      final taken = DateTime.utc(2025);
+      drime.file('IMG_7.HEIC', iPhone, [1], taken: taken);
+      final motion = drime.file('IMG_7.MOV', iPhone, [2, 3], mime: 'video/quicktime', taken: taken);
+      await syncNow();
+      final reply = jsonDecode((await client.post(uri('/api/drime/originals'))).body) as Map;
+      final item = (reply['items'] as List).single as Map;
+      expect(item['name'], 'IMG_7.HEIC');
+      expect(item['motion'], {
+        'id': DrimeServer.assetId(motion.id),
+        'name': 'IMG_7.MOV',
+        'size': 2,
+        'sha256': motion.sha,
+      });
+    });
+
     test('a video of any kind is the motion of a photo with its name and time, a long or later one is not', () async {
       final taken = DateTime.utc(2025);
       drime.file('IMG_7.HEIC', iPhone, [1], taken: taken);
@@ -925,6 +1035,39 @@ void main() {
       photo.pictureVersion = 2;
       final small = await client.get(uri('/api/assets/${DrimeServer.assetId(photo.id)}/thumbnail?size=thumbnail'));
       expect(small.body, 'small a.jpg');
+    });
+
+    test('small pictures kept for offline are shown without Drime, until they are removed', () async {
+      shrink = (original, path, edge) async {
+        await File(path).writeAsString('shrunk to $edge');
+        return true;
+      };
+      final photo = drime.file('a.jpg', iPhone, [1], pictured: true);
+      final plain = drime.file('b.png', iPhone, [7, 8], mime: 'image/png');
+      await syncNow();
+      final ids = [
+        for (final file in [photo, plain]) DrimeServer.assetId(file.id),
+      ];
+      Future<Map<String, dynamic>> offline(Map<String, Object> what) async {
+        final reply = await client.post(uri('/api/drime/offline'), body: jsonEncode({'ids': ids, ...what}));
+        return jsonDecode(reply.body) as Map<String, dynamic>;
+      }
+
+      expect((await offline({}))['ids'], isEmpty);
+      final kept = await offline({'keep': true});
+      expect(kept['ids'], ids);
+      expect(kept['bytes'], 'small a.jpg'.length + 'shrunk to 320'.length);
+
+      drime.failures['thumbs/${photo.id}/1'] = [503];
+      final before = (drime.calls.length, drime.downloads);
+      Future<String> small(FakeFile file) async =>
+          (await client.get(uri('/api/assets/${DrimeServer.assetId(file.id)}/thumbnail?size=thumbnail'))).body;
+      expect(await small(photo), 'small a.jpg');
+      expect(await small(plain), 'shrunk to 320');
+      expect((drime.calls.length, drime.downloads), before);
+
+      final cleared = await offline({'clear': true});
+      expect(cleared, {'ids': <Object>[], 'bytes': 0});
     });
   });
 
@@ -1681,31 +1824,109 @@ void main() {
       expect((await appAssets())['a.jpg'].visibility, AssetVisibility.locked);
     });
 
+    test('the large view of a photo is a preview that is made once and kept', () async {
+      final large = drime.file('large.jpg', iPhone, bytes(2 << 20));
+      final small = drime.file('small.jpg', iPhone, bytes(3000));
+      final unreadable = drime.file('unreadable.dng', iPhone, bytes((2 << 20) + 1));
+      await syncNow();
+      var made = 0;
+      shrink = (original, path, edge) async {
+        made++;
+        if (File(original).lengthSync() != 2 << 20) {
+          return false;
+        }
+        await File(path).writeAsBytes([edge >> 8, edge & 255]);
+        return true;
+      };
+      Future<http.Response> view(FakeFile file, [String size = 'preview']) =>
+          client.get(uri('/api/assets/${id(file)}/thumbnail?size=$size'));
+
+      for (var i = 0; i < 2; i++) {
+        final preview = await view(large);
+        expect(preview.bodyBytes, [8, 0]);
+        expect(preview.headers['cache-control'], 'no-store');
+      }
+      expect((made, drime.downloads), (1, 1));
+
+      final whole = await view(large, 'fullsize');
+      expect(whole.bodyBytes, large.data);
+      // and it stays out of the app's cache, which the small pictures share
+      expect(whole.headers['cache-control'], isNot(contains('max-age')));
+
+      expect((await view(small)).bodyBytes, small.data);
+      expect(made, 1);
+
+      // what no picture can be made of is shown as it is, and asked for once only
+      for (var i = 0; i < 2; i++) {
+        expect((await view(unreadable)).bodyBytes, unreadable.data);
+      }
+      expect(made, 2);
+    });
+
+    Future<Set<String>> prove(Map<String, String> paths, {bool readBack = false}) async {
+      final response = await client.post(
+        uri('/api/drime/prove'),
+        body: jsonEncode({'files': paths, 'readBack': readBack}),
+      );
+      return {
+        for (final line in const LineSplitter().convert(response.body))
+          if (jsonDecode(line) case {'id': final String id, 'proven': true}) id,
+      };
+    }
+
     test('a file of this phone is proven only when Drime holds exactly that', () async {
       final same = drime.file('same.jpg', iPhone, [1, 2, 3]);
       final other = drime.file('other.jpg', iPhone, [1, 2, 4]);
       final trashed = drime.file('trashed.jpg', iPhone, [5]);
-      final large = drime.file('large.mp4', iPhone, bytes(3000), mime: 'video/mp4');
       await syncNow();
       trashed.trashed = true;
-      drime.failures['file-entries/${large.id}/verify-integrity'] = [504, 504];
-      final response = await client.post(
-        uri('/api/drime/prove'),
-        body: jsonEncode({
-          'files': {
-            id(same): phoneFile('1', [1, 2, 3]).path,
-            id(other): phoneFile('2', [1, 2, 3]).path,
-            id(trashed): phoneFile('3', [5]).path,
-            id(large): phoneFile('4', bytes(3000)).path,
-            DrimeServer.assetId(1): phoneFile('5', [1]).path,
-          },
-        }),
-      );
-      final proven = {
-        for (final line in const LineSplitter().convert(response.body))
-          if (jsonDecode(line) case {'id': final String id, 'proven': true}) id,
-      };
-      expect(proven, {id(same), id(large)});
+
+      final proven = await prove({
+        id(same): phoneFile('1', [1, 2, 3]).path,
+        id(other): phoneFile('2', [1, 2, 3]).path,
+        id(trashed): phoneFile('3', [5]).path,
+        DrimeServer.assetId(1): phoneFile('5', [1]).path,
+      });
+
+      expect(proven, {id(same)});
+    });
+
+    test('a large file is compared with the checksum of the storage, without loading it', () async {
+      final whole = drime.file('whole.mp4', iPhone, bytes(3000), mime: 'video/mp4');
+      final inParts = drime.file('parts.mp4', iPhone, bytes(3001), mime: 'video/mp4')
+        ..storedAs = '${md5.convert(md5.convert(bytes(3001)).bytes)}-1';
+      final other = drime.file('other.mp4', iPhone, bytes(3002), mime: 'video/mp4');
+      await syncNow();
+      // Drime gives up on all of them, if it is asked
+      for (final file in [whole, inParts, other]) {
+        drime.failures['file-entries/${file.id}/verify-integrity'] = [504, 504];
+      }
+
+      final proven = await prove({
+        id(whole): phoneFile('1', bytes(3000)).path,
+        id(inParts): phoneFile('2', bytes(3001)).path,
+        id(other): phoneFile('3', Uint8List(3002)).path,
+      });
+
+      expect(proven, {id(whole), id(inParts)});
+      expect(drime.downloads, 0);
+    });
+
+    test('a large file that can\'t be checked is loaded only on Wi-Fi and for Hide', () async {
+      final large = drime.file('large.mp4', iPhone, bytes(3000), mime: 'video/mp4')..summed = false;
+      await syncNow();
+      final paths = {id(large): phoneFile('1', bytes(3000)).path};
+      Future<Set<String>> ask({required bool readBack, required bool onWifi}) {
+        isFree = onWifi;
+        drime.failures['file-entries/${large.id}/verify-integrity'] = [504, 504];
+        return prove(paths, readBack: readBack);
+      }
+
+      expect(await ask(readBack: false, onWifi: true), isEmpty);
+      expect(await ask(readBack: true, onWifi: false), isEmpty);
+      final before = drime.downloads;
+      expect(await ask(readBack: true, onWifi: true), {id(large)});
+      expect(drime.downloads, greaterThan(before));
     });
 
     test('asked right before the removal, only what Drime holds at that moment is named', () async {
@@ -1726,6 +1947,9 @@ void main() {
         return (response.statusCode, (jsonDecode(response.body) as Map)['ids']);
       }
 
+      // Drime keeps no hash of it and is too slow to make one: the checksum it was proven with counts
+      expect(await prove({id(large): phoneFile('large', bytes(3000)).path}), {id(large)});
+
       // the app has just read the trash: it is asked for again all the same
       expect(await server.library.isTrashed(trashed.id), isFalse);
       trashed.trashed = true;
@@ -1733,6 +1957,12 @@ void main() {
       drime.broken.add(broken.id);
       drime.failures['file-entries/${large.id}/verify-integrity'] = [504, 504];
       expect((await ask()).$2, unorderedEquals([id(there), id(unhashed), id(large)]));
+      expect(drime.downloads, 0);
+
+      // what the storage holds is something else by now
+      large.storedAs = '${md5.convert([0])}';
+      drime.failures['file-entries/${large.id}/verify-integrity'] = [504, 504];
+      expect((await ask()).$2, unorderedEquals([id(there), id(unhashed)]));
 
       drime.failures['drive/file-entries'] = [403];
       expect((await ask()).$1, 403);
@@ -2160,6 +2390,49 @@ void main() {
       // the next start knows it before Drime was asked
       final kept = jsonDecode(File('${directory.path}/shared-albums.json').readAsStringSync()) as Map<String, dynamic>;
       expect(SharedAlbum.fromJson((kept['albums'] as List).single as Map<String, dynamic>).isSynced, isTrue);
+    });
+
+    test('an own album and one of somebody else can be pinned, and stay pinned after a restart', () async {
+      final own = await album([
+        drime.file('a.jpg', phone, [1], taken: taken),
+      ]);
+      final folder = drime.folder('Goa', drime.folder('Synced Albums', drime.folder('Fotos')));
+      final photo = drime.file('b.jpg', folder, [2], taken: taken);
+      final notes = {
+        'version': 1,
+        'id': 'x',
+        'localID': 'y',
+        'title': 'Goa',
+        'everything': true,
+        'items': [
+          {'lid': '1', 'taken': 0, 'video': false, 'chosen': true, 'offset': 0, 'entry': photo.id},
+        ],
+      };
+      drime.file('fotos-album-sync.json', folder, utf8.encode(jsonEncode(notes)), mime: 'application/json');
+      Future<void> read() async {
+        await syncNow();
+        await server.shared.refresh(force: true);
+        await syncNow();
+      }
+
+      Future<Map<String, bool>> pins() async => {
+        for (final row in await ctx.db.select(ctx.db.remoteAlbumEntity).get()) row.id: row.isPinned,
+      };
+
+      await read();
+      final synced = (await pins()).keys.singleWhere((id) => id != own);
+
+      for (final id in [own, synced]) {
+        await api.albumsApi.updateAlbumInfo(id, UpdateAlbumDto(isPinned: const Optional.present(true)));
+      }
+      await server.stop();
+      await startServer();
+      await read();
+      expect(await pins(), {own: true, synced: true});
+
+      await api.albumsApi.updateAlbumInfo(synced, UpdateAlbumDto(isPinned: const Optional.present(false)));
+      await read();
+      expect(await pins(), {own: true, synced: false});
     });
 
     test('an album of the library is copied by Drime and shared, and is in no timeline', () async {
@@ -2713,6 +2986,27 @@ void main() {
       expect(await original('?edited=true'), photo.data);
     });
 
+    test('assistants get the edited picture, and hear while it is not there yet', () async {
+      Future<Map<String, dynamic>> files() async {
+        final catalog = (await server.agentHost.catalog(const AgentSharing(originals: true), {}))!;
+        final draft = catalog.shard(catalog.slices.single, const {})['files']!;
+        return (jsonDecode(utf8.decode(draft.json))['files'] as Map)['p${photo.id}'] as Map<String, dynamic>;
+      }
+
+      await call({'id': id(), 'recipe': recipe.toJson()});
+      await sent(1);
+      expect((await files())['current']['hash'], pictures().single.key);
+      expect((await files()).containsKey('stale'), isFalse);
+
+      // another edit, whose picture is not in Drime
+      final entry = server.library.entry(photo.id)!;
+      await server.library.edit(
+        (now) => server.library.notes.setPhoto(entry, 'edits', const EditRecipe(rotation: 180).toJson(), now),
+      );
+      expect((await files()).containsKey('current'), isFalse);
+      expect((await files())['stale'], isTrue);
+    });
+
     test('the edited picture is a file in Drime, but no second photo', () async {
       photo = drime.file('IMG_1.HEIC', drime.folder('Galaxy S25', root), bytes(300, 2));
       await device('look');
@@ -2885,6 +3179,25 @@ void main() {
   group('what is on the pictures', () {
     late FakeLooker eyes;
     late SmartIndex index;
+
+    PhonePhoto here(int first) => (
+      id: '$first',
+      checksum: base64Encode(sha256.convert([first, 9, 9]).bytes),
+      name: 'here$first.jpg',
+      size: 3,
+      isVideo: false,
+      taken: DateTime.utc(2026, 12, 20, first),
+      latitude: null,
+      longitude: null,
+      folder: 'Camera',
+      width: 300,
+      height: 400,
+      length: null,
+      isFavorite: false,
+      isLive: false,
+      isExcluded: false,
+      camera: null,
+    );
 
     setUp(() async {
       eyes = looker = FakeLooker();
@@ -3158,6 +3471,13 @@ void main() {
       expect(await photos('selfies'), isEmpty);
       expect(await photos('nonsense'), isEmpty);
 
+      // assistants hear the same of each photo
+      final rows = (await server.agentHost.catalog(const AgentSharing(), {}))!.rows;
+      List<String> kindsOf(String name) => rows.singleWhere((row) => row.name == name).kinds;
+      expect(kindsOf('Screenshot_1.png'), contains('screenshot'));
+      expect(kindsOf('p3.jpg'), contains('receipt'));
+      expect(kindsOf('p2.jpg'), contains('qr code'));
+
       await ask({
         'viewed': [id('p1.jpg')],
       });
@@ -3210,25 +3530,49 @@ void main() {
       expect((features?.smartSearch, features?.facialRecognition, features?.ocr), (true, true, true));
     });
 
-    test('photos that are only on the phone are found too, and not looked at again once they are backed up', () async {
-      PhonePhoto here(int first) => (
-        id: '$first',
-        checksum: base64Encode(sha256.convert([first, 9, 9]).bytes),
-        name: 'here$first.jpg',
-        size: 3,
-        isVideo: false,
-        taken: DateTime.utc(2026, 12, 20, first),
-        latitude: null,
-        longitude: null,
-        folder: 'Camera',
-        width: 300,
-        height: 400,
-        length: null,
-        isFavorite: false,
-        isLive: false,
-        isExcluded: false,
-        camera: null,
+    test('assistants see photos that are only on the phone, and are not told they are backed up', () async {
+      final host = server.agentHost;
+      Future<AgentCatalog> catalog() async => (await host.catalog(const AgentSharing(pictures: 100), {}))!;
+      Future<(Object?, Object?)> totals() async {
+        final all = await catalog();
+        final index = all.index(generation: 1, now: now, app: 'test')['totals']! as Map;
+        return (index['items'], index['backed_up']);
+      }
+
+      phone.only = [here(11)];
+      await look();
+      final name = 'l${sha256.convert([11, 9, 9])}';
+      final row = (await catalog()).rows.singleWhere((row) => row.id == name);
+      expect((row.isOnPhone, row.isBackedUp), (true, false));
+      expect(await totals(), (7, 6));
+      expect(host.visible, contains(name));
+      expect(await host.picture(name), isNotNull);
+      // nothing can be changed on it yet
+      expect((host.current(name), host.isOnlyOnPhone(name)), (null, true));
+
+      // backed up: it has the name of its file now, and the one from before still works
+      final folder = drime.files.values.firstWhere((file) => file.folder && file.name == 'iPhone');
+      final file = drime.file('here11.jpg', folder, [11, 9, 9], pictured: true)..metadata = null;
+      now = now.add(const Duration(hours: 1));
+      await look();
+      final ids = (await catalog()).rows.map((row) => row.id);
+      expect(ids, contains('p${file.id}'));
+      expect(ids, isNot(contains(name)));
+      expect(await totals(), (7, 7));
+      expect(host.visible, contains(name));
+      expect((host.current(name), host.isOnlyOnPhone(name)), ('p${file.id}', false));
+
+      await api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(
+          ids: [DrimeServer.assetId(file.id)],
+          visibility: const Optional.present(openapi.AssetVisibility.locked),
+        ),
       );
+      expect(host.visible, isNot(contains(name)));
+      expect((host.current(name), host.isOnlyOnPhone(name)), (null, false));
+    });
+
+    test('photos that are only on the phone are found too, and not looked at again once they are backed up', () async {
       eyes.pictures[11] = seen(kind: 11, faces: [seenFace(1, seed: 11)], text: ['Parking level 7']);
       eyes.pictures[12] = seen(kind: 5);
       phone.only = [here(11), here(12)];
@@ -4084,6 +4428,42 @@ void main() {
     });
 
     int read() => drime.calls.where((call) => call.contains('download')).length;
+
+    test('a motion photo of Android is known as one, and only its video is loaded to play it', () async {
+      final clip = [0, 0, 0, 16, ...'ftypmp42'.codeUnits, 0, 0, 0, 0, ...List.generate(2000, (i) => i % 251)];
+      final xmp = [
+        ...'http://ns.adobe.com/xap/1.0/'.codeUnits,
+        0,
+        ...'<x MicroVideoOffset="${clip.length}"/>'.codeUnits,
+      ];
+      final data = [
+        0xFF, 0xD8, 0xFF, 0xE1, 0, xmp.length + 2, ...xmp, 0xFF, 0xC0, 0, 11, 8, 0, 80, 0, 120, 1, 1, 0x11, 0, //
+        0xFF, 0xD9, ...List.filled(5000, 1), ...clip,
+      ];
+      final motion = drime.file('m.jpg', drime.named('iPhone').single, data, taken: DateTime.utc(2026, 6));
+      isFree = true;
+      await syncNow();
+      await server.details.run();
+      await syncNow();
+      final assets = await appAssets();
+      expect(assets['m.jpg'].livePhotoVideoId, assets['m.jpg'].id);
+      expect(assets['a.jpg'].livePhotoVideoId, isNull);
+
+      Future<http.Response> get(String what, [String? range]) =>
+          client.get(uri('/api/assets/${DrimeServer.assetId(motion.id)}/$what'), headers: {'range': ?range});
+      final all = await get('video/playback');
+      expect(all.statusCode, 200);
+      expect(all.bodyBytes, clip);
+      expect(all.headers['content-type'], 'video/mp4');
+      final part = await get('video/playback', 'bytes=100-199');
+      expect(part.statusCode, 206);
+      expect(part.bodyBytes, clip.sublist(100, 200));
+      expect(part.headers['content-range'], 'bytes 100-199/${clip.length}');
+      expect((await get('video/playback', 'bytes=2000-')).bodyBytes, clip.sublist(2000));
+      expect((await get('video/playback', 'bytes=-10')).bodyBytes, clip.sublist(clip.length - 10));
+      // the photo itself is the whole file, as it was sent
+      expect((await get('original')).bodyBytes, data);
+    });
 
     test('is not read while data costs something', () async {
       await syncNow();

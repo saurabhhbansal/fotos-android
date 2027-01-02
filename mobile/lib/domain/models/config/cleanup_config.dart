@@ -19,5 +19,15 @@ abstract class CleanupConfig with _$CleanupConfig {
 
     /// The person was told why Android asks about the original after an edit.
     @Default(false) bool editExplained,
+
+    /// Small previews of the photos that are only in Drime are kept on the phone, loaded ahead.
+    @Default(true) bool offlinePreviews,
+
+    /// Optimize Storage: photos are checked ahead of time, and their removal is offered once enough are ready.
+    @Default(false) bool optimize,
+    @Default(OptimizeReminder.inApp) OptimizeReminder optimizeReminder,
+
+    /// From how many megabytes on it is offered; a handful of photos is not worth a question.
+    @Default(500) int optimizeMinimumMb,
   }) = _CleanupConfig;
 }

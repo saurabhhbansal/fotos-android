@@ -241,6 +241,9 @@ typedef DrimeTokenPost = Future<(int, String)> Function(Map<String, String> fiel
 class DrimeTokenKeeper {
   static const margin = Duration(minutes: 5);
 
+  /// After Drime refused the app itself it is not asked again for this long: every picture would ask anew
+  static const clientPause = Duration(hours: 1);
+
   final DrimeTokenStore _store;
   final DrimeTokenPost _post;
   final DateTime Function() _now;
@@ -250,10 +253,14 @@ class DrimeTokenKeeper {
   bool _unsaved = false;
   int _epoch = 0;
   Future<DrimeTokens>? _running;
+  DateTime? _pausedUntil;
   final Set<int> _signedOut = {};
 
   /// Drime ended the sign-in.
   void Function()? ended;
+
+  /// Drime refused the app: the sign-in lasts only as long as the token there is.
+  void Function()? refused;
 
   /// A renewal was answered after this phone signed out: nobody uses these tokens.
   void Function(DrimeTokens tokens)? orphaned;
@@ -273,6 +280,14 @@ class DrimeTokenKeeper {
       await _save(_tokens);
     }
     return _tokens;
+  }
+
+  bool get _isPaused => _pausedUntil?.isAfter(_now()) ?? false;
+
+  /// Only signing in again helps: there is no sign-in, Drime ended it, or it refuses the app and the token has run out.
+  Future<bool> needsSignIn() async {
+    final tokens = await current();
+    return tokens == null || tokens.ended || _isPaused && !tokens.expires.isAfter(_now());
   }
 
   /// A token that lasts at least [life]. Without a connection the old one is still handed out while it is valid.
@@ -323,6 +338,9 @@ class DrimeTokenKeeper {
     if (running != null) {
       return running;
     }
+    if (_isPaused) {
+      throw const DrimeSignInException.client('paused');
+    }
     late final Future<DrimeTokens> renewal;
     renewal = _renew(tokens, _epoch).whenComplete(() {
       if (identical(_running, renewal)) {
@@ -357,6 +375,10 @@ class DrimeTokenKeeper {
         await _save(_tokens);
         ended?.call();
       }
+      if (error.failure == DrimeSignInFailure.client && epoch == _epoch) {
+        _pausedUntil = _now().add(clientPause);
+        refused?.call();
+      }
       rethrow;
     }
   }
@@ -377,6 +399,7 @@ class DrimeTokenKeeper {
     }
     _epoch++;
     _running = null;
+    _pausedUntil = null;
     await _store.write(tokens);
     _tokens = tokens;
     _loaded = true;

@@ -10,11 +10,9 @@ import 'package:immich_mobile/data/db/main/table/remote/asset.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/exif.dart';
 import 'package:immich_mobile/data/db/main/table/remote/exif.drift.dart';
-import 'package:immich_mobile/data/db/main/table/remote/stack.drift.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/asset_edit.model.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
-import 'package:immich_mobile/domain/models/stack.model.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.drift.dart';
 import 'package:immich_mobile/utils/datetime_helpers.dart';
@@ -46,6 +44,26 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
     });
   }
 
+  /// The photos and videos of [ownerId] that are only in Drime, the newest first: none of this phone has the same
+  /// content. Those in the locked folder are not among them.
+  Future<List<String>> getDrimeOnlyIds(String ownerId) {
+    final (remote, local) = (_db.remoteAssetEntity, _db.localAssetEntity);
+    final query = _db.selectOnly(remote)
+      ..addColumns([remote.id])
+      ..where(
+        remote.ownerId.equals(ownerId) &
+            remote.deletedAt.isNull() &
+            remote.visibility.isInValues(const [AssetVisibility.timeline, AssetVisibility.archive]) &
+            notExistsQuery(
+              _db.selectOnly(local)
+                ..addColumns([local.id])
+                ..where(local.checksum.equalsExp(remote.checksum)),
+            ),
+      )
+      ..orderBy([OrderingTerm.desc(remote.createdAt)]);
+    return query.map((row) => row.read(remote.id)!).get();
+  }
+
   Stream<RemoteAsset?> watch(String id) {
     return _assetSelectable(id).watchSingleOrNull();
   }
@@ -65,6 +83,28 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
       );
 
     return query.map((row) => row.read(_db.remoteAssetEntity.id)!).watch().map((rows) => rows.toSet());
+  }
+
+  /// Those of [ids] that are still to be seen, neither deleted nor hidden; anew with every change.
+  Stream<Set<String>> watchShown(List<String> ids) => Stream<void>.value(null)
+      .merge(_db.tableUpdates(TableUpdateQuery.onTable(_db.remoteAssetEntity)).map<void>((_) {}))
+      .asyncMapBuffer((_) => _shown(ids))
+      .distinct(const SetEquality<String>().equals);
+
+  Future<Set<String>> _shown(List<String> ids) async {
+    final remote = _db.remoteAssetEntity;
+    final shown = <String>{};
+    for (final slice in ids.slices(kDriftMaxChunk)) {
+      final query = remote.selectOnly()
+        ..addColumns([remote.id])
+        ..where(
+          remote.id.isIn(slice) &
+              remote.deletedAt.isNull() &
+              remote.visibility.equalsValue(AssetVisibility.locked).not(),
+        );
+      shown.addAll(await query.map((row) => row.read(remote.id)!).get());
+    }
+    return shown;
   }
 
   Future<RemoteAsset?> get(String id) {
@@ -237,35 +277,6 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
       for (final id in ids) {
         batch.deleteWhere(_db.remoteAssetEntity, (row) => row.id.equals(id));
       }
-    });
-  }
-
-  Future<void> stack(String userId, StackResponse stack) {
-    return _db.transaction(() async {
-      final stackIds = await _db.managers.stackEntity
-          .filter((row) => row.primaryAssetId.isIn(stack.assetIds))
-          .map((row) => row.id)
-          .get();
-
-      await _db.batch((batch) {
-        for (final stackId in stackIds) {
-          batch.deleteWhere(_db.stackEntity, (row) => row.id.equals(stackId));
-        }
-      });
-
-      await _db.batch((batch) {
-        final companion = StackEntityCompanion(ownerId: Value(userId), primaryAssetId: Value(stack.primaryAssetId));
-
-        batch.insert(_db.stackEntity, companion.copyWith(id: Value(stack.id)), onConflict: DoUpdate((_) => companion));
-
-        for (final assetId in stack.assetIds) {
-          batch.update(
-            _db.remoteAssetEntity,
-            RemoteAssetEntityCompanion(stackId: Value(stack.id)),
-            where: (e) => e.id.equals(assetId),
-          );
-        }
-      });
     });
   }
 
