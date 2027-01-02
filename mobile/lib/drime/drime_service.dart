@@ -823,6 +823,15 @@ class DrimeService {
             sha256: item['sha256'] as String?,
             isEdited: item['edited'] == true,
             album: item['album'] as String?,
+            motion: switch (item['motion']) {
+              final Map motion => (
+                id: motion['id'] as String,
+                name: motion['name'] as String,
+                size: motion['size'] as int,
+                sha256: motion['sha256'] as String?,
+              ),
+              _ => null,
+            },
           ),
       ],
     );

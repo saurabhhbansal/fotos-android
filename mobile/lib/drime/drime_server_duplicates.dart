@@ -54,10 +54,15 @@ extension _Duplicates on DrimeServer {
       if (item.isTrashed) {
         continue;
       }
-      if (item.isHidden) {
-        hidden += item.isMotion ? 0 : 1;
+      // (the video of a Live Photo goes with its photo)
+      if (item.isMotion) {
         continue;
       }
+      if (item.isHidden) {
+        hidden++;
+        continue;
+      }
+      final motion = item.motionId == null ? null : library.item(item.motionId!);
       final folder = item.folder ?? '';
       final device = DrimeDevices.choiceOf(folder, devices)?.folder ?? folder.split('/').first;
       originals.add({
@@ -69,6 +74,13 @@ extension _Duplicates on DrimeServer {
         'sha256': item.entry.fileHash,
         'edited': _editOf(item.entry) != null,
         'album': _albumBelow(folder, device),
+        if (motion != null)
+          'motion': {
+            'id': DrimeServer.assetId(motion.entry.id),
+            'name': motion.entry.name,
+            'size': motion.entry.size,
+            'sha256': motion.entry.fileHash,
+          },
       });
     }
     return DrimeServer._reply(request, {

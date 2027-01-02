@@ -8,8 +8,11 @@ import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
 import 'package:logging/logging.dart';
 
+/// The video of a Live Photo, which lies in Drime as a file of its own
+typedef RestoreMotion = ({String id, String name, int size, String? sha256});
+
 /// A file in Drime. `sha256` is null when Drime was sent none. `isEdited`: it was edited in the app. `album`: the folder
-/// it lies in below that of its device, if any
+/// it lies in below that of its device, if any. `motion`: it is a Live Photo, and one item with its video
 typedef RestoreItem = ({
   String id,
   String name,
@@ -19,7 +22,26 @@ typedef RestoreItem = ({
   String? sha256,
   bool isEdited,
   String? album,
+  RestoreMotion? motion,
 });
+
+extension on RestoreItem {
+  /// Of all its files
+  int get bytes => size + (motion?.size ?? 0);
+
+  /// The video, brought like a file of its own into the same place
+  RestoreItem file(RestoreMotion motion) => (
+    id: motion.id,
+    name: motion.name,
+    device: device,
+    size: motion.size,
+    taken: taken,
+    sha256: motion.sha256,
+    isEdited: false,
+    album: album,
+    motion: null,
+  );
+}
 
 /// What waits for something else before the restore goes on
 enum RestoreWait { charger, wifi, connection, permission }
@@ -312,10 +334,10 @@ class RestoreOriginals {
         problems++;
       }
       if (taken.contains(item.id)) {
-        freed = (count: freed.count + 1, bytes: freed.bytes + item.size);
+        freed = (count: freed.count + 1, bytes: freed.bytes + item.bytes);
       } else {
         final before = devices[item.device] ?? (count: 0, bytes: 0);
-        devices[item.device] = (count: before.count + 1, bytes: before.bytes + item.size);
+        devices[item.device] = (count: before.count + 1, bytes: before.bytes + item.bytes);
       }
     }
     return (
@@ -361,17 +383,18 @@ class RestoreOriginals {
       await stop();
       await _parts.create(recursive: true);
       final items = (await _place.inDrime()).items.where((item) => ids.contains(item.id)).toList();
-      final size = items.fold(0, (sum, item) => sum + item.size);
+      final size = items.fold(0, (sum, item) => sum + item.bytes);
       if (!RestoreRules.fitsDownload(size, free: await _place.freeSpace())) {
         return (saved: 0, failed: 0, isShort: true);
       }
+      final onPhone = await _place.onPhone();
       var saved = 0;
       var failed = ids.length - items.length;
       for (final item in items) {
         if (isCancelled?.call() ?? false) {
           break;
         }
-        await _tryRestore(item) ? saved++ : failed++;
+        await _tryRestore(item, onPhone) ? saved++ : failed++;
         progress?.call(saved + failed, ids.length);
       }
       _set(_state);
@@ -478,7 +501,8 @@ class RestoreOriginals {
     }
     final list = <RestoreItem>[];
     final saved = <String, String>{};
-    for (final item in RestoreRules.missing(items, await _place.onPhone())) {
+    final onPhone = await _place.onPhone();
+    for (final item in RestoreRules.missing(items, onPhone)) {
       if (_state.saved[item.id] case final id? when await _place.has(id)) {
         saved[item.id] = id;
       } else if (taken.contains(item.id) ? _state.withFreed : _state.devices.contains(item.device)) {
@@ -493,7 +517,7 @@ class RestoreOriginals {
     );
     _set(_state.copyWith(saved: saved));
     left = list.length;
-    leftBytes = list.fold(0, (sum, item) => sum + item.size);
+    leftBytes = list.fold(0, (sum, item) => sum + item.bytes);
     tooLarge = failed = 0;
     changed?.call();
 
@@ -506,18 +530,18 @@ class RestoreOriginals {
       while (next < list.length && !_isStopping && waitsFor == null) {
         final item = list[next++];
         // one that is too large does not hold up the smaller ones behind it
-        if (!RestoreRules.fits(item.size, free: await _place.freeSpace(), onTheWay: onTheWay, keepGB: _state.keepGB)) {
+        if (!RestoreRules.fits(item.bytes, free: await _place.freeSpace(), onTheWay: onTheWay, keepGB: _state.keepGB)) {
           tooLarge++;
           continue;
         }
-        onTheWay += item.size;
-        final isBack = await _tryRestore(item);
-        onTheWay -= item.size;
+        onTheWay += item.bytes;
+        final isBack = await _tryRestore(item, onPhone);
+        onTheWay -= item.bytes;
         if (isBack) {
           failedInRow = 0;
           left--;
-          leftBytes -= item.size;
-          _set(_state.copyWith(done: _state.done + 1, doneBytes: _state.doneBytes + item.size), isStep: true);
+          leftBytes -= item.bytes;
+          _set(_state.copyWith(done: _state.done + 1, doneBytes: _state.doneBytes + item.bytes), isStep: true);
         } else {
           failed++;
           problems.add(item.id);
@@ -559,13 +583,26 @@ class RestoreOriginals {
     }
   }
 
-  Future<bool> _tryRestore(RestoreItem item) => _restore(item).onError((error, stack) {
+  Future<bool> _tryRestore(RestoreItem item, Set<String> onPhone) => _restore(item, onPhone).onError((error, stack) {
     _log.warning('A file did not come back: ${errorKind(error!)}', null, stack);
     return false;
   });
 
+  /// true: all its files are on the phone. [onPhone]: the checksums of what was there before
+  Future<bool> _restore(RestoreItem item, Set<String> onPhone) async {
+    // The video first: a photo that is on the phone counts as back, so it must not get there without its motion.
+    if (item.motion case final motion?) {
+      final hash = motion.sha256;
+      final isThere = hash != null && onPhone.contains(DrimeItem.toBase64(hash));
+      if (!isThere && !await _restoreFile(item.file(motion))) {
+        return false;
+      }
+    }
+    return _restoreFile(item);
+  }
+
   /// true: it is on the phone, and its bytes are those Drime has.
-  Future<bool> _restore(RestoreItem item) async {
+  Future<bool> _restoreFile(RestoreItem item) async {
     final file = File('${_parts.path}/${item.id}');
     final isLarge = item.size >= RestoreRules.resumeFrom;
     var isHalf = false;

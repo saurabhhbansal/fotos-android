@@ -246,15 +246,6 @@ class AssetService {
     await _remoteRepository.restoreTrash(remoteIds);
   }
 
-  Future<void> stack(String userId, List<String> remoteIds) async {
-    if (remoteIds.isEmpty) {
-      return;
-    }
-
-    final stack = await _apiRepository.stack(remoteIds);
-    await _remoteRepository.stack(userId, stack);
-  }
-
   Future<void> unstack(List<String> stackIds) async {
     if (stackIds.isEmpty) {
       return;

@@ -10,11 +10,9 @@ import 'package:immich_mobile/data/db/main/table/remote/asset.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/exif.dart';
 import 'package:immich_mobile/data/db/main/table/remote/exif.drift.dart';
-import 'package:immich_mobile/data/db/main/table/remote/stack.drift.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/asset_edit.model.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
-import 'package:immich_mobile/domain/models/stack.model.dart';
 import 'package:immich_mobile/drime/smart/smart_index.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.drift.dart';
 import 'package:immich_mobile/utils/datetime_helpers.dart';
@@ -279,35 +277,6 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
       for (final id in ids) {
         batch.deleteWhere(_db.remoteAssetEntity, (row) => row.id.equals(id));
       }
-    });
-  }
-
-  Future<void> stack(String userId, StackResponse stack) {
-    return _db.transaction(() async {
-      final stackIds = await _db.managers.stackEntity
-          .filter((row) => row.primaryAssetId.isIn(stack.assetIds))
-          .map((row) => row.id)
-          .get();
-
-      await _db.batch((batch) {
-        for (final stackId in stackIds) {
-          batch.deleteWhere(_db.stackEntity, (row) => row.id.equals(stackId));
-        }
-      });
-
-      await _db.batch((batch) {
-        final companion = StackEntityCompanion(ownerId: Value(userId), primaryAssetId: Value(stack.primaryAssetId));
-
-        batch.insert(_db.stackEntity, companion.copyWith(id: Value(stack.id)), onConflict: DoUpdate((_) => companion));
-
-        for (final assetId in stack.assetIds) {
-          batch.update(
-            _db.remoteAssetEntity,
-            RemoteAssetEntityCompanion(stackId: Value(stack.id)),
-            where: (e) => e.id.equals(assetId),
-          );
-        }
-      });
     });
   }
 

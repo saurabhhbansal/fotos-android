@@ -891,6 +891,22 @@ void main() {
       expect(assets['IMG_8.MOV'].visibility, AssetVisibility.timeline);
     });
 
+    test('Restore Originals takes a Live Photo as one, with its video', () async {
+      final taken = DateTime.utc(2025);
+      drime.file('IMG_7.HEIC', iPhone, [1], taken: taken);
+      final motion = drime.file('IMG_7.MOV', iPhone, [2, 3], mime: 'video/quicktime', taken: taken);
+      await syncNow();
+      final reply = jsonDecode((await client.post(uri('/api/drime/originals'))).body) as Map;
+      final item = (reply['items'] as List).single as Map;
+      expect(item['name'], 'IMG_7.HEIC');
+      expect(item['motion'], {
+        'id': DrimeServer.assetId(motion.id),
+        'name': 'IMG_7.MOV',
+        'size': 2,
+        'sha256': motion.sha,
+      });
+    });
+
     test('a video of any kind is the motion of a photo with its name and time, a long or later one is not', () async {
       final taken = DateTime.utc(2025);
       drime.file('IMG_7.HEIC', iPhone, [1], taken: taken);
