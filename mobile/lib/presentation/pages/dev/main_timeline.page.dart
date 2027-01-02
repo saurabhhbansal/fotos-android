@@ -27,12 +27,12 @@ class _MainTimelinePageState extends ConsumerState<MainTimelinePage> {
       if (!mounted) {
         return;
       }
-      final due = await ref.read(whatsNewServiceProvider).takeDue();
-      if (due == null || !mounted) {
+      final news = await ref.read(whatsNewServiceProvider).takeDue();
+      if (news == null || !mounted) {
         return;
       }
 
-      await showWhatsNewSheet(context, due);
+      await showWhatsNewSheet(context, news);
     });
   }
 

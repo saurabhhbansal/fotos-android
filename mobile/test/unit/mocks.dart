@@ -358,6 +358,7 @@ extension type const CleanupServiceStub(MockCleanupService service) implements S
         progress: any(named: 'progress'),
         isCancelled: any(named: 'isCancelled'),
         trash: any(named: 'trash'),
+        leaveCopies: any(named: 'leaveCopies'),
       );
 
   Future<Set<String>> Function() get hideSmallCopies =>

@@ -7,14 +7,8 @@ import 'package:immich_mobile/drime/app_update.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
-/// What to put before somebody: the news of a version, or for somebody new what the app can do
-typedef DueNews = ({WhatsNew news, bool isWelcome});
-
 /// Which news to show, and when. The same rules as on the iPhone.
 class WhatsNewService {
-  /// Kept in place of a version for somebody who signed in for the first time
-  static const _newcomer = '';
-
   /// This app's version
   final Future<String> Function() version;
 
@@ -41,29 +35,31 @@ class WhatsNewService {
     return current.isBeta ? all : all.where((entry) => !entry.isBeta).toList();
   }
 
-  /// Somebody signs in who has never seen any news here: they get what the app can do, not a list of changes
-  Future<void> welcomeNewcomer() async {
-    if (read() == null) {
-      await write(_newcomer);
+  /// For somebody new, before they sign in: what the app can do, once. Null for everybody who has seen news here.
+  Future<WhatsNew?> takeWelcome() async {
+    if (read() != null) {
+      return null;
     }
+    final all = await versions();
+    await write(await version());
+    // the oldest entry tells what the app can do
+    return all.lastOrNull;
   }
 
-  /// What to show now, once for each version, or null
-  Future<DueNews?> takeDue() async {
+  /// What is new to show now, once for each version, or null
+  Future<WhatsNew?> takeDue() async {
     final all = await versions();
     final seen = read();
     if (all.isEmpty) {
       return null;
     }
     final current = await version();
-    final isWelcome = seen == _newcomer;
-    // the oldest entry tells what the app can do
-    final news = isWelcome ? all.last : all.first;
-    if (!isWelcome && (isNewer(news.version, current) || (seen != null && !isNewer(news.version, seen)))) {
+    final news = all.first;
+    if (isNewer(news.version, current) || (seen != null && !isNewer(news.version, seen))) {
       return null;
     }
     await write(current);
-    return (news: news, isWelcome: isWelcome);
+    return news;
   }
 }
 

@@ -212,6 +212,14 @@ void main() {
       verifyNoMoreInteractions(assetMediaRepository);
     });
 
+    test('what is deleted leaves no small copy', () async {
+      answer(['a']);
+
+      expect(await sut.removeStoredInDrime(['a'], leaveCopies: false), (deleted: 1, kept: 0));
+      verify(() => assetMediaRepository.deleteAll(['a'], trash: true)).called(1);
+      verifyZeroInteractions(smallCopies);
+    });
+
     test('a small copy takes the place of what went, and only of that', () async {
       answer(['a', 'b']);
       SmallCopy copy(String id) => (

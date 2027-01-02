@@ -17,6 +17,7 @@ import 'package:immich_mobile/presentation/widgets/timeline/multi_select_status_
 import 'package:immich_mobile/presentation/widgets/timeline/scrubber.widget.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/segment.model.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/sliver_segmented_list.dart';
+import 'package:immich_mobile/presentation/widgets/timeline/tile_motion.widget.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline.state.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline_drag_selection.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline_pinch_zoom.dart';
@@ -133,6 +134,9 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
   StreamSubscription? _eventSubscription;
 
   int? _restoreAssetIndex;
+
+  /// Slides the tiles when photos go or come
+  final _motion = TileMotion();
 
   final Debouncer _fastScrollDebouncer = Debouncer(interval: const Duration(milliseconds: 100));
 
@@ -304,6 +308,7 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
 
   @override
   void dispose() {
+    _motion.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _fastScrollDebouncer.dispose();
     _scrollController.dispose();
@@ -412,6 +417,11 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
               onLoading: widget.loadingWidget != null ? () => widget.loadingWidget! : null,
               onData: (segments) {
                 final childCount = (segments.lastOrNull?.lastIndex ?? -1) + 1;
+                final last = segments.lastOrNull;
+                _motion.saw(
+                  ref.read(timelineServiceProvider),
+                  last == null ? 0 : last.firstAssetIndex + last.bucket.assetCount,
+                );
                 final systemUiOverScrubber = _systemUiOverScrubber(context, systemOcclusions, maxHeight);
                 final topPadding = math.max(
                   context.padding.top + (widget.appBar == null ? 0 : kToolbarHeight) + 10,
@@ -424,83 +434,86 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
                 final scrubberBottomPadding =
                     math.max(contentBottomPadding, systemUiOverScrubber.bottom) + kScrubberThumbHeight;
 
-                return TimelinePinchZoom(
-                  onColumnCountWillChange: () {
-                    final targetAssetIndex = _getCurrentAssetIndex(segments);
-                    setState(() {
-                      _restoreAssetIndex = targetAssetIndex;
-                    });
-                  },
-                  child: TimelineDragSelection(
-                    builder: (physics) {
-                      final grid = CustomScrollView(
-                        primary: true,
-                        physics: physics,
-                        scrollCacheExtent: .pixels(maxHeight * 2),
-                        slivers: [
-                          if (isSelectionMode)
-                            const SelectionSliverAppBar()
-                          else if (widget.appBar != null)
-                            widget.appBar!,
-                          if (widget.topSliverWidget != null) widget.topSliverWidget!,
-                          SliverSegmentedList(
-                            key: _segmentedListKey,
-                            segments: segments,
-                            delegate: SliverChildBuilderDelegate(
-                              (ctx, index) {
-                                if (index >= childCount) {
-                                  return null;
-                                }
-                                final segment = segments.findByIndex(index);
-                                return segment?.builder(ctx, index) ?? const SizedBox.shrink();
-                              },
-                              childCount: childCount,
-                              addAutomaticKeepAlives: false,
-                              // We add repaint boundary around tiles, so skip the auto boundaries
-                              addRepaintBoundaries: false,
-                            ),
-                          ),
-                          if (widget.bottomSliverWidget != null) widget.bottomSliverWidget!,
-                          SliverPadding(padding: EdgeInsets.only(bottom: contentBottomPadding)),
-                        ],
-                      );
-
-                      final Widget timeline;
-                      if (widget.withScrubber) {
-                        timeline = Scrubber(
-                          snapToMonth: snapToMonth,
-                          layoutSegments: segments,
-                          timelineHeight: maxHeight,
-                          topPadding: topPadding,
-                          bottomPadding: scrubberBottomPadding,
-                          scrollSegmentToTop: _scrollSegmentToTop,
-                          hasAppBar: widget.appBar != null,
-                          child: grid,
-                        );
-                      } else {
-                        timeline = grid;
-                      }
-
-                      return Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          NotificationListener<ScrollNotification>(
-                            onNotification: _onScrollVelocityNotification,
-                            child: timeline,
-                          ),
-                          if (isBottomWidgetVisible)
-                            Positioned(
-                              top: MediaQuery.paddingOf(context).top,
-                              left: 25,
-                              child: const SizedBox(
-                                height: kToolbarHeight,
-                                child: Center(child: MultiSelectStatusButton()),
+                return TileMotionScope(
+                  motion: _motion,
+                  child: TimelinePinchZoom(
+                    onColumnCountWillChange: () {
+                      final targetAssetIndex = _getCurrentAssetIndex(segments);
+                      setState(() {
+                        _restoreAssetIndex = targetAssetIndex;
+                      });
+                    },
+                    child: TimelineDragSelection(
+                      builder: (physics) {
+                        final grid = CustomScrollView(
+                          primary: true,
+                          physics: physics,
+                          scrollCacheExtent: .pixels(maxHeight * 2),
+                          slivers: [
+                            if (isSelectionMode)
+                              const SelectionSliverAppBar()
+                            else if (widget.appBar != null)
+                              widget.appBar!,
+                            if (widget.topSliverWidget != null) widget.topSliverWidget!,
+                            SliverSegmentedList(
+                              key: _segmentedListKey,
+                              segments: segments,
+                              delegate: SliverChildBuilderDelegate(
+                                (ctx, index) {
+                                  if (index >= childCount) {
+                                    return null;
+                                  }
+                                  final segment = segments.findByIndex(index);
+                                  return segment?.builder(ctx, index) ?? const SizedBox.shrink();
+                                },
+                                childCount: childCount,
+                                addAutomaticKeepAlives: false,
+                                // We add repaint boundary around tiles, so skip the auto boundaries
+                                addRepaintBoundaries: false,
                               ),
                             ),
-                          if (isBottomWidgetVisible) widget.bottomSheet!,
-                        ],
-                      );
-                    },
+                            if (widget.bottomSliverWidget != null) widget.bottomSliverWidget!,
+                            SliverPadding(padding: EdgeInsets.only(bottom: contentBottomPadding)),
+                          ],
+                        );
+
+                        final Widget timeline;
+                        if (widget.withScrubber) {
+                          timeline = Scrubber(
+                            snapToMonth: snapToMonth,
+                            layoutSegments: segments,
+                            timelineHeight: maxHeight,
+                            topPadding: topPadding,
+                            bottomPadding: scrubberBottomPadding,
+                            scrollSegmentToTop: _scrollSegmentToTop,
+                            hasAppBar: widget.appBar != null,
+                            child: grid,
+                          );
+                        } else {
+                          timeline = grid;
+                        }
+
+                        return Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            NotificationListener<ScrollNotification>(
+                              onNotification: _onScrollVelocityNotification,
+                              child: timeline,
+                            ),
+                            if (isBottomWidgetVisible)
+                              Positioned(
+                                top: MediaQuery.paddingOf(context).top,
+                                left: 25,
+                                child: const SizedBox(
+                                  height: kToolbarHeight,
+                                  child: Center(child: MultiSelectStatusButton()),
+                                ),
+                              ),
+                            if (isBottomWidgetVisible) widget.bottomSheet!,
+                          ],
+                        );
+                      },
+                    ),
                   ),
                 );
               },

@@ -54,6 +54,8 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 | On-device search / people / OCR | `mobile/lib/drime/smart/` + ONNX models built by `scripts/models.py` |
 | AI assistants (Cloudflare Worker) | `mobile/lib/drime/agents/`, `scripts/agent_server.py` (the server stays at the last GPL version of the iPhone app's `Resources/agent-server.js`, pinned in the script; a later one is the owner's decision) |
 | Update checker | `mobile/lib/drime/app_update.dart` |
+| First start, clouds and the menu behind the profile picture | `mobile/lib/presentation/pages/onboarding/`, `pages/cloud/`, `widgets/cloud/`, `widgets/setup/`, `widgets/account/` (the iPhone app is the reference; only Drime can be connected, a store build lists only what works; pCloud and OneDrive marks are our own drawings and need consent or another look before a store build lists them) |
+| Photos sliding when the library changes | `mobile/lib/presentation/widgets/timeline/tile_motion.widget.dart` |
 | Unit tests | `mobile/test/drime/` (includes `fake_drime.dart` and `serve_fake_drime.dart`) |
 | Live Drime check | `live_check/` (`.github/workflows/drime-live.yml`) |
 | Emulator end-to-end tests | `emulator/` (`.github/workflows/emulator.yml`) |
