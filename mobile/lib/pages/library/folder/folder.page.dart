@@ -20,7 +20,6 @@ import 'package:immich_mobile/providers/folder.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/bytes_units.dart';
-import 'package:immich_mobile/widgets/common/immich_toast.dart';
 import 'package:intl/intl.dart';
 
 RecursiveFolder? _findFolderInStructure(RootFolder rootFolder, RecursiveFolder targetFolder) {
@@ -97,10 +96,10 @@ class FolderPage extends HookConsumerWidget {
           }
         },
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stack) {
-          ImmichToast.show(context: context, msg: context.t.failed_to_load_folder, toastType: ToastType.error);
-          return Center(child: Text(context.t.failed_to_load_folder));
-        },
+        error: (error, stack) => _LoadError(
+          message: context.t.failed_to_load_folder,
+          onRetry: () => unawaited(ref.read(folderStructureProvider.notifier).fetchFolders(sortOrder.value)),
+        ),
       ),
     );
   }
@@ -114,20 +113,22 @@ class FolderContent extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final folderRenderlist = ref.watch(folderRenderListProvider(folder!));
-
-    // Initial asset fetch
-    useEffect(() {
-      if (folder == null) {
-        return;
-      }
-      unawaited(ref.read(folderRenderListProvider(folder!).notifier).fetchAssets(sortOrder));
-      return null;
-    }, [folder]);
-
+    // tells the viewer that is opened from here how many are left
+    // (closed by the hook)
+    // ignore: close_sinks
+    final counts = useStreamController<int>();
+    final folder = this.folder;
     if (folder == null) {
       return Center(child: Text(context.t.folder_not_found));
     }
+
+    final provider = folderAssetsProvider((folder: folder, order: sortOrder));
+    final assets = ref.watch(provider);
+    ref.listen(provider, (_, now) {
+      if (now.valueOrNull case final shown?) {
+        counts.add(shown.length);
+      }
+    });
 
     String getSubtitle(int subFolderCount) {
       if (subFolderCount > 0) {
@@ -143,18 +144,18 @@ class FolderContent extends HookConsumerWidget {
 
     return Column(
       children: [
-        FolderPath(currentFolder: folder!),
+        FolderPath(currentFolder: folder),
         Expanded(
-          child: folderRenderlist.when(
+          child: assets.when(
             data: (folderAssets) {
-              if (folder!.subfolders.isEmpty && folderAssets.isEmpty) {
+              if (folder.subfolders.isEmpty && folderAssets.isEmpty) {
                 return Center(child: Text(context.t.empty_folder));
               }
 
               return ListView(
                 children: [
-                  if (folder!.subfolders.isNotEmpty)
-                    ...folder!.subfolders.map(
+                  if (folder.subfolders.isNotEmpty)
+                    ...folder.subfolders.map(
                       (subfolder) => LargeLeadingTile(
                         leading: Icon(Icons.folder, color: context.primaryColor, size: 48),
                         title: Text(
@@ -185,7 +186,11 @@ class FolderContent extends HookConsumerWidget {
                                 initialIndex: index,
                                 timelineService: ref
                                     .read(timelineFactoryProvider)
-                                    .fromAssets(folderAssets, TimelineOrigin.folder),
+                                    .fromAssetStream(
+                                      () => ref.read(provider).valueOrNull ?? const [],
+                                      counts.stream,
+                                      TimelineOrigin.folder,
+                                    ),
                               ),
                             ),
                           );
@@ -211,15 +216,33 @@ class FolderContent extends HookConsumerWidget {
               );
             },
             loading: () => const Center(child: CircularProgressIndicator()),
-            error: (error, stack) {
-              ImmichToast.show(context: context, msg: context.t.failed_to_load_assets, toastType: ToastType.error);
-              return Center(child: Text(context.t.failed_to_load_assets));
-            },
+            error: (error, stack) =>
+                _LoadError(message: context.t.failed_to_load_assets, onRetry: () => ref.invalidate(provider)),
           ),
         ),
       ],
     );
   }
+}
+
+/// What could not be read is no empty folder.
+class _LoadError extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+
+  const _LoadError({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(message),
+        const SizedBox(height: 12),
+        FilledButton(onPressed: onRetry, child: Text(context.t.retry)),
+      ],
+    ),
+  );
 }
 
 class FolderPath extends StatelessWidget {

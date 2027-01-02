@@ -20,9 +20,9 @@ import 'package:immich_mobile/presentation/widgets/timeline/sliver_segmented_lis
 import 'package:immich_mobile/presentation/widgets/timeline/timeline.state.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline_drag_selection.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline_pinch_zoom.dart';
-import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/timeline_read_only.provider.dart';
 import 'package:immich_mobile/providers/system_occlusions.provider.dart';
 import 'package:immich_mobile/providers/timeline/multiselect.provider.dart';
 import 'package:immich_mobile/routing/app_navigation_observer.dart';
@@ -81,7 +81,7 @@ class Timeline extends ConsumerWidget {
                 groupBy: groupBy,
               ),
             ),
-            if (readOnly) readonlyModeProvider.overrideWith(() => _AlwaysReadOnlyNotifier()),
+            timelineReadOnlyProvider.overrideWithValue(readOnly),
           ],
           child: _SliverTimeline(
             topSliverWidget: topSliverWidget,
@@ -98,17 +98,6 @@ class Timeline extends ConsumerWidget {
       },
     );
   }
-}
-
-class _AlwaysReadOnlyNotifier extends ReadOnlyModeNotifier {
-  @override
-  bool build() => true;
-
-  @override
-  void setReadonlyMode(bool value) {}
-
-  @override
-  void toggleReadonlyMode() {}
 }
 
 class _SliverTimeline extends ConsumerStatefulWidget {

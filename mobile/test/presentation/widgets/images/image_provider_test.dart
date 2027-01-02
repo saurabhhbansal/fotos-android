@@ -7,8 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/infrastructure/loaders/image_request.dart';
 import 'package:immich_mobile/platform/remote_image_api.g.dart';
 import 'package:immich_mobile/presentation/widgets/images/image_provider.dart';
+import 'package:immich_mobile/presentation/widgets/images/local_image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/images/one_frame_multi_image_stream_completer.dart';
 import 'package:immich_mobile/presentation/widgets/images/remote_image_provider.dart';
+
+import '../../../unit/factories/remote_asset_factory.dart';
 
 class _Request extends Fake implements ImageRequest {
   _Request(this.image);
@@ -150,4 +153,17 @@ void main() {
       expect(cache.statusForKey(provider).tracked, isTrue);
     });
   }
+
+  test('a backed up photo is read from the phone, with or without a connection', () {
+    final photo = RemoteAssetFactory.create().copyWith(localId: 'local-1');
+
+    expect(getFullImageProvider(photo), isA<LocalFullImageProvider>());
+    expect(getThumbnailImageProvider(photo), isA<LocalThumbProvider>());
+  });
+
+  test('a photo edited in the app is shown as edited, from Drime', () {
+    final photo = RemoteAssetFactory.create().copyWith(localId: 'local-1', isEdited: true);
+
+    expect(getFullImageProvider(photo), isA<RemoteFullImageProvider>());
+  });
 }

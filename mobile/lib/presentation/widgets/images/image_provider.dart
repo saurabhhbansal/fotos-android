@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/services/small_copy_index.dart';
 import 'package:immich_mobile/infrastructure/loaders/image_request.dart';
-import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/presentation/widgets/images/local_image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/images/remote_image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/constants.dart';
@@ -259,14 +258,7 @@ ImageProvider? getThumbnailImageProvider(
 /// The small copy on this phone that shows [asset], which is only in Drime. None for an edited one, whose copy may show
 /// it as it was.
 String? _smallCopyOf(BaseAsset asset) =>
-    asset is RemoteAsset &&
-        asset.isImage &&
-        !asset.isEdited &&
-        !SettingsRepository.instance.appConfig.image.preferRemote
-    ? SmallCopyIndex.instance.of(asset.id)
-    : null;
+    asset is RemoteAsset && asset.isImage && !asset.isEdited ? SmallCopyIndex.instance.of(asset.id) : null;
 
-bool _shouldUseLocalAsset(BaseAsset asset) =>
-    asset.hasLocal &&
-    (!asset.hasRemote || !SettingsRepository.instance.appConfig.image.preferRemote) &&
-    !asset.isEdited;
+/// A photo that is on the phone is read from there, unless it was edited in the app.
+bool _shouldUseLocalAsset(BaseAsset asset) => asset.hasLocal && !asset.isEdited;

@@ -2,6 +2,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/models/folder/root_folder.model.dart';
+import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/services/folder.service.dart';
 import 'package:logging/logging.dart';
 
@@ -28,28 +29,14 @@ final folderStructureProvider = StateNotifierProvider<FolderStructureNotifier, A
   return FolderStructureNotifier(ref.watch(folderServiceProvider));
 });
 
-class FolderRenderListNotifier extends StateNotifier<AsyncValue<List<RemoteAssetExif>>> {
-  final FolderService _folderService;
-  final RootFolder _folder;
-  final Logger _log = Logger("FolderAssetsNotifier");
+typedef FolderView = ({RootFolder folder, SortOrder order});
 
-  FolderRenderListNotifier(this._folderService, this._folder) : super(const AsyncLoading());
-
-  Future<void> fetchAssets(SortOrder order) async {
-    try {
-      final assets = await _folderService.getFolderAssets(_folder, order);
-      state = AsyncData(assets);
-    } catch (e, stack) {
-      _log.severe("Failed to fetch folder assets", e, stack);
-      state = AsyncError(e, stack);
-    }
-  }
-}
-
-final folderRenderListProvider =
-    StateNotifierProvider.family<FolderRenderListNotifier, AsyncValue<List<RemoteAssetExif>>, RootFolder>((
-      ref,
-      folder,
-    ) {
-      return FolderRenderListNotifier(ref.watch(folderServiceProvider), folder);
-    });
+/// The photos of a folder: read anew each time the folder is opened, and what is hidden or deleted meanwhile leaves the
+/// list at once.
+final folderAssetsProvider = StreamProvider.autoDispose.family<List<RemoteAssetExif>, FolderView>((ref, view) async* {
+  final assets = ref.watch(driftProvider).remoteAssetRepository;
+  final found = await ref.watch(folderServiceProvider).getFolderAssets(view.folder, view.order);
+  yield* assets
+      .watchShown([for (final asset in found) asset.id])
+      .map((shown) => found.where((asset) => shown.contains(asset.id)).toList(growable: false));
+});

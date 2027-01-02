@@ -14,7 +14,6 @@ enum SettingsKey<T> {
   themeColorfulInterface<bool>(),
 
   // Image
-  imagePreferRemote<bool>(),
   imageLoadOriginal<bool>(),
 
   // Viewer

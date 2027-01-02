@@ -232,7 +232,7 @@ class SearchPage extends HookConsumerWidget {
       var location = filter.value.location;
 
       void handleOnSelect(Map<String, String?> value) {
-        location = SearchLocationFilter(country: value['country'], city: value['city'], state: value['state']);
+        location = SearchLocationFilter(country: value['country'], city: value['city']);
       }
 
       void handleClear() {
@@ -243,7 +243,6 @@ class SearchPage extends HookConsumerWidget {
       void handleApply() {
         final locationText = [
           if (location.country != null) location.country!,
-          if (location.state != null) location.state!,
           if (location.city != null) location.city!,
         ];
         locationCurrentFilterWidget.value = locationText.isNotEmpty

@@ -10,6 +10,7 @@ import 'package:immich_mobile/providers/infrastructure/remote_album.provider.dar
 import 'package:immich_mobile/providers/infrastructure/setting.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/providers/routes.provider.dart';
+import 'package:immich_mobile/providers/test_version.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/utils/action_button.utils.dart';
 import 'package:immich_ui/immich_ui.dart';
@@ -33,7 +34,8 @@ class ViewerKebabMenu extends ConsumerWidget {
     final currentAlbum = ref.watch(currentRemoteAlbumProvider);
     final canEditAlbum =
         currentAlbum != null && (ref.watch(canEditAlbumProvider(currentAlbum.id)).valueOrNull ?? false);
-    final advancedTroubleshooting = ref.watch(settingsProvider.notifier).get(.advancedTroubleshooting);
+    final isTestVersion = ref.watch(isTestVersionProvider).valueOrNull ?? false;
+    final advancedTroubleshooting = isTestVersion && ref.watch(settingsProvider.notifier).get(.advancedTroubleshooting);
 
     final isExcludedFromTimeline = ref.watch(isExcludedFromTimelineProvider(asset)).valueOrNull ?? false;
 

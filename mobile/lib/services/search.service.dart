@@ -21,18 +21,11 @@ class SearchService {
   Future<List<String>?> getSearchSuggestions(
     SearchSuggestionType type, {
     String? country,
-    String? state,
     String? make,
     String? model,
   }) async {
     try {
-      return await _searchApiRepository.getSearchSuggestions(
-        type,
-        country: country,
-        state: state,
-        make: make,
-        model: model,
-      );
+      return await _searchApiRepository.getSearchSuggestions(type, country: country, make: make, model: model);
     } catch (e) {
       dPrint(() => "[ERROR] [getSearchSuggestions] $e");
       return [];

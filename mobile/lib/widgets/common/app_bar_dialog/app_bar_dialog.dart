@@ -14,7 +14,6 @@ import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/account.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/locale_provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
@@ -39,7 +38,6 @@ class ImmichAppBarDialog extends HookConsumerWidget {
     final bool isHorizontal = !context.isMobile;
     final horizontalPadding = isHorizontal ? 100.0 : 20.0;
     final isLoggingOut = useState(false);
-    final isReadonlyModeEnabled = ref.watch(readonlyModeProvider);
 
     useEffect(() {
       unawaited(ref.read(currentUserProvider.notifier).refresh());
@@ -244,25 +242,6 @@ class ImmichAppBarDialog extends HookConsumerWidget {
       );
     }
 
-    Padding buildReadonlyMessage() {
-      return Padding(
-        padding: const EdgeInsets.only(left: 10.0, right: 10.0),
-        child: ListTile(
-          dense: true,
-          visualDensity: VisualDensity.standard,
-          contentPadding: const EdgeInsets.only(left: 20, right: 20),
-          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
-          minLeadingWidth: 20,
-          tileColor: theme.primaryColor.withAlpha(80),
-          title: Text(
-            context.t.profile_drawer_readonly_mode,
-            style: theme.textTheme.labelLarge?.copyWith(color: theme.textTheme.labelLarge?.color?.withAlpha(250)),
-            textAlign: TextAlign.center,
-          ),
-        ),
-      );
-    }
-
     return Dismissible(
       behavior: HitTestBehavior.translucent,
       direction: DismissDirection.down,
@@ -301,7 +280,6 @@ class ImmichAppBarDialog extends HookConsumerWidget {
                   ),
                 ),
                 const ReconnectCard(),
-                if (isReadonlyModeEnabled) buildReadonlyMessage(),
                 buildBackupButton(),
                 buildSearchButton(),
                 buildFreeUpSpaceButton(),

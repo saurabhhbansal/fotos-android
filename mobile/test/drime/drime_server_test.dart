@@ -2304,6 +2304,49 @@ void main() {
       expect(SharedAlbum.fromJson((kept['albums'] as List).single as Map<String, dynamic>).isSynced, isTrue);
     });
 
+    test('an own album and one of somebody else can be pinned, and stay pinned after a restart', () async {
+      final own = await album([
+        drime.file('a.jpg', phone, [1], taken: taken),
+      ]);
+      final folder = drime.folder('Goa', drime.folder('Synced Albums', drime.folder('Fotos')));
+      final photo = drime.file('b.jpg', folder, [2], taken: taken);
+      final notes = {
+        'version': 1,
+        'id': 'x',
+        'localID': 'y',
+        'title': 'Goa',
+        'everything': true,
+        'items': [
+          {'lid': '1', 'taken': 0, 'video': false, 'chosen': true, 'offset': 0, 'entry': photo.id},
+        ],
+      };
+      drime.file('fotos-album-sync.json', folder, utf8.encode(jsonEncode(notes)), mime: 'application/json');
+      Future<void> read() async {
+        await syncNow();
+        await server.shared.refresh(force: true);
+        await syncNow();
+      }
+
+      Future<Map<String, bool>> pins() async => {
+        for (final row in await ctx.db.select(ctx.db.remoteAlbumEntity).get()) row.id: row.isPinned,
+      };
+
+      await read();
+      final synced = (await pins()).keys.singleWhere((id) => id != own);
+
+      for (final id in [own, synced]) {
+        await api.albumsApi.updateAlbumInfo(id, UpdateAlbumDto(isPinned: const Optional.present(true)));
+      }
+      await server.stop();
+      await startServer();
+      await read();
+      expect(await pins(), {own: true, synced: true});
+
+      await api.albumsApi.updateAlbumInfo(synced, UpdateAlbumDto(isPinned: const Optional.present(false)));
+      await read();
+      expect(await pins(), {own: true, synced: false});
+    });
+
     test('an album of the library is copied by Drime and shared, and is in no timeline', () async {
       final photo = drime.file('IMG_1.HEIC', phone, [1], mime: 'image/heic', taken: taken);
       drime.file('IMG_1.MOV', phone, [2], mime: 'video/quicktime', taken: taken);

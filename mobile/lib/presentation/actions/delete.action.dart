@@ -13,7 +13,6 @@ import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/store.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/toast.provider.dart';
 import 'package:immich_mobile/providers/routes.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
@@ -62,13 +61,7 @@ final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, 
   final trash = ownedRemote.isEmpty || (trashEnabled && !ownedRemote.every((asset) => asset.isTrashed));
   final isLocalOnly = assets.any((asset) => asset.isLocalOnly);
 
-  return (
-    localIds: localIds,
-    hiddenHere: hiddenHere,
-    remote: ownedRemote,
-    trash: trash,
-    isLocalOnly: isLocalOnly,
-  );
+  return (localIds: localIds, hiddenHere: hiddenHere, remote: ownedRemote, trash: trash, isLocalOnly: isLocalOnly);
 }, dependencies: [assetsActionProvider]);
 
 class DeleteAction extends AssetActionBuilder {
@@ -437,7 +430,8 @@ class CleanupLocalAction extends AssetActionBuilder {
     final clearSelection = ref.read(clearSelectionProvider(source));
 
     try {
-      if (!await _allowsDeletion(context, ref, requestCustomPrompt: true, isLocalOnly: false) || !context.mounted) {
+      if (!await _allowsDeletion(context, ref, requestCustomPrompt: true, isLocalOnly: false, isCompared: true) ||
+          !context.mounted) {
         return;
       }
 
@@ -490,43 +484,50 @@ Future<int> _cleanupLocalAssets(
   return cleanupService.deleteLocalAssets(assetIds);
 }
 
-/// iOS always shows a prompt and adds to on device trash
-/// Android varies by API version:
-///   < 30: Does not prompt by default. Immediately deletes. We provide a prompt to notify the user (Fotos needs 30)
-///   30 and later: When `MANAGE_MEDIA` is present, does not prompt by default. When `MANAGE_MEDIA` is not present, does prompt
-///         by default. Either way adds to trash. We provide a prompt to notify the user in the `MANAGE_MEDIA` case
+/// Before files leave the phone by hand there is a question, from Android or from Fotos. iOS always asks. Android from 11
+/// on asks for the move to its trash, unless the app has the right to manage media (turned on in the settings, here or in
+/// Android's): then only Fotos can ask. Older versions delete at once, without asking.
+///
+/// [isLocalOnly]: some of it is nowhere else. [isCompared]: each file is compared with its copy in Drime before it goes.
 Future<bool> _allowsDeletion(
   BuildContext context,
   WidgetRef ref, {
   required bool requestCustomPrompt,
   required bool isLocalOnly,
+  bool isCompared = false,
 }) async {
   if (!requestCustomPrompt || !CurrentPlatform.isAndroid) {
     return true;
   }
 
-  final manageMedia = ref.read(storeServiceProvider).get(.deleteWithoutAsking, false);
-  final versionRequiresPrompt = await ref.read(permissionRepositoryProvider).getAndroidSdkVersion() < 30;
+  final permissions = ref.read(permissionRepositoryProvider);
+  final isDeletedAtOnce = await permissions.getAndroidSdkVersion() < 30;
+  // the right itself: the switch in the settings says what was asked for, not what Android granted
+  final isSilent = isDeletedAtOnce || await permissions.hasManageMediaPermission();
+  if (!isSilent) {
+    return true;
+  }
   if (!context.mounted) {
     return false;
   }
 
-  final ConfirmDialog dialog;
-  if (versionRequiresPrompt) {
-    dialog = ConfirmDialog(
-      title: context.t.delete_dialog_title,
-      content: isLocalOnly ? context.t.delete_dialog_alert_local_non_backed_up : context.t.delete_dialog_alert_local,
-      ok: isLocalOnly ? context.t.delete_local_dialog_ok_force : context.t.delete_permanently,
-    );
-  } else if (manageMedia) {
-    dialog = ConfirmDialog(
-      title: context.t.move_to_device_trash,
-      content: context.t.free_up_space_description,
-      ok: context.t.ok,
-    );
-  } else {
-    return true;
-  }
+  final dialog = isDeletedAtOnce
+      ? ConfirmDialog(
+          title: context.t.delete_dialog_title,
+          content: isLocalOnly
+              ? context.t.delete_dialog_alert_local_non_backed_up
+              : context.t.delete_dialog_alert_local,
+          ok: isLocalOnly ? context.t.delete_local_dialog_ok_force : context.t.delete_permanently,
+        )
+      : ConfirmDialog(
+          title: context.t.move_to_device_trash,
+          content: isCompared
+              ? context.t.free_up_space_description
+              : isLocalOnly
+              ? context.t.delete_trash_alert_local_non_backed_up
+              : context.t.delete_trash_alert_local,
+          ok: context.t.ok,
+        );
 
   final confirmed = await showDialog<bool>(context: context, builder: (_) => dialog);
   return confirmed == true;
