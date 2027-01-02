@@ -83,6 +83,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     });
     // the person who was signed in before, if somebody was
     ref.invalidate(currentUserProvider);
+    final (notOpened, failed) = (context.t.drime_sign_in_page_not_opened, context.t.drime_sign_in_failed);
     String? problem;
     var isOther = false;
     try {
@@ -92,10 +93,10 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
       isOther = error.status == DrimeOAuth.otherAccount;
     } on PlatformException catch (error) {
       // the person closed the page
-      problem = error.code == 'CANCELED' ? null : 'The sign-in page could not be opened.';
+      problem = error.code == 'CANCELED' ? null : notOpened;
     } catch (error, stack) {
       _log.severe('Sign-in failed', error, stack);
-      problem = 'The sign-in did not work. Please try again.';
+      problem = failed;
     }
     if (mounted) {
       setState(() {
@@ -284,7 +285,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
 
   List<Widget> _signIn(BuildContext context) => [
     Text(
-      widget.isReconnect ? context.t.reconnect_drime_description : 'Your photos, backed up to your own Drime.',
+      widget.isReconnect ? context.t.reconnect_drime_description : context.t.drime_sign_in_intro,
       textAlign: TextAlign.center,
       style: context.textTheme.bodyLarge?.copyWith(color: context.colorScheme.onSurfaceVariant),
     ),
@@ -296,20 +297,23 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
         obscureText: true,
         autocorrect: false,
         enableSuggestions: false,
-        decoration: const InputDecoration(
-          labelText: 'Access token',
-          helperText: 'Create one in Drime: Settings → Developers',
+        decoration: InputDecoration(
+          labelText: context.t.drime_sign_in_access_token,
+          helperText: context.t.drime_sign_in_access_token_help,
           helperMaxLines: 2,
-          border: OutlineInputBorder(),
+          border: const OutlineInputBorder(),
         ),
         onSubmitted: (_) => unawaited(_run(_useToken)),
       ),
-      FilledButton(onPressed: _busy ? null : () => unawaited(_run(_useToken)), child: const Text('Connect')),
+      FilledButton(
+        onPressed: _busy ? null : () => unawaited(_run(_useToken)),
+        child: Text(context.t.drime_sign_in_connect),
+      ),
     ] else
       FilledButton(
         style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
         onPressed: _busy ? null : () => unawaited(_run(_browser)),
-        child: const Text('Sign in with Drime'),
+        child: Text(context.t.drime_sign_in_browser),
       ),
     TextButton(
       onPressed: _busy
@@ -318,7 +322,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
               _byToken = !_byToken;
               _problem = null;
             }),
-      child: Text(_byToken ? 'Sign in with Drime instead' : 'Use an access token'),
+      child: Text(_byToken ? context.t.drime_sign_in_use_browser : context.t.drime_sign_in_use_token),
     ),
     if (!widget.isReconnect) ...[
       if (ref.watch(waitingSharesProvider) case final waiting when waiting > 0)

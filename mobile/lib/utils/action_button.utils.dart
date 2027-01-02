@@ -119,7 +119,8 @@ enum ActionButtonType {
             !context.isInLockedView && //
             context.currentAlbum != null,
       ActionButtonType.setAlbumCover =>
-        !context.isInLockedView && //
+        context.canEditAlbum && //
+            !context.isInLockedView && //
             context.currentAlbum != null && //
             !SharedAlbums.isId(context.currentAlbum!.id) &&
             context.selectedCount == 1,

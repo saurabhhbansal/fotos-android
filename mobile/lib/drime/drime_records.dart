@@ -35,9 +35,13 @@ class DrimeHidden {
       }
       newest = max(newest, copy.written);
       for (final mark in marks.whereType<Map>()) {
-        final flag = (hidden: mark['h'] != false, at: (mark['t'] as num?)?.toDouble() ?? 0);
-        final hash = mark['s'] as String?;
-        _add((mark['e'] as num).toInt(), hash, flag);
+        // (the list can be written by hand or by another app: a mark that can't be read doesn't take the others with it)
+        final (entry, at, hash) = (mark['e'], mark['t'], mark['s']);
+        if (entry is! num) {
+          continue;
+        }
+        final flag = (hidden: mark['h'] != false, at: at is num ? at.toDouble() : 0.0);
+        _add(entry.toInt(), hash is String ? hash : null, flag);
         marked.add('$hash'.toLowerCase());
       }
     }
