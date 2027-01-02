@@ -98,6 +98,9 @@ class _AgentSide implements AgentHost {
   @override
   Future<DrimeEntry> folder() => server.shared.appFolder(AgentCenter.folderName);
 
+  @override
+  ({String id, String name}) get phone => (id: server.library.devices.id, name: server.library.devices.name);
+
   // Photos
 
   @override

@@ -7,6 +7,7 @@ import 'package:immich_mobile/drime/agents/agent_applier.dart';
 import 'package:immich_mobile/drime/agents/agent_catalog.dart';
 import 'package:immich_mobile/drime/agents/agent_drive.dart';
 import 'package:immich_mobile/drime/agents/agent_format.dart';
+import 'package:immich_mobile/drime/agents/agent_phones.dart';
 import 'package:immich_mobile/drime/agents/cloudflare.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
@@ -31,6 +32,9 @@ abstract interface class AgentHost implements AgentLibrary {
 
   /// The folder for assistants in Drime, made if need be
   Future<DrimeEntry> folder();
+
+  /// This phone as the devices of the library know it
+  ({String id, String name}) get phone;
 }
 
 enum _Purpose { setUp, update, remove }
@@ -97,6 +101,9 @@ class AgentCenter {
   /// The Drime app of the server, not the one of this app: a fault there must not end the sign-in of this phone.
   static const drimeClient = 'foto_86a06ef1c60a99d5';
   static const _cancelledText = 'cancelled';
+  static const _forgotten = 'This phone forgot the server. Nothing was removed in Cloudflare or in Drime.';
+  static const _unreachable = 'The server cannot be reached. Try again.';
+  static const _newer = 'The other phone has a newer version. Update this app first.';
 
   final DrimeApi api;
   final AgentHost host;
@@ -132,6 +139,12 @@ class AgentCenter {
   /// The server no longer accepts this phone's key: somebody, mostly another phone, set it up anew. No list is written
   /// then, and nothing at the server is touched.
   bool _isTakenOver = false;
+
+  /// "agent-writer-v1.json" as last read: the one phone that writes, once several use the server
+  AgentWriter? _writer;
+
+  /// A newer version of the app wrote that file
+  bool _isWriterNewer = false;
 
   AgentKeys? _keys;
   AgentKeys? _newKeys;
@@ -180,6 +193,16 @@ class AgentCenter {
 
   bool get isConnected => _link != null;
 
+  /// Whether this phone writes the list, as far as the last look says
+  AgentTurn get _turn =>
+      _isWriterNewer ? AgentTurn.outdated : AgentTurn.of(_writer ?? const NoWriterFile(), host.phone.id);
+
+  /// Another phone uses the server too
+  bool get _isShared => switch (_writer) {
+    final writer? => writer.isShared || writer.writer != null && writer.writer != host.phone.id,
+    null => false,
+  };
+
   Future<void> load() async {
     try {
       final json = jsonDecode(await _file.readAsString()) as Map<String, dynamic>;
@@ -205,6 +228,11 @@ class AgentCenter {
       _isUrgent = json['urgent'] == true;
       _isSignedOut = json['signedOut'] == true;
       _isTakenOver = json['takenOver'] == true;
+      _writer = switch (json['writer']) {
+        final Map<String, dynamic> writer => AgentWriter.fromJson(writer),
+        _ => null,
+      };
+      _isWriterNewer = json['writerNewer'] == true;
     } on FileSystemException {
       // never used
       return;
@@ -261,6 +289,8 @@ class AgentCenter {
           'urgent': _isUrgent,
           'signedOut': _isSignedOut,
           'takenOver': _isTakenOver,
+          'writer': _writer?.toJson(),
+          'writerNewer': _isWriterNewer,
         }),
         flush: true,
       );
@@ -307,6 +337,7 @@ class AgentCenter {
     'ask': _ask,
     'isSignedOut': _isSignedOut,
     'isTakenOver': _isTakenOver,
+    if (_link != null) ...{'turn': _turn.name, 'isShared': _isShared, 'writerName': _writer?.name},
     'isSyncing': _syncing != null,
     'syncProblem': _syncProblem,
     'lastExport': _lastExport?.toUtc().toIso8601String(),
@@ -393,6 +424,18 @@ class AgentCenter {
         _setupSecret = null;
         await _keepSecrets();
         await _save();
+      case 'join':
+        final code =
+            AgentJoinCode.read('${how['code']}') ?? (throw const DrimeException(400, 'This is not a code from Fotos.'));
+        _work('Connecting…', () => _join(code));
+      case 'joinCode':
+        final code = await _told(_joinCode);
+        return {...state, 'code': code};
+      case 'takeOver':
+        await _told(_takeOver);
+      case 'leave':
+        _said = null;
+        _said = await _leave();
       case 'look':
         return {...state, ...await _lookAtServer()};
       case 'rotate':
@@ -727,8 +770,10 @@ class AgentCenter {
       _setup = setup?.at('cloudflare');
       throw const AgentFailure('The server’s keys are not on this phone. Make it again; nothing is lost.');
     }
-    final folder = await host.folder();
-    await AgentDrive(api, folder, directory).prepare();
+    // a connection keeps the folder it was made with
+    final folder = !isNew && link != null ? await api.entry(link.folder) : await host.folder();
+    final drive = AgentDrive(api, folder, directory);
+    await drive.prepare();
     final worker = AgentWorker(base, send);
     // What follows works once, so the address of a server that is only minutes old is asked first.
     for (final seconds in const [2, 3, 5, 8, 12]) {
@@ -743,6 +788,12 @@ class AgentCenter {
       }
     }
     await connect(worker, keys, folder.id);
+    if (isNew) {
+      // set up here: this phone writes the list, whoever did before
+      final mine = _ownWriter(isFromNow: true);
+      await drive.writeWriter(mine);
+      _noteWriter(mine);
+    }
     _keys = keys;
     if (isNew) {
       _newKeys = null;
@@ -844,10 +895,11 @@ class AgentCenter {
           used = status.lastUsed;
           await _note(link, isSignedOut: status.isSignedOut);
         } on AgentFailure catch (failure) {
-          if (!await _noteRefusal(link, failure)) {
+          if (!await _noteRefusal(link, keys, failure)) {
             rethrow;
           }
         }
+        await _lookAtWriter(link);
       }
       return {
         'canAllow': info.hasSignIn,
@@ -859,31 +911,38 @@ class AgentCenter {
     }
   }
 
-  /// Whether [failure] says that this phone's key is worth nothing now
-  Future<bool> _noteRefusal(_Link asked, AgentFailure failure) async {
+  /// Whether [failure] says that the key this phone [asked] with is worth nothing now
+  Future<bool> _noteRefusal(_Link link, AgentKeys asked, AgentFailure failure) async {
     if (failure.code != 'wrong_key') {
       return false;
     }
-    if (_link == asked && !_isTakenOver) {
+    // a key replaced meanwhile says nothing about the one held now
+    if (_link == link && _keys == asked && !_isTakenOver) {
       _isTakenOver = true;
       _linksEnd = null;
-      await _save();
+      await _standDown();
     }
     return true;
+  }
+
+  /// true: the server takes this phone's key. false: it refuses it ([_isTakenOver]), or it could not be asked.
+  Future<bool> _takesKey(_Link link, AgentKeys keys) async {
+    try {
+      await _note(link, isSignedOut: (await AgentWorker(link.base, send).status(keys)).isSignedOut);
+      return true;
+    } on AgentFailure catch (failure) {
+      await _noteRefusal(link, keys, failure);
+      return false;
+    }
   }
 
   /// false: the server is another phone's now. One that can't be asked is taken to be this phone's.
   Future<bool> _isStillOurs(_Link link) async {
     final keys = _keys;
-    if (_isTakenOver || keys == null) {
-      return !_isTakenOver;
+    if (!_isTakenOver && keys != null) {
+      await _takesKey(link, keys);
     }
-    try {
-      await _note(link, isSignedOut: (await AgentWorker(link.base, send).status(keys)).isSignedOut);
-      return true;
-    } on AgentFailure catch (failure) {
-      return !await _noteRefusal(link, failure);
-    }
+    return !_isTakenOver;
   }
 
   Future<void> _note(_Link asked, {required bool isSignedOut}) async {
@@ -907,12 +966,17 @@ class AgentCenter {
     if (!isServerGone && _isTakenOver) {
       // the server and its list may be another phone's: both stay
       await _forgetLink();
-      return 'This phone forgot the server. Nothing was removed in Cloudflare or in Drime.';
+      return _forgotten;
     }
     if (!isServerGone && _keys != null) {
       try {
         isEnded = await AgentWorker(link.base, send).disconnect(_keys!);
-      } on AgentFailure {
+      } on AgentFailure catch (failure) {
+        if (failure.code == 'wrong_key') {
+          // another phone's server and list by now
+          await _forgetLink();
+          return _forgotten;
+        }
         isTold = false;
         said.add(
           link.hasSignIn
@@ -952,6 +1016,8 @@ class AgentCenter {
     _isUrgent = false;
     _isSignedOut = false;
     _isTakenOver = false;
+    _writer = null;
+    _isWriterNewer = false;
     _exported = null;
     await _keepSecrets();
     if (_exportedFile.existsSync()) {
@@ -965,7 +1031,8 @@ class AgentCenter {
     if (_link == null && _setup == null && !_file.existsSync()) {
       return;
     }
-    if ((_link, _keys) case (final link?, final keys?) when !_isTakenOver) {
+    // a server other phones use stays theirs
+    if ((_link, _keys) case (final link?, final keys?) when !_isTakenOver && !_isShared) {
       try {
         await AgentWorker(link.base, send).disconnect(keys).timeout(const Duration(seconds: 10));
       } on Exception {
@@ -983,6 +1050,244 @@ class AgentCenter {
     if (_file.existsSync()) {
       await _file.delete();
     }
+  }
+
+  // Several phones (section 8b of the contract)
+
+  AgentWriter _ownWriter({bool isFromNow = false, bool isShared = false}) {
+    final (:id, :name) = host.phone;
+    return AgentWriter(
+      writer: id,
+      name: name,
+      platform: 'android',
+      since: isFromNow ? now().millisecondsSinceEpoch ~/ 1000 : null,
+      isShared: isShared,
+    );
+  }
+
+  void _noteWriter(AgentWriterFile file) {
+    _isWriterNewer = file is NewerWriterFile;
+    switch (file) {
+      case NoWriterFile():
+        _writer = null;
+      case AgentWriter():
+        _writer = file;
+      case UnreadableWriterFile():
+        _writer = const AgentWriter();
+      case NewerWriterFile():
+        break;
+    }
+  }
+
+  Future<void> _lookAtWriter(_Link link) async {
+    try {
+      final found = await AgentDrive(api, await api.entry(link.folder), directory).writer();
+      if (_link == link) {
+        _noteWriter(found.file);
+        await _save();
+      }
+    } on DrimeException {
+      // the next round says what is wrong
+    } on IOException {
+      // same
+    }
+  }
+
+  /// This phone does not write the list (any longer): nothing it wrote counts, and what waited for an answer is withdrawn.
+  Future<void> _standDown() async {
+    await _exclusive(_applier.withdrawAll);
+    _fingerprint = null;
+    _lastExport = null;
+    _isDue = false;
+    _isUrgent = false;
+    _exported = null;
+    if (_exportedFile.existsSync()) {
+      await _exportedFile.delete();
+    }
+    await _save();
+  }
+
+  /// Whether this phone is to write the list and take the changes now. null: it is not. Else: how to ask again before
+  /// anything is replaced.
+  Future<AgentHolds?> _myTurn(AgentDrive drive, _Link link) async {
+    final keys = _keys;
+    if (keys == null) {
+      return null;
+    }
+    final isTaken = await _takesKey(link, keys);
+    if (_isTakenOver) {
+      return null;
+    }
+    final found = await drive.writer();
+    var entry = found.entry;
+    _noteWriter(found.file);
+    switch (AgentTurn.of(found.file, host.phone.id)) {
+      case AgentTurn.mine:
+        break;
+      case AgentTurn.claim:
+        // only with a key the server takes: else another phone may have made the server its own
+        if (!isTaken) {
+          return null;
+        }
+        final mine = _ownWriter();
+        entry = await drive.writeWriter(mine);
+        _noteWriter(mine);
+      case AgentTurn.another:
+        // a file that cannot be read stops the writing, but says nothing about another phone
+        if (found.file is AgentWriter) {
+          await _standDown();
+        }
+        return null;
+      case AgentTurn.outdated:
+        return null;
+    }
+    final seen = entry;
+    return () async => await drive.writerEntry() == seen;
+  }
+
+  /// Runs [work] where a round of the sync would run, so that none starts on a folder that is half changed.
+  Future<T> _betweenRounds<T>(Future<T> Function() work) async {
+    while (_syncing != null) {
+      await _syncing;
+    }
+    final job = work();
+    _syncing = job.then((_) {}, onError: (_) {});
+    try {
+      return await job;
+    } finally {
+      _syncing = null;
+    }
+  }
+
+  /// The code for another phone. The file that names the writer is there before the code is.
+  Future<String> _joinCode() async {
+    final (link, keys) = (_link, _keys);
+    if (link == null || keys == null) {
+      throw const AgentFailure('Connect the server first.');
+    }
+    await _betweenRounds(() async => _myTurn(AgentDrive(api, await api.entry(link.folder), directory), link));
+    await _save();
+    if (_isTakenOver || _writer == null) {
+      throw const AgentFailure(_unreachable);
+    }
+    return AgentJoinCode(
+      url: keys.url,
+      access: keys.access,
+      manage: keys.manage,
+      folder: link.folder,
+      account: link.account,
+    ).text;
+  }
+
+  /// Takes the connection another phone made, with its code. The server keeps it as it is, and assistants go on seeing
+  /// that phone's library.
+  Future<void> _join(AgentJoinCode code) async {
+    final worker = AgentWorker(code.base, send);
+    await worker.info();
+    final ({bool isConnected, bool hasSignIn, bool isSignedOut, DateTime? lastUsed}) status;
+    try {
+      status = await worker.status(code.keys);
+    } on AgentFailure catch (failure) {
+      if (failure.code != 'wrong_key') {
+        rethrow;
+      }
+      throw const AgentFailure('This code no longer works. Show a new one on the other phone.');
+    }
+    if (!status.isConnected) {
+      throw const AgentFailure('This server has no access to Drime. Allow it again on the other phone.');
+    }
+    const elsewhere = AgentFailure(
+      'This code is for another Drime account, or the list there is gone. Use the same Drime account on both phones.',
+    );
+    final DrimeEntry folder;
+    try {
+      folder = await api.entry(code.folder);
+    } on DrimeException catch (error) {
+      if (error.status != 403 && error.status != 404) {
+        rethrow;
+      }
+      throw elsewhere;
+    }
+    final drive = AgentDrive(api, folder, directory);
+    if (!await drive.isOwn()) {
+      throw elsewhere;
+    }
+    final file = switch ((await drive.writer()).file) {
+      NewerWriterFile() => throw const AgentFailure(_newer),
+      final AgentWriter writer => writer.shared(),
+      _ => throw const AgentFailure('Show a new code on the other phone.'),
+    };
+    await drive.writeWriter(file);
+
+    await _betweenRounds(() async {
+      if (_link != null) {
+        await _forgetLink();
+      }
+      // whatever was begun the other way
+      _setup = null;
+      _newKeys = null;
+      _setupSecret = null;
+      _keys = code.keys;
+      await _keepSecrets();
+      _noteWriter(file);
+      _link = _Link(code.base, folder.id, code.account, hasSignIn: status.hasSignIn);
+      _isSignedOut = status.isSignedOut;
+      _renewed = now();
+      await _save();
+    });
+    _start();
+  }
+
+  /// The owner's word: from now on assistants see this phone's library.
+  Future<void> _takeOver() async {
+    final (link, keys) = (_link, _keys);
+    if (link == null || keys == null) {
+      return;
+    }
+    await _betweenRounds(() async {
+      if (!await _takesKey(link, keys)) {
+        throw AgentFailure(_isTakenOver ? 'This phone is no longer connected to the server.' : _unreachable);
+      }
+      final drive = AgentDrive(api, await api.entry(link.folder), directory);
+      if ((await drive.writer()).file is NewerWriterFile) {
+        throw const AgentFailure(_newer);
+      }
+      final mine = _ownWriter(isFromNow: true, isShared: true);
+      await drive.writeWriter(mine);
+      _noteWriter(mine);
+      _fingerprint = null;
+      _state.isUnsent = true;
+      await _save();
+    });
+    _soon(isDue: true, isUrgent: true);
+  }
+
+  /// Removes the server from this phone only: it keeps its connection, and the other phones their assistants. Returns
+  /// what to say.
+  Future<String?> _leave() async {
+    final link = _link;
+    if (link == null) {
+      return null;
+    }
+    return _betweenRounds(() async {
+      String? problem;
+      if (!_isTakenOver) {
+        try {
+          final drive = AgentDrive(api, await api.entry(link.folder), directory);
+          if ((await drive.writer()).file case AgentWriter(:final writer) when writer == host.phone.id) {
+            // nobody's now, and said first: another phone takes over when its owner asks
+            await drive.writeWriter(const AgentWriter(isShared: true));
+            await drive.removeList();
+          }
+        } on Exception {
+          problem =
+              'This phone’s list is still in Drime. On the other phone, choose “Use this phone’s library” to replace it.';
+        }
+      }
+      await _exclusive(_applier.withdrawAll);
+      await _forgetLink();
+      return [_forgotten, ?problem].join(' ');
+    });
   }
 
   // Going back and forth with Drime
@@ -1086,35 +1391,14 @@ class AgentCenter {
     try {
       final drive = AgentDrive(api, await api.entry(link.folder), directory);
       await _endServerLinks();
-      final finished = await _takeChanges(drive);
-      if (_state.isUnsent) {
-        _state.isUnsent = false;
-        try {
-          await drive.writeResults(_state.results(now()));
-        } catch (_) {
-          _state.isUnsent = true;
-          rethrow;
-        }
+      // one phone at a time: the others read no changes and write nothing
+      if (await _myTurn(drive, link) case final holds?) {
+        await _round(link, drive, holds);
       }
-      final age = _lastExport == null ? _every : now().difference(_lastExport!);
-      final (isUrgent, isDue) = (_isUrgent, _isDue);
-      final isAllowed = await mayUseNetwork();
-      // an assistant at work makes many small changes: the list follows every few minutes, not after each. What must no
-      // longer be named leaves the list on any network.
-      final isWanted = isDue && age >= const Duration(minutes: 2) || age >= _every;
-      if (_link == link && (isUrgent || isAllowed && isWanted) && await _isStillOurs(link)) {
-        _isDue = false;
-        _isUrgent = false;
-        try {
-          await _export(drive, withPictures: isAllowed, isUrgent: isUrgent);
-        } catch (_) {
-          _isDue |= isDue;
-          _isUrgent |= isUrgent;
-          rethrow;
-        }
-      }
-      await drive.remove(finished);
       _syncProblem = null;
+    } on AgentTurnLost {
+      // another phone took over in the middle: the next round stands down
+      _soon();
     } on DrimeException catch (error) {
       _syncProblem = error.message;
     } on IOException {
@@ -1124,6 +1408,38 @@ class AgentCenter {
     if (_link == link) {
       await _checkGone();
     }
+  }
+
+  /// Takes the changes, says what became of them and brings the list up to date
+  Future<void> _round(_Link link, AgentDrive drive, AgentHolds holds) async {
+    final finished = await _takeChanges(drive);
+    if (_state.isUnsent) {
+      _state.isUnsent = false;
+      try {
+        await drive.writeResults(_state.results(now()));
+      } catch (_) {
+        _state.isUnsent = true;
+        rethrow;
+      }
+    }
+    final age = _lastExport == null ? _every : now().difference(_lastExport!);
+    final (isUrgent, isDue) = (_isUrgent, _isDue);
+    final isAllowed = await mayUseNetwork();
+    // an assistant at work makes many small changes: the list follows every few minutes, not after each. What must no
+    // longer be named leaves the list on any network.
+    final isWanted = isDue && age >= const Duration(minutes: 2) || age >= _every;
+    if (_link == link && (isUrgent || isAllowed && isWanted)) {
+      _isDue = false;
+      _isUrgent = false;
+      try {
+        await _export(drive, holds, withPictures: isAllowed, isUrgent: isUrgent);
+      } catch (_) {
+        _isDue |= isDue;
+        _isUrgent |= isUrgent;
+        rethrow;
+      }
+    }
+    await drive.remove(finished);
   }
 
   /// Applies what waits in Drime. Returns the files that are finished.
@@ -1142,7 +1458,10 @@ class AgentCenter {
       }
       try {
         final change = await drive.read(entry);
-        if (_sharing.changes) {
+        if (_writer?.outdates(change.base) ?? false) {
+          await _applier.refuse(change, 'The list now comes from another phone. Ask again.', now());
+          finished.add(entry);
+        } else if (_sharing.changes) {
           fresh.add((entry, change));
         } else {
           await _applier.refuse(change, 'Changes are switched off in the app.', now());
@@ -1164,7 +1483,7 @@ class AgentCenter {
     ];
   }
 
-  Future<void> _export(AgentDrive drive, {required bool withPictures, required bool isUrgent}) async {
+  Future<void> _export(AgentDrive drive, AgentHolds holds, {required bool withPictures, required bool isUrgent}) async {
     // Taken before reading: whatever is applied from now on gets a higher number, so no list claims to have it.
     final seconds = now().millisecondsSinceEpoch ~/ 1000;
     final generation = _state.generation = seconds > _state.generation ? seconds : _state.generation + 1;
@@ -1185,6 +1504,7 @@ class AgentCenter {
       app: app,
       last: _fingerprint,
       picture: withPictures ? host.picture : null,
+      holds: holds,
     );
     _fingerprint = print;
     _lastExport = now();
@@ -1206,7 +1526,7 @@ class AgentCenter {
     try {
       await _note(link, isSignedOut: (await AgentWorker(link.base, send).renew(keys)).isSignedOut);
     } on AgentFailure catch (failure) {
-      await _noteRefusal(link, failure);
+      await _noteRefusal(link, keys, failure);
     }
   }
 }

@@ -51,7 +51,7 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 | Media details, geocoding, trips, featured, media types and utilities | `mobile/lib/drime/drime_media_details.dart`, `drime_place_names.dart`, `trip_rules.dart`, `featured_rules.dart`, `category_rules.dart` |
 | Shared albums & links | `mobile/lib/drime/shared_albums.dart`, `drime_sharing.dart` |
 | On-device search / people / OCR | `mobile/lib/drime/smart/` + ONNX models built by `scripts/models.py` |
-| AI assistants (Cloudflare Worker) | `mobile/lib/drime/agents/`, `scripts/agent_server.py` (run it whenever the iPhone app's `Resources/agent-server.js` changes; the Android build warns when it is behind) |
+| AI assistants (Cloudflare Worker) | `mobile/lib/drime/agents/`, `scripts/agent_server.py` (the server stays at the last GPL version of the iPhone app's `Resources/agent-server.js`, pinned in the script; a later one is the owner's decision) |
 | Update checker | `mobile/lib/drime/app_update.dart` |
 | Unit tests | `mobile/test/drime/` (includes `fake_drime.dart` and `serve_fake_drime.dart`) |
 | Live Drime check | `live_check/` (`.github/workflows/drime-live.yml`) |
@@ -113,7 +113,10 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 - The backup waits (status `folderIsGone`) when a chosen folder is no longer in Drime. It never goes elsewhere by itself.
 - An edited picture that was replaced stays in Drime while other devices are known, since they may still show it.
 - Phone and Drime copies in the folders of other devices are matched by name and size only for showing, never for deleting or freeing.
-- Two Android phones that both use the assistants share one folder there, as two iPhones do.
+- All phones of one Drime account, Android or iPhone, can share one assistants' server (#181). A further phone joins with a code that a
+  connected one shows; only one phone writes the list and applies changes, named in `agent-writer-v1.json` in the agent folder, and another one
+  takes over only when its owner asks. The rules are section 8b of `docs/mcp-format.md` in the `fotos` repository: change them there first. The
+  code holds the server's keys, so it is never written to Drime or to a log. Not tried with two real phones yet.
 - Not tried with two real phones yet.
 
 ## Google Play (#42 to #60)
