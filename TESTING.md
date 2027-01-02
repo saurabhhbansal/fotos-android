@@ -188,14 +188,10 @@ Account sheet → **About** → **Delete Drime account…**. **Check:** the page
 
 ## Reporting problems
 
-1. Open your profile circle (top right) → **Logs** (or **Logs** at the bottom of the sign-in screen).
-2. Share the log along with:
-   - Your phone model and Android version
-   - What you tapped and what you expected to happen
-   - Whether you signed in with **Sign in with Drime** or **Use an access token**
-   - Whether another phone (e.g. iPhone) also uses the same Drime account
-3. The list of problems is public: leave out private photos, email addresses and access tokens, and look through the log before you share it.
-4. Open an issue at <https://github.com/saurabhhbansal/fotos-android/issues> (also linked from **Settings** → **About** → **Report a problem**).
+1. Open your profile circle (top right) → **Settings** → **About** → **Report a problem**. Before signing in: **Logs** → the send button.
+2. Write what you tapped and what you expected to happen, and leave your email address if you want an answer. **See what's sent** shows everything that goes along; the phone, the version and the log are already in it.
+3. Tap **Send**. After a crash the app offers this by itself.
+4. If you would rather open an issue: <https://github.com/saurabhhbansal/fotos-android/issues> (also linked on the report page). That list is public: leave out private photos, email addresses and access tokens.
 
 ## Known notes in `0.1.0-beta.1`
 

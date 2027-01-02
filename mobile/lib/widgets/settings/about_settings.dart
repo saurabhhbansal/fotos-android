@@ -8,6 +8,7 @@ import 'package:immich_mobile/drime/app_update.dart';
 import 'package:immich_mobile/drime/tips.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/pages/common/report_problem.page.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/common/immich_logo.dart';
 import 'package:immich_mobile/widgets/common/immich_title_text.dart';
@@ -81,8 +82,8 @@ class AboutSettings extends HookConsumerWidget {
         SettingListTile(
           leading: const Icon(Icons.bug_report_outlined),
           title: context.t.about_report,
-          subtitle: isFromPlay ? context.t.about_support_description : context.t.about_report_description,
-          onTap: () => open(fotosReportPage),
+          subtitle: context.t.about_report_description,
+          onTap: () => unawaited(showReportPage(context)),
         ),
         // (none when Google Play has nothing to sell to this person)
         if (isFromPlay && ref.watch(tipsProvider.select((tips) => tips.products.isNotEmpty)))

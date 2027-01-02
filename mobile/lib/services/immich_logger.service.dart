@@ -43,7 +43,8 @@ abstract final class ImmichLogger {
     return '${entry.createdAt} | $level | $logger | ${LogText.message(entry.message)} |$error$stack';
   }
 
-  static ProviderContainer? _appOf(BuildContext context) {
+  /// The app's providers around [context]; null on the start-up error page, which has none
+  static ProviderContainer? appOf(BuildContext context) {
     try {
       return ProviderScope.containerOf(context, listen: false);
     } on StateError {
@@ -73,7 +74,14 @@ abstract final class ImmichLogger {
   }
 
   static Future<void> shareLogs(BuildContext context, {String? startupError}) async {
-    final text = await report(_appOf(context), startupError: startupError);
+    final text = await report(appOf(context), startupError: startupError);
+    if (context.mounted) {
+      await share(context, text);
+    }
+  }
+
+  /// Hands [text] on as a file, through Android's share sheet
+  static Future<void> share(BuildContext context, String text) async {
     final tempDir = await getTemporaryDirectory();
     final dateTime = DateTime.now().toIso8601String().replaceAll(':', '-');
     final logFile = await File('${tempDir.path}/Fotos_log_$dateTime.txt').writeAsString(text, flush: true);
