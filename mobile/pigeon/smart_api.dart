@@ -138,23 +138,28 @@ abstract class SmartApi {
   @async
   bool shareVideo(String path, String target);
 
-  /// Puts a copy of a file into the phone's photos, in the folder [folder] of DCIM, with its name and the time it was
-  /// taken. Returns its ID there, or null for a kind of file Android does not take as a photo or video.
+  /// Puts a copy of a file into the phone's photos, in [folder] of its storage (such as "DCIM/Camera"), with its name
+  /// and the time it was taken. Returns its ID there, or null for a kind of file Android does not take as a photo or
+  /// video.
   @async
   String? save(String path, String name, int taken, String folder);
 
-  /// The small copies in [folder] of DCIM, whoever saved them; `name` is what they are called there.
+  /// The folder of this photo, as [save] takes it. null: the photo is not there, or apps can't put pictures into it.
   @async
-  List<SmallCopyFile> smallCopies(String folder);
+  String? folderOf(String id);
+
+  /// The small copies in DCIM and Pictures, whoever saved them; `name` is what each is called there.
+  @async
+  List<SmallCopyFile> smallCopies();
 
   /// How it is with each of these [copies], in the same order
   @async
-  List<SmallCopyState> copyStates(List<SmallCopyFile> copies, String folder);
+  List<SmallCopyState> copyStates(List<SmallCopyFile> copies);
 
   /// Removes those of [copies] that are `own`, into the phone's trash if [trash]. One that is `edited` is made a photo of
   /// its own. What became of each, in the same order.
   @async
-  List<SmallCopyState> removeCopies(List<SmallCopyFile> copies, String folder, bool trash);
+  List<SmallCopyState> removeCopies(List<SmallCopyFile> copies, bool trash);
 
   /// Out of the phone's trash again, as far as the app put them there. Returns the IDs of those that are back.
   @async

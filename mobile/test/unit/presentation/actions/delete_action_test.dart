@@ -588,8 +588,8 @@ void main() {
                 uploaded: any(named: 'uploaded'),
                 progress: any(named: 'progress'),
                 isCancelled: any(named: 'isCancelled'),
-                trash: any(named: 'trash'),
-                smallCopies: true,
+                // into the phone's trash, which is the default; Hide's way is looked at on its own
+                trash: true,
               ),
             ).captured.single
             as List<String>;

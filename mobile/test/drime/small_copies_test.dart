@@ -61,7 +61,7 @@ void main() {
     for (final MapEntry(key: id, value: day) in days.entries) {
       final taken = DateTime(2026, 1, day);
       final asset = LocalAssetFactory.create(id: id).copyWith(createdAt: taken);
-      final SmallCopy copy = (file: File('/nowhere/$id'), name: id, taken: taken);
+      final SmallCopy copy = (file: File('/nowhere/$id'), name: id, taken: taken, folder: 'DCIM/Camera');
       when(() => repository.getById(id)).thenAnswer((_) async => asset);
       when(() => smallCopies.make(asset)).thenAnswer((_) async => copy);
       when(() => smallCopies.keep(copy)).thenAnswer((_) async {
@@ -77,7 +77,7 @@ void main() {
       smallCopies,
       freed,
       keepPreviews: (ids) async => ids.toSet(),
-    ).removeStoredInDrime(days.keys.toList(), smallCopies: true);
+    ).removeStoredInDrime(days.keys.toList());
 
     expect(result, (deleted: 5, kept: 0));
     expect(kept, ['oldest', 'old', 'twin a', 'twin b', 'newest']);
@@ -230,6 +230,18 @@ void main() {
       expect((await sut.look(['r2'])).copies.single.asset.copyId, '12');
     });
 
+    test('takes the place of its photo in that folder, but never in the one of the small copies', () async {
+      phone.folders.addAll({'1': 'Pictures/Trips', '2': 'DCIM/Fotos previews'});
+
+      expect(await sut.folderOf('1'), 'Pictures/Trips');
+      expect(await sut.folderOf('2'), isNull);
+      expect(await sut.folderOf('gone'), isNull);
+      expect(SmallCopies.folderNamed('Camera'), 'DCIM/Camera');
+      for (final name in [null, '', 'Fotos previews', 'a/b', '.thumbnails']) {
+        expect(SmallCopies.folderNamed(name), isNull, reason: '$name');
+      }
+    });
+
     test('goes too when the original came back on another way', () async {
       phone.files.addAll({'11': _file('A (Drime preview).jpg', first), '12': _file('B (Drime preview).jpg', first)});
       await free('1', 'r1', 'A.jpg', first, copyId: '11');
@@ -260,11 +272,17 @@ class _Phone extends Fake implements SmartApi {
     return isNews;
   }
 
+  /// The folder of each photo by its ID
+  final folders = <String, String>{};
+
+  @override
+  Future<String?> folderOf(String id) async => folders[id];
+
   final files = <String, ({SmallCopyFile file, SmallCopyState state})>{};
   final trashed = <String, ({SmallCopyFile file, SmallCopyState state})>{};
 
   @override
-  Future<List<SmallCopyState>> copyStates(List<SmallCopyFile> copies, String folder) async => [
+  Future<List<SmallCopyState>> copyStates(List<SmallCopyFile> copies) async => [
     for (final copy in copies) files[copy.id]?.state ?? SmallCopyState.gone,
   ];
 
@@ -275,13 +293,13 @@ class _Phone extends Fake implements SmartApi {
   }
 
   @override
-  Future<List<SmallCopyFile>> smallCopies(String folder) async => [
+  Future<List<SmallCopyFile>> smallCopies() async => [
     for (final MapEntry(key: id, value: (:file, state: _)) in files.entries)
       SmallCopyFile(id: id, name: file.name, size: file.size, taken: file.taken),
   ];
 
   @override
-  Future<List<SmallCopyState>> removeCopies(List<SmallCopyFile> copies, String folder, bool trash) async => [
+  Future<List<SmallCopyState>> removeCopies(List<SmallCopyFile> copies, bool trash) async => [
     for (final copy in copies)
       switch (files[copy.id]?.state) {
         null => SmallCopyState.gone,

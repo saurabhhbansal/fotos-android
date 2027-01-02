@@ -103,8 +103,8 @@ class CleanupService {
   }
 
   /// Removes from this phone what stays in Drime: only files that Drime has just confirmed byte for byte. The rest is
-  /// left alone. `kept`: how many that were. With [smallCopies] a small copy of each photo takes its place, and a photo
-  /// this phone can't make one of is kept as well.
+  /// left alone. `kept`: how many that were. A small copy of each photo takes its place, and a photo this phone can't
+  /// make one of is kept as well. Videos go without one, once their preview is kept.
   ///
   /// Throws a [DrimeException] while originals are being restored; Hide waits for that without a word. [onFreed] is told
   /// how much room the files that went took, less that of the small copies.
@@ -114,19 +114,15 @@ class CleanupService {
   ///
   /// [onProven] is told which ones Drime confirmed, before they go.
   ///
-  /// What leaves without a small copy stays to be seen without a connection: one whose preview can't be kept is kept
-  /// on the phone as a whole.
-  ///
   /// A hidden photo goes only with [trash] off, as Hide does it: the phone's trash can be seen, and so can a small copy.
-  /// The app keeps a picture of it before; [onUnpictured] is told of those it could not make one of, which stay. Without
-  /// [trash] nothing goes that is not hidden, or not any more.
+  /// It goes for good and leaves none. The app keeps a picture of it before; [onUnpictured] is told of those it could not
+  /// make one of, which stay. Without [trash] nothing goes that is not hidden, or not any more.
   Future<({int deleted, int kept})> removeStoredInDrime(
     List<String> localIds, {
     Map<String, String> uploaded = const {},
     void Function(int done, int total)? progress,
     bool Function()? isCancelled,
     bool trash = true,
-    bool smallCopies = false,
     void Function(Set<String> localIds)? onProven,
     void Function(Set<String> localIds)? onUnpictured,
     void Function(int bytes)? onFreed,
@@ -153,7 +149,7 @@ class CleanupService {
     if (trash && proven.isEmpty && localIds.isNotEmpty && !await _isReachable()) {
       throw const DrimeException(0, _unreachable);
     }
-    if (!trash && !smallCopies) {
+    if (!trash) {
       final unpictured = <String>{};
       for (final MapEntry(key: id, value: file) in proven.entries.toList()) {
         if (isCancelled?.call() ?? false) {
@@ -167,13 +163,9 @@ class CleanupService {
       onUnpictured?.call(unpictured);
     }
     final confirmed = proven.length;
-    final (:deleted, :kept) = await _takeOff(
-      proven,
-      trash: trash,
-      smallCopies: smallCopies,
-      isCancelled: isCancelled,
-      onFreed: onFreed,
-    );
+    final (:deleted, :kept) = trash
+        ? await _replace(proven, isCancelled: isCancelled, onFreed: onFreed)
+        : await _removeHidden(proven, isCancelled: isCancelled, onFreed: onFreed);
     return (deleted: deleted, kept: localIds.length - confirmed + kept);
   }
 
@@ -181,41 +173,28 @@ class CleanupService {
   /// they go, as in [removeStoredInDrime].
   Future<({int deleted, int kept})> removeProven(
     Map<String, ProvenFile> proven, {
-    required bool smallCopies,
     void Function(int bytes)? onFreed,
   }) async {
     if (await _isRestoring()) {
       throw const DrimeException(0, _restoring);
     }
-    return _takeOff(Map.of(proven), trash: true, smallCopies: smallCopies, onFreed: onFreed);
+    return _replace(Map.of(proven), onFreed: onFreed);
   }
 
-  /// `kept`: how many of [proven] are still on this phone.
-  Future<({int deleted, int kept})> _takeOff(
+  /// Takes hidden originals off the phone, without anything left of them in its photos or its trash. `kept`: how many
+  /// of [proven] are still on this phone.
+  Future<({int deleted, int kept})> _removeHidden(
     Map<String, ProvenFile> proven, {
-    required bool trash,
-    required bool smallCopies,
     bool Function()? isCancelled,
     void Function(int bytes)? onFreed,
   }) async {
-    if (smallCopies) {
-      return _replace(proven, trash: trash, isCancelled: isCancelled, onFreed: onFreed);
-    }
-    final confirmed = proven.length;
-    // what leaves stays to be seen without a connection
-    if (trash) {
-      final previewed = await _previewed(proven);
-      proven.removeWhere((id, _) => !previewed.contains(id));
-    }
     var deleted = 0;
-    var changed = 0;
     for (final part in proven.keys.toList().slices(_deleteBatchSize)) {
-      final same = await _stillTrue(part, proven, isFirst: deleted == 0, trash: trash);
+      final same = await _stillTrue(part, proven, isFirst: deleted == 0, trash: false);
       if (same == null) {
-        return (deleted: deleted, kept: confirmed - deleted);
+        break;
       }
-      changed += part.length - same.length;
-      final gone = (await _remove(same, proven, trash: trash)).gone;
+      final gone = (await _remove(same, proven, trash: false)).gone;
       deleted += gone.length;
       onFreed?.call(_sizeOf(gone, proven));
       if (gone.isEmpty && same.isNotEmpty) {
@@ -223,7 +202,7 @@ class CleanupService {
         break;
       }
     }
-    return (deleted: deleted, kept: confirmed - proven.length + changed);
+    return (deleted: deleted, kept: proven.length - deleted);
   }
 
   /// Those of [proven] whose small picture is kept on this phone now.
@@ -296,7 +275,12 @@ class CleanupService {
       try {
         final hash = base64Encode((await sha256.bind(file.openRead()).first).bytes);
         if (hash != asset.checksum ||
-            await _smallCopies.saveOriginal(file, name: asset.name, taken: asset.takenAt, album: asset.albumName) ==
+            await _smallCopies.saveOriginal(
+                  file,
+                  name: asset.name,
+                  taken: asset.takenAt,
+                  folder: SmallCopies.folderNamed(asset.albumName),
+                ) ==
                 null) {
           return false;
         }
@@ -325,7 +309,13 @@ class CleanupService {
   Future<bool> _copyFromDrime(FreedAsset asset, {required bool isEdited, required int? edge}) async {
     final picture = isEdited ? await _edited(asset.remoteId) : await _original(asset.remoteId);
     try {
-      final copy = await _smallCopies.ofEdited(picture, name: asset.name, taken: asset.takenAt, edge: edge);
+      final copy = await _smallCopies.ofEdited(
+        picture,
+        name: asset.name,
+        taken: asset.takenAt,
+        folder: SmallCopies.folderNamed(asset.albumName),
+        edge: edge,
+      );
       final kept = await _smallCopies.keep(copy);
       if (kept == null) {
         return false;
@@ -422,25 +412,23 @@ class CleanupService {
     return (gone: gone, hidden: hidden);
   }
 
-  /// The small copies are made first, but only get their place when the original went: Android asks the person, who can
-  /// say no. Videos go without one, as the setting says. Oldest first: the phone's "recent" views and other apps sort by
-  /// when a photo was added, and showed the copies shuffled.
+  /// Takes originals off the phone into its trash and leaves a small copy of each photo. The small copies are made first,
+  /// but only get their place when the original went: Android asks the person, who can say no. Oldest first: the phone's
+  /// "recent" views and other apps sort by when a photo was added, and showed the copies shuffled. `kept`: how many of
+  /// [proven] are still on this phone.
   Future<({int deleted, int kept})> _replace(
     Map<String, ProvenFile> proven, {
-    required bool trash,
     bool Function()? isCancelled,
     void Function(int bytes)? onFreed,
   }) async {
     var deleted = 0;
     var kept = 0;
     final assets = {for (final id in proven.keys) id: await _localAssetRepository.getById(id)};
-    // videos go without a small copy
-    final previewed = trash
-        ? await _previewed({
-            for (final MapEntry(:key, :value) in proven.entries)
-              if (assets[key]?.type == AssetType.video) key: value,
-          })
-        : const <String>{};
+    // videos go without a small copy, so one only leaves once its preview is kept
+    final previewed = await _previewed({
+      for (final MapEntry(:key, :value) in proven.entries)
+        if (assets[key]?.type == AssetType.video) key: value,
+    });
     final oldestFirst = proven.keys.sorted((a, b) {
       final order = (assets[a]?.createdAt ?? DateTime(0)).compareTo(assets[b]?.createdAt ?? DateTime(0));
       return order != 0 ? order : a.compareTo(b);
@@ -468,12 +456,11 @@ class CleanupService {
           if (copy != null) {
             copies[id] = copy;
           }
-          // (a hidden video has its picture in the locked folder)
-          if (copy != null || asset?.type == AssetType.video && (!trash || previewed.contains(id))) {
+          if (copy != null || previewed.contains(id)) {
             ready.add(id);
           }
         }
-        final same = await _stillTrue(ready, proven, isFirst: deleted == 0, trash: trash);
+        final same = await _stillTrue(ready, proven, isFirst: deleted == 0, trash: true);
         if (same == null) {
           return (deleted: deleted, kept: proven.length - deleted);
         }
@@ -484,7 +471,7 @@ class CleanupService {
         if (same.isEmpty) {
           continue;
         }
-        (:gone, :hidden) = await _remove(same, proven, trash: trash, copyDue: copies.keys.toSet());
+        (:gone, :hidden) = await _remove(same, proven, trash: true, copyDue: copies.keys.toSet());
         deleted += gone.length;
         onFreed?.call(_sizeOf(gone, proven));
       } finally {
@@ -525,9 +512,10 @@ class CleanupService {
     if (proven.length != localIds.length) {
       return false;
     }
+    final folder = await _smallCopies.folderOf(localIds.firstOrNull ?? before.first.asset.copyId!);
     final picture = await _edited(asset.id);
     try {
-      final copy = await _smallCopies.ofEdited(picture, name: asset.name, taken: asset.createdAt);
+      final copy = await _smallCopies.ofEdited(picture, name: asset.name, taken: asset.createdAt, folder: folder);
       if (localIds.isEmpty) {
         return await _exchange(before, copy);
       }
@@ -576,7 +564,13 @@ class CleanupService {
         final hash = base64Encode((await sha256.bind(file.openRead()).first).bytes);
         // (Drime has no hash of some files, and the app gives them one of its own)
         if (!(asset.checksum?.startsWith('drime:') ?? true) && hash != asset.checksum ||
-            await _smallCopies.saveOriginal(file, name: asset.name, taken: asset.createdAt) == null) {
+            await _smallCopies.saveOriginal(
+                  file,
+                  name: asset.name,
+                  taken: asset.createdAt,
+                  folder: await _smallCopies.folderOf(before.first.asset.copyId!),
+                ) ==
+                null) {
           return false;
         }
       } finally {
@@ -707,7 +701,13 @@ class CleanupService {
       if (editedId != null) {
         final picture = await _edited(editedId);
         try {
-          return await _smallCopies.ofEdited(picture, name: asset.name, taken: asset.createdAt, edge: SmallCopies.edge);
+          return await _smallCopies.ofEdited(
+            picture,
+            name: asset.name,
+            taken: asset.createdAt,
+            folder: await _smallCopies.folderOf(asset.id),
+            edge: SmallCopies.edge,
+          );
         } finally {
           await picture.delete();
         }

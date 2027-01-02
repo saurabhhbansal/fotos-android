@@ -203,13 +203,7 @@ void main() {
     await sut.prepare(limit: 2);
     // made a favorite since it was shown
     candidates = [...candidates]..remove('1');
-    when(
-      () => cleanup.removeProven(
-        any(),
-        smallCopies: any(named: 'smallCopies'),
-        onFreed: any(named: 'onFreed'),
-      ),
-    ).thenAnswer((call) async {
+    when(() => cleanup.removeProven(any(), onFreed: any(named: 'onFreed'))).thenAnswer((call) async {
       final removed = (call.positionalArguments.first as Map<String, ProvenFile>).keys.toSet();
       expect(removed, {'0', '2'});
       candidates = [...candidates]..removeWhere(removed.contains);

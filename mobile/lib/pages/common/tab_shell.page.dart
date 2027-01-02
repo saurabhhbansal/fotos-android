@@ -22,6 +22,7 @@ import 'package:immich_mobile/providers/tab.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/services/crash_ask.service.dart';
 import 'package:immich_mobile/services/view_intent.service.dart';
+import 'package:immich_mobile/widgets/common/ask_about_crash.dart';
 
 @RoutePage()
 class TabShellPage extends ConsumerStatefulWidget {
@@ -35,27 +36,14 @@ class _TabShellPageState extends ConsumerState<TabShellPage> {
   @override
   void initState() {
     super.initState();
-    CrashAsk.due.addListener(_askAboutCrash);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         unawaited(_offer(ref.read(appShortcutsProvider)));
-        _askAboutCrash();
       }
     });
   }
 
-  @override
-  void dispose() {
-    CrashAsk.due.removeListener(_askAboutCrash);
-    super.dispose();
-  }
-
-  /// A report about a crash of an earlier run, which may be known only after this page is up
-  void _askAboutCrash() {
-    final crash = CrashAsk.due.value;
-    if (crash == null || !mounted) {
-      return;
-    }
+  void _askAboutCrash(BuildContext context, String crash) {
     unawaited(CrashAsk.asked());
     unawaited(showReportPage(context, crash: crash));
   }
@@ -121,7 +109,7 @@ class _TabShellPageState extends ConsumerState<TabShellPage> {
       );
     }
 
-    return AutoTabsRouter(
+    final tabs = AutoTabsRouter(
       routes: const [MainTimelineRoute(), SearchRoute(), AlbumsRoute(), LibraryRoute()],
       duration: const Duration(milliseconds: 600),
       transitionBuilder: (context, child, animation) => FadeTransition(opacity: animation, child: child),
@@ -146,6 +134,7 @@ class _TabShellPageState extends ConsumerState<TabShellPage> {
         );
       },
     );
+    return AskAboutCrash(ask: _askAboutCrash, child: tabs);
   }
 }
 

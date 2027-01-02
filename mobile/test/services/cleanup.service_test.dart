@@ -41,6 +41,7 @@ void main() {
     registerFallbackValue(File(''));
     registerFallbackValue(DateTime(0));
     registerFallbackValue(HiddenForm.original);
+    registerFallbackValue((file: File(''), name: '', taken: DateTime(0), folder: ''));
   });
 
   setUp(() {
@@ -96,6 +97,15 @@ void main() {
       when(() => localAssetRepository.getHidden(any())).thenAnswer((_) async => const {});
       when(() => freed.setCopy(any(), any())).thenAnswer((_) async {});
       when(() => freed.getEdited(any())).thenAnswer((_) async => const {});
+      // unless a test says otherwise: every photo gets a small copy, which Android takes none of
+      when(
+        () => localAssetRepository.getById(any()),
+      ).thenAnswer((call) async => LocalAssetFactory.create(id: call.positionalArguments.first as String));
+      when(() => smallCopies.make(any())).thenAnswer(
+        (_) async => (file: File('/nowhere/copy'), name: 'copy.jpg', taken: DateTime(2026), folder: 'DCIM/Camera'),
+      );
+      when(() => smallCopies.keep(any())).thenAnswer((_) async => null);
+      when(() => smallCopies.discard(any())).thenAnswer((_) async {});
     });
 
     test('nothing leaves while originals are being restored, and Hide waits without a word', () async {
@@ -132,8 +142,13 @@ void main() {
       await expectLater(offline.removeStoredInDrime(['a']), throwsA(isA<DrimeException>()));
     });
 
-    test('a photo whose preview cannot be kept stays on the phone', () async {
+    test('a video goes without a small copy, and stays when its preview cannot be kept', () async {
       answer(['a', 'b']);
+      when(() => localAssetRepository.getById(any())).thenAnswer(
+        (call) async =>
+            LocalAssetFactory.create(id: call.positionalArguments.first as String).copyWith(type: AssetType.video),
+      );
+      when(() => smallCopies.make(any())).thenAnswer((_) async => null);
       final sut = CleanupService(
         localAssetRepository,
         assetMediaRepository,
@@ -180,8 +195,12 @@ void main() {
 
     test('a small copy takes the place of what went, and only of that', () async {
       answer(['a', 'b']);
-      SmallCopy copy(String id) =>
-          (file: File('/nowhere/$id'), name: SmallCopies.nameOf('$id.HEIC'), taken: DateTime(2026));
+      SmallCopy copy(String id) => (
+        file: File('/nowhere/$id'),
+        name: SmallCopies.nameOf('$id.HEIC'),
+        taken: DateTime(2026),
+        folder: 'DCIM/Camera',
+      );
       final assets = {
         for (final id in ['a', 'b']) id: LocalAssetFactory.create(id: id),
       };
@@ -196,7 +215,7 @@ void main() {
       }
       when(() => assetMediaRepository.deleteAll(any(), trash: any(named: 'trash'))).thenAnswer((_) async => ['a']);
 
-      expect(await sut.removeStoredInDrime(['a', 'b'], smallCopies: true), (deleted: 1, kept: 0));
+      expect(await sut.removeStoredInDrime(['a', 'b']), (deleted: 1, kept: 0));
       verifyInOrder([
         () => smallCopies.make(assets['b']!),
         () => freed.describe({'a': 'ra', 'b': 'rb'}),
@@ -220,7 +239,7 @@ void main() {
         for (final id in ['made', 'unreadable', 'broken']) id: LocalAssetFactory.create(id: id),
         'video': LocalAssetFactory.create(id: 'video').copyWith(type: AssetType.video),
       };
-      final copy = (file: File('/nowhere/made'), name: 'made.jpg', taken: DateTime(2026));
+      final copy = (file: File('/nowhere/made'), name: 'made.jpg', taken: DateTime(2026), folder: 'DCIM/Camera');
       when(
         () => localAssetRepository.getById(any()),
       ).thenAnswer((invocation) async => assets[invocation.positionalArguments.first]);
@@ -230,10 +249,10 @@ void main() {
       when(() => smallCopies.make(assets['video']!)).thenAnswer((_) async => null);
       when(() => smallCopies.keep(copy)).thenAnswer((_) async => null);
 
-      expect(
-        await sut.removeStoredInDrime(['made', 'unreadable', 'broken', 'gone', 'video', 'unproven'], smallCopies: true),
-        (deleted: 2, kept: 4),
-      );
+      expect(await sut.removeStoredInDrime(['made', 'unreadable', 'broken', 'gone', 'video', 'unproven']), (
+        deleted: 2,
+        kept: 4,
+      ));
       verify(() => assetMediaRepository.deleteAll(['made', 'video'], trash: true)).called(1);
       verifyNoMoreInteractions(assetMediaRepository);
     });
@@ -243,7 +262,12 @@ void main() {
       final copies = <String, SmallCopy>{};
       for (final id in ['a', 'b']) {
         final asset = LocalAssetFactory.create(id: id);
-        final copy = copies[id] = (file: File('/nowhere/$id'), name: '$id.jpg', taken: DateTime(2026));
+        final copy = copies[id] = (
+          file: File('/nowhere/$id'),
+          name: '$id.jpg',
+          taken: DateTime(2026),
+          folder: 'DCIM/Camera',
+        );
         when(() => localAssetRepository.getById(id)).thenAnswer((_) async => asset);
         when(() => smallCopies.make(asset)).thenAnswer((_) async => copy);
         when(() => smallCopies.keep(copy)).thenAnswer((_) async => null);
@@ -251,18 +275,16 @@ void main() {
       }
       when(() => proof.stillTrue(any(), any())).thenAnswer((_) async => ['a']);
 
-      expect(await sut.removeStoredInDrime(['a', 'b'], smallCopies: true), (deleted: 1, kept: 1));
+      expect(await sut.removeStoredInDrime(['a', 'b']), (deleted: 1, kept: 1));
       verify(() => assetMediaRepository.deleteAll(['a'], trash: true)).called(1);
       verify(() => smallCopies.discard(copies['b']!)).called(1);
       verifyNever(() => smallCopies.keep(copies['b']!));
-
-      expect(await sut.removeStoredInDrime(['a', 'b']), (deleted: 1, kept: 1));
     });
 
     test('Drime out of reach right before the removal: nothing goes, and the person is told', () async {
       answer(['a']);
       final asset = LocalAssetFactory.create(id: 'a');
-      final copy = (file: File('/nowhere/a'), name: 'a.jpg', taken: DateTime(2026));
+      final copy = (file: File('/nowhere/a'), name: 'a.jpg', taken: DateTime(2026), folder: 'DCIM/Camera');
       when(() => localAssetRepository.getById('a')).thenAnswer((_) async => asset);
       when(() => smallCopies.make(asset)).thenAnswer((_) async => copy);
       when(() => smallCopies.discard(copy)).thenAnswer((_) async {});
@@ -270,12 +292,10 @@ void main() {
         () => proof.stillTrue(any(), any()),
       ).thenThrow(const DrimeException(502, 'The connection to Drime was lost.'));
 
-      for (final withCopies in [true, false]) {
-        await expectLater(
-          sut.removeStoredInDrime(['a'], smallCopies: withCopies),
-          throwsA(isA<DrimeException>().having((error) => error.message, 'message', contains('Nothing was removed'))),
-        );
-      }
+      await expectLater(
+        sut.removeStoredInDrime(['a']),
+        throwsA(isA<DrimeException>().having((error) => error.message, 'message', contains('Nothing was removed'))),
+      );
       verify(() => smallCopies.discard(copy)).called(1);
       verifyZeroInteractions(assetMediaRepository);
     });
@@ -297,7 +317,7 @@ void main() {
         return (call.positionalArguments.first as Iterable<String>).toList();
       });
 
-      expect(await sut.removeStoredInDrime(ids, smallCopies: true), (deleted: 500, kept: 1));
+      expect(await sut.removeStoredInDrime(ids), (deleted: 500, kept: 1));
       verify(() => assetMediaRepository.deleteAll(ids.take(500).toList(), trash: true)).called(1);
       verifyNoMoreInteractions(assetMediaRepository);
     });
@@ -307,7 +327,12 @@ void main() {
       final copies = <String, SmallCopy>{};
       for (final id in ['before', 'while asked', 'open']) {
         final asset = LocalAssetFactory.create(id: id);
-        final copy = copies[id] = (file: File('/nowhere/$id'), name: '$id.jpg', taken: DateTime(2026));
+        final copy = copies[id] = (
+          file: File('/nowhere/$id'),
+          name: '$id.jpg',
+          taken: DateTime(2026),
+          folder: 'DCIM/Camera',
+        );
         when(() => localAssetRepository.getById(id)).thenAnswer((_) async => asset);
         when(() => smallCopies.make(asset)).thenAnswer((_) async => copy);
         when(() => smallCopies.keep(copy)).thenAnswer((_) async => null);
@@ -320,7 +345,7 @@ void main() {
         return (call.positionalArguments.first as List<String>).toList();
       });
 
-      expect(await sut.removeStoredInDrime(copies.keys.toList(), smallCopies: true), (deleted: 2, kept: 1));
+      expect(await sut.removeStoredInDrime(copies.keys.toList()), (deleted: 2, kept: 1));
       verify(() => assetMediaRepository.deleteAll(any(that: isNot(contains('before'))), trash: true)).called(1);
       verify(() => smallCopies.discard(copies['before']!)).called(1);
       verify(() => smallCopies.discard(copies['while asked']!)).called(1);
@@ -362,7 +387,7 @@ void main() {
     test('stopping while the small copies are made removes nothing', () async {
       answer(['a', 'b']);
       final asset = LocalAssetFactory.create(id: 'a');
-      final copy = (file: File('/nowhere/a'), name: 'a.jpg', taken: DateTime(2026));
+      final copy = (file: File('/nowhere/a'), name: 'a.jpg', taken: DateTime(2026), folder: 'DCIM/Camera');
       var isStopped = false;
       when(() => localAssetRepository.getById('a')).thenAnswer((_) async => asset);
       when(() => localAssetRepository.getById('b')).thenAnswer((_) async => LocalAssetFactory.create(id: 'b'));
@@ -372,10 +397,7 @@ void main() {
       });
       when(() => smallCopies.discard(copy)).thenAnswer((_) async {});
 
-      expect(await sut.removeStoredInDrime(['a', 'b'], smallCopies: true, isCancelled: () => isStopped), (
-        deleted: 0,
-        kept: 0,
-      ));
+      expect(await sut.removeStoredInDrime(['a', 'b'], isCancelled: () => isStopped), (deleted: 0, kept: 0));
       verify(() => smallCopies.make(any())).called(1);
       verify(() => smallCopies.discard(copy)).called(1);
       verifyZeroInteractions(assetMediaRepository);
@@ -387,7 +409,7 @@ void main() {
       when(() => localAssetRepository.getById('a')).thenAnswer((_) async => asset);
       when(() => smallCopies.make(asset)).thenAnswer((_) async => null);
 
-      expect(await sut.removeStoredInDrime(['a'], smallCopies: true), (deleted: 0, kept: 1));
+      expect(await sut.removeStoredInDrime(['a']), (deleted: 0, kept: 1));
       verifyZeroInteractions(assetMediaRepository);
     });
 
@@ -508,7 +530,7 @@ void main() {
           any(),
           name: any(named: 'name'),
           taken: any(named: 'taken'),
-          album: any(named: 'album'),
+          folder: any(named: 'folder'),
         ),
       ).thenAnswer((_) async => 'saved');
     });
@@ -526,7 +548,9 @@ void main() {
         ],
       );
       expect(await sut.returnUnhidden(), 2);
-      verify(() => smallCopies.saveOriginal(any(), name: 'a.jpg', taken: DateTime(2026), album: 'Camera')).called(1);
+      verify(
+        () => smallCopies.saveOriginal(any(), name: 'a.jpg', taken: DateTime(2026), folder: 'DCIM/Camera'),
+      ).called(1);
       verify(() => freed.forget(['ra'])).called(1);
       verifyNoMoreInteractions(smallCopies);
       expect(directory.listSync(), isEmpty);
@@ -544,23 +568,53 @@ void main() {
       final due = [
         for (final id in ['a', 'offline', 'offline', 'offline', 'b']) taken(id, .smallCopy),
       ];
-      final copy = (file: File('/nowhere/copy'), name: 'a (Drime preview).jpg', taken: DateTime(2026));
+      final copy = (
+        file: File('/nowhere/copy'),
+        name: 'a (Drime preview).jpg',
+        taken: DateTime(2026),
+        folder: 'DCIM/Camera',
+      );
       when(freed.getCopyDue).thenAnswer((_) async => due);
       when(
-        () => smallCopies.ofEdited(any(), name: 'a.jpg', taken: DateTime(2026), edge: SmallCopies.edge),
+        () => smallCopies.ofEdited(
+          any(),
+          name: 'a.jpg',
+          taken: DateTime(2026),
+          folder: 'DCIM/Camera',
+          edge: SmallCopies.edge,
+        ),
       ).thenAnswer((_) async => copy);
       when(() => smallCopies.keep(copy)).thenAnswer((_) async => (id: '70', size: 1));
 
       await sut.makeMissingCopies();
       verify(() => freed.setCopy('a', (id: '70', size: 1))).called(1);
-      verifyNever(() => smallCopies.ofEdited(any(), name: 'b.jpg', taken: DateTime(2026), edge: SmallCopies.edge));
+      verifyNever(
+        () => smallCopies.ofEdited(
+          any(),
+          name: 'b.jpg',
+          taken: DateTime(2026),
+          folder: 'DCIM/Camera',
+          edge: SmallCopies.edge,
+        ),
+      );
     });
 
     test('a photo that was freed before gets its small copy', () async {
-      final copy = (file: File('/nowhere/copy'), name: 'a (Drime preview).jpg', taken: DateTime(2026));
+      final copy = (
+        file: File('/nowhere/copy'),
+        name: 'a (Drime preview).jpg',
+        taken: DateTime(2026),
+        folder: 'DCIM/Camera',
+      );
       when(freed.getUnhidden).thenAnswer((_) async => [taken('a', .smallCopy)]);
       when(
-        () => smallCopies.ofEdited(any(), name: 'a.jpg', taken: DateTime(2026), edge: SmallCopies.edge),
+        () => smallCopies.ofEdited(
+          any(),
+          name: 'a.jpg',
+          taken: DateTime(2026),
+          folder: 'DCIM/Camera',
+          edge: SmallCopies.edge,
+        ),
       ).thenAnswer((_) async => copy);
       when(() => smallCopies.keep(copy)).thenAnswer((_) async => (id: '70', size: 1));
       expect(await sut.returnUnhidden(), 0);
@@ -636,7 +690,12 @@ void main() {
 
   group('the gallery follows the edit', () {
     final file = (path: '/nowhere', size: 1, modified: DateTime(2026), changed: DateTime(2026));
-    final SmallCopy copy = (file: File('/nowhere/edited.jpg'), name: 'x (Drime preview).jpg', taken: DateTime(2026));
+    final SmallCopy copy = (
+      file: File('/nowhere/edited.jpg'),
+      name: 'x (Drime preview).jpg',
+      taken: DateTime(2026),
+      folder: 'DCIM/Camera',
+    );
     late RemoteAsset asset;
     late List<String> order;
 
@@ -691,7 +750,10 @@ void main() {
       when(() => freed.remove(any())).thenAnswer((_) async {});
       when(() => freed.setCopy(any(), any())).thenAnswer((_) async {});
       when(() => freed.forgetCopies(any())).thenAnswer((_) async {});
-      when(() => smallCopies.ofEdited(any(), name: asset.name, taken: asset.createdAt)).thenAnswer((_) async => copy);
+      when(() => smallCopies.folderOf(any())).thenAnswer((_) async => 'Pictures/Trips');
+      when(
+        () => smallCopies.ofEdited(any(), name: asset.name, taken: asset.createdAt, folder: 'Pictures/Trips'),
+      ).thenAnswer((_) async => copy);
       when(() => smallCopies.discard(copy)).thenAnswer((_) async {});
       when(() => smallCopies.takeBack(any(), any())).thenAnswer((_) async => order.add('back'));
       when(() => smallCopies.keep(copy)).thenAnswer((_) async {
@@ -758,7 +820,7 @@ void main() {
       asset = asset.copyWith(checksum: base64Encode(sha256.convert([2]).bytes));
       onPhone(const [], [held('old', SmallCopyState.foreign)]);
       when(
-        () => smallCopies.saveOriginal(any(), name: asset.name, taken: asset.createdAt),
+        () => smallCopies.saveOriginal(any(), name: asset.name, taken: asset.createdAt, folder: 'Pictures/Trips'),
       ).thenAnswer((_) async => 'saved');
       when(() => smallCopies.replaced([asset.id])).thenAnswer((_) async {});
       expect(await sut.showOriginal(asset), isTrue);
@@ -769,7 +831,7 @@ void main() {
     test('Reset brings the original back, but not a file that is another one', () async {
       onPhone(const [], [held('old', SmallCopyState.own)]);
       when(
-        () => smallCopies.saveOriginal(any(), name: asset.name, taken: asset.createdAt),
+        () => smallCopies.saveOriginal(any(), name: asset.name, taken: asset.createdAt, folder: 'Pictures/Trips'),
       ).thenAnswer((_) async => 'saved');
       when(() => smallCopies.replaced([asset.id])).thenAnswer((_) async {});
       expect(await sut.showOriginal(asset), isFalse);
