@@ -1887,6 +1887,34 @@ void main() {
       expect(proven, {id(same)});
     });
 
+    test('no original may leave while the library is on a cloud this version does not know', () async {
+      final same = drime.file('same.jpg', iPhone, [1, 2, 3]);
+      await syncNow();
+      final files = {
+        id(same): phoneFile('1', [1, 2, 3]).path,
+      };
+      final sha = {
+        id(same): '${sha256.convert([1, 2, 3])}',
+      };
+      List<int> library(Map<String, Object?> cloud) => utf8.encode(
+        jsonEncode({
+          'version': 1,
+          'clouds': [cloud],
+        }),
+      );
+      final listed = drime.file('fotos-library.json', root, library({'cloudId': 'c', 'kind': 'pcloud'}));
+
+      final refused = await client.post(uri('/api/drime/prove'), body: jsonEncode({'files': files}));
+      expect(refused.statusCode, DrimeException.unknownCloud);
+      expect(refused.body, contains('Update Fotos'));
+      final still = await client.post(uri('/api/drime/still'), body: jsonEncode({'files': sha}));
+      expect(still.statusCode, DrimeException.unknownCloud);
+
+      // taken out of the library again
+      listed.data = Uint8List.fromList(library({'cloudId': 'c', 'kind': 'pcloud', 'removedAt': 1}));
+      expect(await prove(files), {id(same)});
+    });
+
     test('a large file is compared with the checksum of the storage, without loading it', () async {
       final whole = drime.file('whole.mp4', iPhone, bytes(3000), mime: 'video/mp4');
       final inParts = drime.file('parts.mp4', iPhone, bytes(3001), mime: 'video/mp4')

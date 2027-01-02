@@ -11,6 +11,7 @@ import 'package:immich_mobile/drime/device_list.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_devices.dart';
 import 'package:immich_mobile/drime/drime_records.dart';
+import 'package:immich_mobile/drime/shared_library.dart';
 import 'package:immich_mobile/drime/stored_sum.dart';
 import 'package:logging/logging.dart';
 
@@ -1729,6 +1730,31 @@ class DrimeLibrary {
     }
     final stored = await sha256.bind(await api.download(entry.hash)).first;
     return stored.toString() == hash;
+  }
+
+  /// Whether every original has to stay on this phone because the library is on a cloud this version can't check. Asked in
+  /// Drime right before originals leave; it throws if Drime can't be asked, and nothing leaves then either.
+  Future<bool> keepsOriginals() async {
+    final top = await api.findFolder(root, null);
+    if (top == null) {
+      return false;
+    }
+    final copies = <Map<String, dynamic>?>[];
+    for (final entry in await api.children(top)) {
+      if (entry.isFolder || !SharedLibrary.isFile(entry.name)) {
+        continue;
+      }
+      try {
+        final bytes = await (await api.download(entry.hash)).expand((part) => part).toList();
+        copies.add(SharedLibrary.read(bytes));
+      } on DrimeException catch (error) {
+        // listed, but its content is gone
+        if (error.status != 404) {
+          rethrow;
+        }
+      }
+    }
+    return SharedLibrary.holdsOriginals(copies, device: devices.id);
   }
 
   /// Which of these files Drime still holds, each with the SHA-256 that a [proof] gave: asked right before the ones on the

@@ -76,7 +76,16 @@ class OptimizeStorage {
       if (!_isOn || isTimeUp() || await _isRestoring()) {
         break;
       }
-      final proven = await _proof.proven(part);
+      final Map<String, ProvenFile> proven;
+      try {
+        proven = await _proof.proven(part);
+      } on DrimeException catch (error) {
+        if (error.status != DrimeException.unknownCloud) {
+          rethrow;
+        }
+        // none can leave: the removal itself says why
+        break;
+      }
       // nothing of a part, and Drime does not answer: that is not for the photos to answer for
       if (proven.isEmpty && !await _isReachable()) {
         break;
