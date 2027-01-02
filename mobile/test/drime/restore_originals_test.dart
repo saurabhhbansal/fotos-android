@@ -47,6 +47,7 @@ class _Place implements RestorePlace {
     int day = 1,
     bool isHashed = true,
     String? album,
+    List<int>? motion,
   }) {
     final id = 'item-${items.length}';
     files[id] = data;
@@ -59,7 +60,13 @@ class _Place implements RestorePlace {
       sha256: isHashed ? '${sha256.convert(data)}' : null,
       isEdited: false,
       album: album,
+      motion: motion == null
+          ? null
+          : (id: '$id-motion', name: '$name.mov', size: motion.length, sha256: '${sha256.convert(motion)}'),
     ));
+    if (motion != null) {
+      files['$id-motion'] = motion;
+    }
     return id;
   }
 
@@ -183,6 +190,32 @@ void main() {
     expect(place.dropped, unorderedEquals(['c.jpg', 'b.jpg']));
     expect((restore.state.isActive, restore.state.done, restore.failed), (false, 2, 0));
     expect(Directory('${directory.path}/parts').listSync(), isEmpty);
+  });
+
+  test('a Live Photo comes back with its video, and counts once', () async {
+    place.add('IMG_1.heic', [1, 2], motion: [3, 4, 5]);
+    expect((await restore.overview()).devices, {'Galaxy S25': (count: 1, bytes: 5)});
+    await restore.start({'Galaxy S25'});
+    expect(place.phone.values, unorderedEquals([[1, 2], [3, 4, 5]]));
+    expect((restore.state.done, restore.state.doneBytes, restore.failed), (1, 5, 0));
+  });
+
+  test('a Live Photo whose video does not come is not brought at all, and comes whole the next time', () async {
+    final id = place.add('IMG_1.heic', [1, 2], motion: [3, 4, 5]);
+    place.damaged.add('$id-motion');
+    await restore.start({'Galaxy S25'});
+    expect(place.phone, isEmpty);
+    expect((restore.state.done, restore.failed), (0, 1));
+    place.damaged.clear();
+    await restore.retry();
+    expect(place.phone, hasLength(2));
+  });
+
+  test('a video that is on the phone already does not come twice', () async {
+    place.phone['here'] = [3];
+    final id = place.add('IMG_1.heic', [1], motion: [3]);
+    expect(await restore.bring({id}), (saved: 1, failed: 0, isShort: false));
+    expect(place.phone.values, unorderedEquals([[3], [1]]));
   });
 
   test('what came back is not counted as missing before the app has read it', () async {
