@@ -299,6 +299,13 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
     };
     final (url, key) = ('${link['url']}', '${link['key']}');
     final pictures = (state['sharing'] as Map)['pictures'] as int;
+    if (state['isTakenOver'] == true) {
+      return [
+        _About(t.agents_taken_over),
+        ListTile(title: Text(t.agents_server), subtitle: Text('${link['host']}')),
+        _disconnectTile(context, t.agents_disconnect_confirm_taken),
+      ];
+    }
     return [
       if (state['isSignedOut'] == true) ...[
         _About(t.agents_signed_out),
@@ -359,16 +366,23 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
         if (_server['hasUpdate'] == true) ListTile(title: Text(t.agents_update_server), onTap: () => _choose('update')),
         ListTile(title: Text(t.agents_remove_server), onTap: () => _choose('remove')),
       ],
-      ListTile(
-        title: Text(t.agents_disconnect, style: TextStyle(color: context.colorScheme.error)),
-        onTap: () async {
-          final warning = link['hasSignIn'] == true ? t.agents_disconnect_confirm : t.agents_disconnect_confirm_token;
-          if (await _asks(t.agents_disconnect, warning, t.agents_disconnect)) {
-            await _do('disconnect');
-          }
-        },
+      _disconnectTile(
+        context,
+        link['hasSignIn'] == true ? t.agents_disconnect_confirm : t.agents_disconnect_confirm_token,
       ),
     ];
+  }
+
+  Widget _disconnectTile(BuildContext context, String warning) {
+    final t = context.t;
+    return ListTile(
+      title: Text(t.agents_disconnect, style: TextStyle(color: context.colorScheme.error)),
+      onTap: () async {
+        if (await _asks(t.agents_disconnect, warning, t.agents_disconnect)) {
+          await _do('disconnect');
+        }
+      },
+    );
   }
 
   /// Both need the access to Cloudflare once more.
