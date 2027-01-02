@@ -312,6 +312,8 @@ class AgentCenter {
     _limit?.cancel();
     await _loopback?.close();
     await _syncing;
+    // what is being written down is finished before the directory can go
+    await _saving.then((_) {}, onError: (_) {});
   }
 
   // For the page
