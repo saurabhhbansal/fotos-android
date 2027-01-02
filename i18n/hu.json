@@ -2316,7 +2316,6 @@
   "unstack_action_prompt": "{count} elem kötegelése megszüntetve",
   "unstacked_assets_count": "{count, plural, other {# elem}} kötegelése megszüntetve",
   "unsupported_field_type": "Nem támogatott mezőtípus",
-  "unsupported_file_type": "A fájl {file} nem feltölthető, mert a típusa {type} nem támogatott.",
   "untagged": "Címkézetlen",
   "up_next": "Következik",
   "update_location_action_prompt": "{count} elem pozíciójának frissítése a következővel:",

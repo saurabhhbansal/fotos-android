@@ -2186,7 +2186,6 @@
   "unstack_action_prompt": "تم ازالة تكديس {count}",
   "unstacked_assets_count": "تم إخراج {count, plural, one {# الأصل} other {# الأصول}} من التكديس",
   "unsupported_field_type": "نوع حقل غير مدعوم",
-  "unsupported_file_type": "لا يمكن رفع الملف {file} لأن نوع الملف {type} غير مدعوم.",
   "untagged": "غير مُعَلَّم",
   "up_next": "التالي",
   "update_location_action_prompt": "تحديث موقع {count} عناصر محددة على النحو التالي:",

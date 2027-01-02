@@ -2316,7 +2316,6 @@
   "unstack_action_prompt": "{count, plural, one {S’ha desapilat # recurs} other {S’han desapilat # recursos}}",
   "unstacked_assets_count": "{count, plural, one {S’ha desapilat # recurs} other {S’han desapilat # recursos}}",
   "unsupported_field_type": "Tipus de camp no admès",
-  "unsupported_file_type": "No es pot carregar el fitxer {file} perquè no s’admet el seu tipus de fitxer {type}.",
   "untagged": "Sense etiqueta",
   "up_next": "A continuació",
   "update_location_action_prompt": "Actualitza la ubicació dels {count} recursos seleccionats a:",

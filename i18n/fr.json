@@ -2310,7 +2310,6 @@
   "unstack_action_prompt": "{count} dépilé(s)",
   "unstacked_assets_count": "{count, plural, one {# média dépilé} other {# médias dépilés}}",
   "unsupported_field_type": "Type de champ non supporté",
-  "unsupported_file_type": "Le fichier {file} ne peut pas être téléversé car son type {type} n'est pas supporté.",
   "untagged": "Sans étiquette",
   "up_next": "Suite",
   "update_location_action_prompt": "Mettre à jour la localisation des {count} médias sélectionnés avec :",

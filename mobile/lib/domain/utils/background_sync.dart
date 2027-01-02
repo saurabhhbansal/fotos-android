@@ -30,7 +30,6 @@ class BackgroundSyncManager {
 
   Cancelable<bool?>? _syncTask;
   bool _syncQueued = false;
-  Cancelable<void>? _syncWebsocketTask;
   Cancelable<void>? _cloudIdSyncTask;
   Cancelable<void>? _deviceAlbumSyncTask;
   Cancelable<void>? _linkedAlbumSyncTask;
@@ -53,17 +52,16 @@ class BackgroundSyncManager {
 
   // The tasks the app-resume path re-runs. One in-flight when the app was suspended
   // stays referenced but frozen, so on resume the dedupe guards would hand back the
-  // stale task instead of syncing (#28082). Websocket and cloud-id are excluded - the
-  // resume path never restarts them. [_allTasks] builds on this so the lists can't drift.
+  // stale task instead of syncing (#28082). Cloud-id is excluded - the resume path
+  // never restarts it. [_allTasks] builds on this so the lists can't drift.
   List<Cancelable?> get _resumeSyncTasks => [_syncTask, _deviceAlbumSyncTask, _hashTask, _linkedAlbumSyncTask];
 
-  List<Cancelable?> get _allTasks => [_syncWebsocketTask, _cloudIdSyncTask, ..._resumeSyncTasks];
+  List<Cancelable?> get _allTasks => [_cloudIdSyncTask, ..._resumeSyncTasks];
 
   Future<void> cancel() async {
     _syncQueued = false;
     final tasks = _allTasks;
     _syncTask = null;
-    _syncWebsocketTask = null;
     _cloudIdSyncTask = null;
     _linkedAlbumSyncTask = null;
     _deviceAlbumSyncTask = null;
@@ -205,46 +203,6 @@ class BackgroundSyncManager {
         });
   }
 
-  Future<void> syncWebsocketBatchV1(List<dynamic> batchData) {
-    if (_syncWebsocketTask != null) {
-      return _syncWebsocketTask!.future;
-    }
-    _syncWebsocketTask = _handleWsAssetUploadReadyV1Batch(batchData);
-    return _syncWebsocketTask!.whenComplete(() {
-      _syncWebsocketTask = null;
-    });
-  }
-
-  Future<void> syncWebsocketBatchV2(List<dynamic> batchData) {
-    if (_syncWebsocketTask != null) {
-      return _syncWebsocketTask!.future;
-    }
-    _syncWebsocketTask = _handleWsAssetUploadReadyV2Batch(batchData);
-    return _syncWebsocketTask!.whenComplete(() {
-      _syncWebsocketTask = null;
-    });
-  }
-
-  Future<void> syncWebsocketEditV1(dynamic data) {
-    if (_syncWebsocketTask != null) {
-      return _syncWebsocketTask!.future;
-    }
-    _syncWebsocketTask = _handleWsAssetEditReadyV1(data);
-    return _syncWebsocketTask!.whenComplete(() {
-      _syncWebsocketTask = null;
-    });
-  }
-
-  Future<void> syncWebsocketEditV2(dynamic data) {
-    if (_syncWebsocketTask != null) {
-      return _syncWebsocketTask!.future;
-    }
-    _syncWebsocketTask = _handleWsAssetEditReadyV2(data);
-    return _syncWebsocketTask!.whenComplete(() {
-      _syncWebsocketTask = null;
-    });
-  }
-
   Future<void> syncLinkedAlbum() {
     if (_linkedAlbumSyncTask != null) {
       return _linkedAlbumSyncTask!.future.catchError((_) {}, test: (error) => error is CanceledError);
@@ -260,7 +218,7 @@ class BackgroundSyncManager {
             _linkedAlbumSyncTask = null;
           }
         })
-        // a cancelled resume sync is not a failure; absorb it so the websocket callers don't get an uncaught error
+        // a cancelled resume sync is not a failure; absorb it so callers don't get an uncaught error
         .catchError((_) {}, test: (error) => error is CanceledError);
   }
 
@@ -283,23 +241,3 @@ class BackgroundSyncManager {
         });
   }
 }
-
-Cancelable<void> _handleWsAssetUploadReadyV1Batch(List<dynamic> batchData) => runInIsolateGentle(
-  computation: (ref) => ref.read(syncStreamServiceProvider).handleWsAssetUploadReadyV1Batch(batchData),
-  debugLabel: 'websocket-batch',
-);
-
-Cancelable<void> _handleWsAssetUploadReadyV2Batch(List<dynamic> batchData) => runInIsolateGentle(
-  computation: (ref) => ref.read(syncStreamServiceProvider).handleWsAssetUploadReadyV2Batch(batchData),
-  debugLabel: 'websocket-batch',
-);
-
-Cancelable<void> _handleWsAssetEditReadyV1(dynamic data) => runInIsolateGentle(
-  computation: (ref) => ref.read(syncStreamServiceProvider).handleWsAssetEditReadyV1(data),
-  debugLabel: 'websocket-edit',
-);
-
-Cancelable<void> _handleWsAssetEditReadyV2(dynamic data) => runInIsolateGentle(
-  computation: (ref) => ref.read(syncStreamServiceProvider).handleWsAssetEditReadyV2(data),
-  debugLabel: 'websocket-edit',
-);

@@ -2341,7 +2341,6 @@
   "unstack_action_prompt": "{count} nezoskupených",
   "unstacked_assets_count": "Zrušené zoskupenie pre {count, plural, one {# položku} few {# položky} other {# položiek}}",
   "unsupported_field_type": "Nepodporovaný typ poľa",
-  "unsupported_file_type": "Súbor {file} nie je možné nahrať, lebo typ {type} nie je podporovaný.",
   "untagged": "Bez štítku",
   "up_next": "To je všetko",
   "update_location_action_prompt": "Aktualizovať polohu {count} vybraných položiek pomocou:",

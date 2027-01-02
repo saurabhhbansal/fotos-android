@@ -2251,7 +2251,6 @@
   "unstack_action_prompt": "{count} tidak dalam tumpukan",
   "unstacked_assets_count": "Penumpukan {count, plural, one {# aset} other {# aset}} dibatalkan",
   "unsupported_field_type": "Tipe bidang tidak didukung",
-  "unsupported_file_type": "File {file} tidak dapat diunggah karena jenis file {type} tidak didukung.",
   "untagged": "Tag Dihapus",
   "up_next": "Berikutnya",
   "update_location_action_prompt": "Perbarui lokasi {count} aset yang dipilih dengan:",

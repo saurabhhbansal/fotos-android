@@ -217,7 +217,6 @@
   "unstack_action_prompt": "{count} ongestapel",
   "unstacked_assets_count": "{count, plural, one {# item} other {# items}} ontstapel",
   "unsupported_field_type": "Onondersteunde veldtipe",
-  "unsupported_file_type": "Lêer {file} kan nie opgelaai word nie omdat die lêertipe {type} nie ondersteun word nie.",
   "untagged": "Sonder etiket",
   "up_next": "Volgende",
   "update_location_action_prompt": "Werk die ligging van {count} gekose items by met:",

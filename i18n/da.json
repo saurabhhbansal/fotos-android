@@ -2341,7 +2341,6 @@
   "unstack_action_prompt": "{count} fjernet fra stakken",
   "unstacked_assets_count": "Fjernede {count, plural, one {# mediefil} other {# mediefiler}} fra stakken",
   "unsupported_field_type": "Ikke-understøttet felttype",
-  "unsupported_file_type": "Filen {file} kan ikke uploades, fordi filtypen {type} ikke understøttes.",
   "untagged": "Uden tags",
   "up_next": "Næste",
   "update_location_action_prompt": "Opdater lokaliteten for {count, plural, one {# valgt mediefil} other {# valgte mediefiler}} til:",

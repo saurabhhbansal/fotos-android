@@ -2310,7 +2310,6 @@
   "unstack_action_prompt": "{count} items ontstapeld",
   "unstacked_assets_count": "{count, plural, one {# item} other {# items}} ontstapeld",
   "unsupported_field_type": "Veldtype niet ondersteund",
-  "unsupported_file_type": "Bestand {file} kan niet worden geüpload omdat het bestandstype {type} niet wordt ondersteund.",
   "untagged": "Zonder tags",
   "up_next": "Volgende",
   "update_location_action_prompt": "Werk de locatie bij van {count} geselecteerde items met:",

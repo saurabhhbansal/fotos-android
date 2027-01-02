@@ -2253,7 +2253,6 @@
   "unstack_action_prompt": "{count} הופרדו",
   "unstacked_assets_count": "{count, plural, one {תמונה # הוסרה} other {# תמונות הוסרו}} מהערימה",
   "unsupported_field_type": "סוג שדה לא ידוע",
-  "unsupported_file_type": "הקובץ {file} אינו ניתן להעלאה בגלל שסוג הקובץ שלו {type} אינו נתמך.",
   "untagged": "לא מתיוגים",
   "up_next": "הבא בתור",
   "update_location_action_prompt": "עדכן את המיקום של {count} פריטים שנבחרו עם:",

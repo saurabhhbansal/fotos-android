@@ -2310,7 +2310,6 @@
   "unstack_action_prompt": "{count} вилучено зі стеку",
   "unstacked_assets_count": "Вилучено зі стеку {count, plural, one {# елемент} few {# елементи} many {# елементів} other {# елементів}}",
   "unsupported_field_type": "Непідтримуваний тип поля",
-  "unsupported_file_type": "Файл {file} не вдається вивантажити, оскільки тип файлу {type} не підтримується.",
   "untagged": "Без тегів",
   "up_next": "Наступне",
   "update_location_action_prompt": "Змінити місце вибраних елементів ({count}) на:",

@@ -452,11 +452,6 @@ class ForegroundUploadService {
       // Some apps (e.g. DJI/Fusion) return names without an extension; fall back to the asset name for those.
       final extension = p.extension(file.path).isNotEmpty ? p.extension(file.path) : p.extension(asset.name);
       final originalFileName = p.setExtension(fileName, extension);
-      if (await _backupRepository.markIfUnsupported(asset.id, extension)) {
-        _logger.info("Skipping ${asset.id}, the server does not accept its type");
-        return failed(.file, t.unsupported_file_type(file: originalFileName, type: extension));
-      }
-
       final previous = instead == null ? await _assetService.getPreviousVersion(asset.id) : null;
       final place = await _placeOf(entity);
       final fields = {

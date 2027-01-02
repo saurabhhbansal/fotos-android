@@ -2308,7 +2308,6 @@
   "unstack_action_prompt": "{count} desapilados",
   "unstacked_assets_count": "Desapilados {count, plural, one {# activo} other {# activos}}",
   "unsupported_field_type": "Tipo de campo non soportado",
-  "unsupported_file_type": "O arquivo {file} non puido cargarse porque o seu tipo de arquivo {type} non se soporta.",
   "untagged": "Sen etiquetar",
   "up_next": "A continuación",
   "update_location_action_prompt": "Actualizar a localización de {count} elementos seleccionados con:",

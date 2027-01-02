@@ -2308,7 +2308,6 @@
   "unstack_action_prompt": "{count} ustakket",
   "unstacked_assets_count": "Avstablet {count, plural, one {# element} other {# elementer}}",
   "unsupported_field_type": "Ustøttede felttyper",
-  "unsupported_file_type": "Filen {file} kan ikke lastes opp fordi filtypen {type} ikke støttes.",
   "untagged": "Umerket",
   "up_next": "Neste",
   "update_location_action_prompt": "Oppdater plasseringen til {count} valgte elementer med:",

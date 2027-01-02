@@ -2275,7 +2275,6 @@
   "unstack_action_prompt": "{count} 項目のスタックを解除しました",
   "unstacked_assets_count": "{count, plural, other {#}} 個の写真/動画をスタックから解除しました",
   "unsupported_field_type": "サポートされていないフィールドタイプ",
-  "unsupported_file_type": "ファイル形式「{type}」はサポートされていないため、ファイル「{file}」をアップロードできません。",
   "untagged": "タグなし",
   "up_next": "次へ",
   "update_location_action_prompt": "選択した {count} 項目の位置情報を更新します:",

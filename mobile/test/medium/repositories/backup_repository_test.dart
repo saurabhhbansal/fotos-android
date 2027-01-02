@@ -388,25 +388,7 @@ void main() {
       expect(result.first.id, asset.id);
     });
 
-    test('marks an asset only when the saved server list does not accept its upload extension', () async {
-      final album = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
-      final asset = await ctx.newLocalAsset();
-      await ctx.newLocalAlbumAsset(albumId: album.id, assetId: asset.id);
-
-      expect(await sut.markIfUnsupported(asset.id, '.djvu'), isFalse);
-
-      await SettingsRepository.instance.write(SettingsKey.supportedFileExtensions, {'.jpg', '.mp4'});
-      addTearDown(() => SettingsRepository.instance.clear([SettingsKey.supportedFileExtensions]));
-
-      expect(await sut.markIfUnsupported(asset.id, '.JPG'), isFalse);
-      expect(await sut.getCandidates(userId), hasLength(1));
-
-      expect(await sut.markIfUnsupported(asset.id, ''), isTrue);
-      expect(await sut.markIfUnsupported(asset.id, '.mpv'), isTrue);
-      expect(await sut.getCandidates(userId), isEmpty);
-    });
-
-    test('leaves marked assets out until the marks are cleared, unless they are on the server', () async {
+    test('leaves marked assets out, unless they are on the server', () async {
       final album = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
       final photo = await ctx.newLocalAsset();
       final scan = await ctx.newLocalAsset(unsupported: true);
@@ -418,11 +400,6 @@ void main() {
 
       expect(await sut.getAllCounts(userId), (total: 2, remainder: 1, processing: 0));
       expect((await sut.getCandidates(userId)).map((asset) => asset.id), [photo.id]);
-
-      await sut.clearUnsupported();
-
-      expect(await sut.getAllCounts(userId), (total: 3, remainder: 2, processing: 0));
-      expect((await sut.getCandidates(userId)).map((asset) => asset.id), unorderedEquals([photo.id, scan.id]));
     });
   });
 

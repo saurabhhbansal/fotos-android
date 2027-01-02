@@ -2316,7 +2316,6 @@
   "unstack_action_prompt": "Đã bỏ tương tự ({count})",
   "unstacked_assets_count": "Đã hủy xếp nhóm {count, plural, one {# tài nguyên} other {# tài nguyên}}",
   "unsupported_field_type": "Loại trường không được hỗ trợ",
-  "unsupported_file_type": "Tệp {file} không thể được tải lên vì loại tệp {type} không được hỗ trợ.",
   "untagged": "Chưa gắn thẻ",
   "up_next": "Tiếp theo",
   "update_location_action_prompt": "Cập nhật vị trí của {count} tài nguyên đã chọn với:",

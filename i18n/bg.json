@@ -2308,7 +2308,6 @@
   "unstack_action_prompt": "{count} са разгрупирани",
   "unstacked_assets_count": "Разкачени {count, plural, one {# елемент} other {# елементи}}",
   "unsupported_field_type": "Типа на полето не се поддържа",
-  "unsupported_file_type": "Файлът {file} не може да бъде зареден, защото неговият тип {type} не се поддържа.",
   "untagged": "Немаркирани",
   "up_next": "Следващ",
   "update_location_action_prompt": "Обнови координатите на {count} избрани обекта с:",

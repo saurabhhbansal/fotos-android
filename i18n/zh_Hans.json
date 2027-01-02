@@ -2307,7 +2307,6 @@
   "unstack_action_prompt": "{count}个未堆叠",
   "unstacked_assets_count": "{count, plural, one {#个项目} other {#个项目}}已取消堆叠",
   "unsupported_field_type": "不支持的字段类型",
-  "unsupported_file_type": "不支持上传文件 {file}，当前不支持 {type} 类型的文件。",
   "untagged": "无标签",
   "up_next": "下一个",
   "update_location_action_prompt": "更新{count}个所选项目的位置：",

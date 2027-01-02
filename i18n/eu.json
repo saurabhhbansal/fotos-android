@@ -2153,7 +2153,6 @@
   "unstack_action_prompt": "{count} multzotik kenduta",
   "unstacked_assets_count": "{count, plural, one {Baliabidea multzotik kendu da} other {# baliabide multzotik kendu dira}}",
   "unsupported_field_type": "Eremu mota ez da bateragarria",
-  "unsupported_file_type": "Ezin da {file} fitxategia kargatu bere fitxategi mota {type} onartzen ez delako.",
   "untagged": "Etiketagabea",
   "up_next": "Hurrengoa",
   "update_location_action_prompt": "Hautatutako {count, plural, one {baliabidearen} other {# baliabideen}} kokapena honekin eguneratu:",

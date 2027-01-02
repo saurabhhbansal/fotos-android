@@ -2243,7 +2243,6 @@
   "unstack_action_prompt": "แตก {count} รายการออกจาก Stack แล้ว",
   "unstacked_assets_count": "แตกสื่อ {count, plural, one {# รายการ} other {# รายการ}}ออกจาก Stack แล้ว",
   "unsupported_field_type": "ชนิดข้อมูลที่ไม่รับรอง",
-  "unsupported_file_type": "ไม่สามารถอัปโหลดไฟล์ {file} เนื่องจากระบบไม่รองรับประเภทไฟล์ {type} ที่ไฟล์นั้นใช้",
   "untagged": "ไม่มีแท็ก",
   "up_next": "รายการต่อไป",
   "update_location_action_prompt": "เปลี่ยนตำแหน่งของรูปภาพ {count} รูปเป็น:",
