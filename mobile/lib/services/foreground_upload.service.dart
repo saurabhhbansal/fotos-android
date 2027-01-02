@@ -120,8 +120,11 @@ class ForegroundUploadService {
 
   void refreshIssues() => _backupRepository.refreshIssues();
 
-  Future<({int total, int remainder, int processing})> getBackupCounts(String userId) {
-    return _backupRepository.getAllCounts(userId);
+  /// What the backup page counts: [left] holds the ids of the photos still to be sent.
+  Future<({int total, Set<String> left, int processing})> getBackupCounts(String userId) async {
+    final counts = await _backupRepository.getAllCounts(userId);
+    final left = await _backupRepository.getLeft(userId);
+    return (total: counts.total, left: left, processing: counts.processing);
   }
 
   Future<List<LocalAsset>> getBackupCandidates(String userId, {bool onlyHashed = true}) {

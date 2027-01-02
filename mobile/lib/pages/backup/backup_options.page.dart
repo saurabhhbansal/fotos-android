@@ -7,6 +7,7 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
+import 'package:immich_mobile/providers/backup/phone_watch.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/widgets/settings/backup_settings/backup_settings.dart';
@@ -56,14 +57,15 @@ class BackupOptionsPage extends ConsumerWidget {
 
           final backupNotifier = ref.read(backupProvider.notifier);
           final backgroundSync = ref.read(backgroundSyncProvider);
+          final watch = ref.read(phoneWatchProvider);
           backupNotifier.stopForegroundBackup(reason: "backup settings updated");
           unawaited(
             backgroundSync.syncRemote().then((success) {
               if (success) {
                 return backupNotifier.startForegroundBackup(currentUser.id);
-              } else {
-                Logger('BackupOptionsPage').warning('Background sync failed, not starting backup');
               }
+              Logger('BackupOptionsPage').warning('Background sync failed, the backup is tried again shortly');
+              watch.goOn();
             }),
           );
         }

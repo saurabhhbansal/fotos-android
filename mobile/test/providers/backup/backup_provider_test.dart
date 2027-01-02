@@ -36,10 +36,11 @@ void main() {
     });
   });
 
+  /// [remainder] photos are left, named asset-0, asset-1, …
   void mockCounts({required int total, required int remainder, int processing = 0}) {
-    when(
-      () => foregroundUploadService.getBackupCounts('user-1'),
-    ).thenAnswer((_) async => (total: total, remainder: remainder, processing: processing));
+    when(() => foregroundUploadService.getBackupCounts('user-1')).thenAnswer(
+      (_) async => (total: total, left: {for (var i = 0; i < remainder; i++) 'asset-$i'}, processing: processing),
+    );
   }
 
   // Drives a backup run so we can grab the onSuccess callback the notifier wires up.
@@ -74,26 +75,44 @@ void main() {
       expect(notifier.state.backupCount + notifier.state.remainderCount, notifier.state.totalCount);
     });
 
-    test('a duplicate success after pause and resume cannot go below zero', () async {
+    test('what one run sent is not counted again by the next, also before Drime was read', () async {
       // #26215: app pauses mid-backup, sync has not recorded the upload yet, so the
       // resumed run re-uploads the same asset and the server answers 200 duplicate.
-      // The start of each run re-baselines the counters from the DB, so the duplicate
-      // success is counted against a baseline that includes the asset again.
       mockCounts(total: 1, remainder: 1);
 
       final firstRun = await startAndCaptureOnSuccess();
-      expect(notifier.state.remainderCount, 1);
-      firstRun('asset-1', 'remote-1');
+      firstRun('asset-0', 'remote-0');
       expect(notifier.state.remainderCount, 0);
 
       notifier.stopForegroundBackup(reason: "test");
 
       final resumedRun = await startAndCaptureOnSuccess();
-      expect(notifier.state.remainderCount, 1);
-      verify(() => foregroundUploadService.getBackupCounts('user-1')).called(2);
-
-      resumedRun('asset-1', 'remote-1');
       expect(notifier.state.remainderCount, 0);
+      resumedRun('asset-0', 'remote-0');
+      expect(notifier.state.remainderCount, 0);
+      expect(notifier.state.backupCount, 1);
+    });
+
+    test('after Drime was read, the database alone says what is left', () async {
+      mockCounts(total: 1, remainder: 1);
+      (await startAndCaptureOnSuccess())('asset-0', 'remote-0');
+
+      // edited since: the same photo is to be sent again
+      notifier.readDrime();
+      await notifier.getBackupStatus('user-1');
+
+      expect(notifier.state.remainderCount, 1);
+    });
+
+    test('a photo taken while the run goes on does not stand in for one that is left', () async {
+      mockCounts(total: 2, remainder: 2);
+      final onSuccess = await startAndCaptureOnSuccess();
+
+      onSuccess('asset-new', 'remote-new');
+      onSuccess('asset-0', 'remote-0');
+      onSuccess('asset-0', 'remote-0');
+
+      expect(notifier.state.remainderCount, 1);
       expect(notifier.state.backupCount, 1);
     });
 
@@ -210,7 +229,7 @@ void main() {
       final run = notifier.startForegroundBackup('user-1', isAsked: true);
       await pumpEventQueue();
       verify(() => phone.backupBegan(isAsked: true, left: 12)).called(1);
-      callbacks.onSuccess?.call('1', 'remote-1');
+      callbacks.onSuccess?.call('asset-1', 'remote-1');
       verify(() => phone.backupProgress(any(), done: 1, total: 12)).called(1);
       verifyNever(phone.backupEnded);
 

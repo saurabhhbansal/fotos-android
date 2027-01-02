@@ -125,6 +125,13 @@ class BackupNotifier extends StateNotifier<BackupState> {
   Timer? _awakeTimer;
   Future<void>? _run;
 
+  /// The photos still to be sent: the numbers shown are counted from them, each once.
+  Set<String> _remaining = {};
+
+  /// Sent by this app, and the database may not know it yet (it learns it from the next look into Drime, [readDrime])
+  final Set<String> _sent = {};
+  String? _sentBy;
+
   final _logger = Logger("BackupNotifier");
 
   /// Remove upload item from state
@@ -151,13 +158,21 @@ class BackupNotifier extends StateNotifier<BackupState> {
       return;
     }
 
+    if (_sentBy != userId) {
+      _sent.clear();
+      _sentBy = userId;
+    }
+    _remaining = counts.left.difference(_sent);
     state = state.copyWith(
       totalCount: counts.total,
-      backupCount: counts.total - counts.remainder,
-      remainderCount: counts.remainder,
+      backupCount: counts.total - _remaining.length,
+      remainderCount: _remaining.length,
       processingCount: counts.processing,
     );
   }
+
+  /// Drime was read: the database knows what was sent, also that an edited photo is to be sent again.
+  void readDrime() => _sent.clear();
 
   void updateError(BackupError error) {
     if (!mounted) {
@@ -228,8 +243,6 @@ class BackupNotifier extends StateNotifier<BackupState> {
       await _backgroundUploadService.cancel();
     }
 
-    // Re-baseline the counters against the same DB read that feeds this run's candidate list,
-    // otherwise a resume counts duplicate successes against the old baseline (#26215).
     _logger.info('Backup starts, asked for: $_isAsked');
     await getBackupStatus(userId);
     if (cancelToken.isCompleted) {
@@ -243,9 +256,8 @@ class BackupNotifier extends StateNotifier<BackupState> {
     await _begin();
     _logger.info('${state.remainderCount} of ${state.totalCount} are to be backed up');
 
-    // a photo counts once, and only in the run that sent it
-    final counted = <String>{};
-    bool isMine(String id) => !cancelToken.isCompleted && counted.add(id);
+    // what a run that was replaced still reports belongs to it
+    bool isMine() => !cancelToken.isCompleted;
     String? full;
     final isFinished = await _foregroundUploadService.uploadCandidates(
       userId,
@@ -253,7 +265,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
       isAsked: () => _isAsked,
       callbacks: UploadCallbacks(
         onProgress: _handleForegroundBackupProgress,
-        onSuccess: (id, remoteId) => isMine(id) ? _handleForegroundBackupSuccess(id, remoteId) : null,
+        onSuccess: (id, remoteId) => isMine() ? _handleForegroundBackupSuccess(id, remoteId) : null,
         onError: _handleForegroundBackupError,
         onWait: _removeUploadItem,
         onEnd: (failure, status) {
@@ -262,11 +274,13 @@ class BackupNotifier extends StateNotifier<BackupState> {
             state = state.copyWith(stopped: failure.reason);
           }
         },
-        onSkip: (id) => isMine(id) ? _handleForegroundBackupSkip(id) : null,
+        onSkip: (id) => isMine() ? _handleForegroundBackupSkip(id) : null,
         onICloudProgress: _handleICloudProgress,
       ),
     );
     if (!cancelToken.isCompleted) {
+      // counted anew: photos may have been taken while it ran
+      await getBackupStatus(userId);
       await _glance?.tell(isChecked: true);
       if (_notices case final notices? when !isInFront()) {
         await notices.afterRun(sent: _done, left: state.remainderCount, isFinished: isFinished, full: full);
@@ -408,11 +422,11 @@ class BackupNotifier extends StateNotifier<BackupState> {
       _logger.warning("Skip _handleForegroundBackupSuccess: notifier disposed");
       return;
     }
-    state = state.copyWith(
-      // (one that was counted already, by its name)
-      backupCount: min(state.backupCount + 1, state.totalCount),
-      remainderCount: max(state.remainderCount - 1, 0),
-    );
+    // (a photo taken while the run goes on is not among those counted yet)
+    _sent.add(localAssetId);
+    if (_remaining.remove(localAssetId)) {
+      state = state.copyWith(backupCount: state.totalCount - _remaining.length, remainderCount: _remaining.length);
+    }
     _countDone();
     _uploadSpeedManager.removeTask(localAssetId);
 
@@ -422,8 +436,8 @@ class BackupNotifier extends StateNotifier<BackupState> {
   }
 
   void _handleForegroundBackupSkip(String localAssetId) {
-    if (mounted) {
-      state = state.copyWith(totalCount: state.totalCount - 1, remainderCount: max(state.remainderCount - 1, 0));
+    if (mounted && _remaining.remove(localAssetId)) {
+      state = state.copyWith(totalCount: state.totalCount - 1, remainderCount: _remaining.length);
     }
   }
 

@@ -12,6 +12,7 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/backup/backup_album.provider.dart';
+import 'package:immich_mobile/providers/backup/phone_watch.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
@@ -113,6 +114,7 @@ class _BackupAlbumSelectionPageState extends ConsumerState<BackupAlbumSelectionP
     final backup = ref.read(backupProvider.notifier);
     final sync = ref.read(backgroundSyncProvider);
     final phone = ref.read(nativeSyncApiProvider);
+    final watch = ref.read(phoneWatchProvider);
     if (config.syncAlbums) {
       final selected = ref.read(backupAlbumProvider).where((a) => a.backupSelection == BackupSelection.selected);
       await ref.read(syncLinkedAlbumServiceProvider).manageLinkedAlbums(selected.toList(), user.id);
@@ -122,7 +124,8 @@ class _BackupAlbumSelectionPageState extends ConsumerState<BackupAlbumSelectionP
     unawaited(phone.cancelHashing().whenComplete(sync.hashAssets));
     if (config.enabled) {
       backup.stopForegroundBackup(reason: 'other folders were chosen');
-      unawaited(sync.syncRemote().then((isSynced) => isSynced ? backup.startForegroundBackup(user.id) : null));
+      // Drime could not be read: the backup does not stay stopped, it is tried again shortly
+      unawaited(sync.syncRemote().then((isSynced) => isSynced ? backup.startForegroundBackup(user.id) : watch.goOn()));
     }
   }
 
