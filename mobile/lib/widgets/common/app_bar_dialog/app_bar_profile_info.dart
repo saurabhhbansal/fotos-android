@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/theme_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
+import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/account.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/widgets/common/app_bar_dialog/account_avatar.dart';
@@ -79,6 +81,7 @@ class AppBarProfileInfoBox extends HookConsumerWidget {
         authState.name,
         style: context.textTheme.titleMedium?.copyWith(color: context.primaryColor, fontWeight: FontWeight.w500),
       ),
+      trailing: const _RefreshButton(),
       subtitle: Text(
         [
           authState.userEmail,
@@ -88,5 +91,31 @@ class AppBarProfileInfoBox extends HookConsumerWidget {
         style: context.textTheme.bodySmall?.copyWith(color: context.colorScheme.onSurfaceSecondary),
       ),
     );
+  }
+}
+
+/// Looks in Drime for what is new there
+class _RefreshButton extends HookConsumerWidget {
+  const _RefreshButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isBusy = useState(false);
+
+    Future<void> refresh() async {
+      isBusy.value = true;
+      await ref.read(backgroundSyncProvider).syncRemote();
+      if (context.mounted) {
+        isBusy.value = false;
+      }
+    }
+
+    return isBusy.value
+        ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
+        : IconButton(
+            tooltip: context.t.refresh,
+            onPressed: () => unawaited(refresh()),
+            icon: const Icon(Icons.refresh, size: 20),
+          );
   }
 }

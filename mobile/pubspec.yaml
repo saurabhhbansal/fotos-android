@@ -118,6 +118,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/
+    - assets/clouds/
   fonts:
     - family: GoogleSans
       fonts:

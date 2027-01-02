@@ -99,7 +99,9 @@ class DrimeDevices {
   // This phone
 
   String get id => _id!;
-  String get name => _name ?? defaultName;
+
+  /// What the owner named this phone, else what its folder is called
+  String get name => _name ?? DeviceList.nameOfFolder(_chosen?.path ?? '$root/$_folder', root) ?? defaultName;
   DeviceEntry? get mine => list[_id];
   List<DeviceEntry> get others => list.devices.where((device) => device.id != _id).toList();
   bool get isAsked => _isAsked;
@@ -394,6 +396,10 @@ class DrimeDevices {
 
   /// This phone's entry, with the time that lets it win over the one before
   void _change(DeviceEntry entry) {
+    // the name may follow a folder that has just changed
+    if (entry.id == _id) {
+      entry.name = name;
+    }
     entry.changedAt = max(_time, (list[entry.id]?.changedAt ?? 0) + 0.001);
     list.add(entry);
   }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
+import 'package:immich_mobile/presentation/widgets/setup/setup_page.widget.dart';
 
 typedef ConsentPoint = (IconData icon, String text);
 
@@ -32,74 +33,26 @@ class ConsentPage extends StatelessWidget {
     final onAnswer = this.onAnswer;
     return PopScope(
       canPop: false,
-      child: Scaffold(
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Column(
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(28, 40, 28, 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: Icon(icon, size: 48, color: context.primaryColor),
-                          ),
-                          const SizedBox(height: 16),
-                          Semantics(
-                            header: true,
-                            child: Text(
-                              title,
-                              style: context.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-                          for (final (icon, text) in points)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 18),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                spacing: 16,
-                                children: [
-                                  Icon(icon, color: context.primaryColor),
-                                  Expanded(child: Text(text, style: context.textTheme.bodyLarge)),
-                                ],
-                              ),
-                            ),
-                          ...extra,
-                        ],
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(28, 8, 28, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 8,
-                      children: [
-                        FilledButton(
-                          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                          onPressed: onAnswer == null ? null : () => onAnswer(true),
-                          child: Text(yes),
-                        ),
-                        if (no case final no?)
-                          FilledButton.tonal(
-                            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                            onPressed: onAnswer == null ? null : () => onAnswer(false),
-                            child: Text(no),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+      child: SetupPage(
+        picture: SetupSymbol(icon),
+        title: title,
+        answers: [
+          SetupAnswer(label: yes, onPressed: onAnswer == null ? null : () => onAnswer(true)),
+          if (no case final no?)
+            SetupAnswer(label: no, isMain: false, onPressed: onAnswer == null ? null : () => onAnswer(false)),
+        ],
+        children: [
+          SetupCard(
+            children: [
+              for (final (icon, text) in points)
+                ListTile(
+                  leading: Icon(icon, color: context.primaryColor),
+                  title: Text(text),
+                ),
+            ],
           ),
-        ),
+          ...extra,
+        ],
       ),
     );
   }

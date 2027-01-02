@@ -171,6 +171,11 @@ void main() {
     final three = await setUpPhone('three');
     expect(pathOf(await three.send('c.jpg', [3])), 'Camera uploads/Pixel 8 (2)/c.jpg');
     expect(stored()!.devices, hasLength(3));
+    // not named by anybody: called like its folder, so that the two don't read as two things
+    expect((three.devices.name, stored()!['id-three']!.name), ('Pixel 8 (2)', 'Pixel 8 (2)'));
+    await three.devices.rename('Tablet in the kitchen');
+    await three.refresh();
+    expect(stored()!['id-three']!.name, 'Tablet in the kitchen');
   });
 
   group('an update from a version without devices', () {

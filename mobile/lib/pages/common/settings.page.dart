@@ -4,7 +4,6 @@ import 'package:flutter_hooks/flutter_hooks.dart' hide Store;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
-import 'package:immich_mobile/providers/infrastructure/agents.provider.dart';
 import 'package:immich_mobile/providers/test_version.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/settings/about_settings.dart';
@@ -85,12 +84,22 @@ enum SettingSection {
   const SettingSection(this.icon);
 }
 
+/// These stand in the menu behind the profile picture. Every setting has one place, so the settings don't list them again.
+const _inMenu = {
+  SettingSection.agents,
+  SettingSection.backup,
+  SettingSection.freeUpSpace,
+  SettingSection.people,
+  SettingSection.restore,
+  SettingSection.about,
+};
+
 /// The sync tools are only there in a version that is still being tried out.
 List<SettingSection> _sections(WidgetRef ref) {
   final isTestVersion = ref.watch(isTestVersionProvider).valueOrNull ?? false;
   return [
     for (final section in SettingSection.values)
-      if (section != SettingSection.beta || isTestVersion) section,
+      if (!_inMenu.contains(section) && (section != SettingSection.beta || isTestVersion)) section,
   ];
 }
 
@@ -111,7 +120,6 @@ class _MobileLayout extends ConsumerWidget {
   const _MobileLayout();
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final waiting = ref.watch(waitingProposalsProvider);
     final List<Widget> settings = _sections(ref)
         .expand(
           (setting) => setting == SettingSection.beta
@@ -128,7 +136,6 @@ class _MobileLayout extends ConsumerWidget {
                     title: setting.title(context.t),
                     subtitle: setting.subtitle(context.t),
                     icon: setting.icon,
-                    badge: setting == SettingSection.agents ? waiting : 0,
                     onTap: () => context.pushRoute(SettingsSubRoute(section: setting)),
                   ),
                 ],
@@ -142,8 +149,7 @@ class _TabletLayout extends HookConsumerWidget {
   const _TabletLayout();
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final selectedSection = useState<SettingSection>(SettingSection.values.first);
-    final waiting = ref.watch(waitingProposalsProvider);
+    final selectedSection = useState<SettingSection>(_sections(ref).first);
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.start,
@@ -157,7 +163,6 @@ class _TabletLayout extends HookConsumerWidget {
                   child: ListTile(
                     title: Text(s.title(context.t)),
                     leading: Icon(s.icon),
-                    trailing: s == SettingSection.agents && waiting > 0 ? Badge.count(count: waiting) : null,
                     selected: s.index == selectedSection.value.index,
                     selectedColor: context.primaryColor,
                     selectedTileColor: context.themeData.highlightColor,
