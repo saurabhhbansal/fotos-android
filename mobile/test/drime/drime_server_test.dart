@@ -4303,6 +4303,42 @@ void main() {
 
     int read() => drime.calls.where((call) => call.contains('download')).length;
 
+    test('a motion photo of Android is known as one, and only its video is loaded to play it', () async {
+      final clip = [0, 0, 0, 16, ...'ftypmp42'.codeUnits, 0, 0, 0, 0, ...List.generate(2000, (i) => i % 251)];
+      final xmp = [
+        ...'http://ns.adobe.com/xap/1.0/'.codeUnits,
+        0,
+        ...'<x MicroVideoOffset="${clip.length}"/>'.codeUnits,
+      ];
+      final data = [
+        0xFF, 0xD8, 0xFF, 0xE1, 0, xmp.length + 2, ...xmp, 0xFF, 0xC0, 0, 11, 8, 0, 80, 0, 120, 1, 1, 0x11, 0, //
+        0xFF, 0xD9, ...List.filled(5000, 1), ...clip,
+      ];
+      final motion = drime.file('m.jpg', drime.named('iPhone').single, data, taken: DateTime.utc(2026, 6));
+      isFree = true;
+      await syncNow();
+      await server.details.run();
+      await syncNow();
+      final assets = await appAssets();
+      expect(assets['m.jpg'].livePhotoVideoId, assets['m.jpg'].id);
+      expect(assets['a.jpg'].livePhotoVideoId, isNull);
+
+      Future<http.Response> get(String what, [String? range]) =>
+          client.get(uri('/api/assets/${DrimeServer.assetId(motion.id)}/$what'), headers: {'range': ?range});
+      final all = await get('video/playback');
+      expect(all.statusCode, 200);
+      expect(all.bodyBytes, clip);
+      expect(all.headers['content-type'], 'video/mp4');
+      final part = await get('video/playback', 'bytes=100-199');
+      expect(part.statusCode, 206);
+      expect(part.bodyBytes, clip.sublist(100, 200));
+      expect(part.headers['content-range'], 'bytes 100-199/${clip.length}');
+      expect((await get('video/playback', 'bytes=2000-')).bodyBytes, clip.sublist(2000));
+      expect((await get('video/playback', 'bytes=-10')).bodyBytes, clip.sublist(clip.length - 10));
+      // the photo itself is the whole file, as it was sent
+      expect((await get('original')).bodyBytes, data);
+    });
+
     test('is not read while data costs something', () async {
       await syncNow();
       await server.details.run();

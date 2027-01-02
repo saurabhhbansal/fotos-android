@@ -234,7 +234,8 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
         return null;
       }
 
-      final isOriginalVideo = ref.read(appConfigProvider).viewer.loadOriginalVideo;
+      // (the original of a motion photo of Android is the photo: its video is what playback answers with)
+      final isOriginalVideo = ref.read(appConfigProvider).viewer.loadOriginalVideo && !remoteAsset.hasEmbeddedMotion;
       final String postfixUrl = isOriginalVideo ? 'original' : 'video/playback';
       final String assetId = remoteAsset.livePhotoVideoId ?? remoteAsset.id;
       final String videoUrl = '$serverEndpoint/assets/$assetId/$postfixUrl';

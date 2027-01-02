@@ -627,6 +627,8 @@ class DrimeServer {
       switch (parts.skip(2).join('/')) {
         case 'thumbnail' when id != null:
           return _thumbnail(request, id);
+        case 'video/playback' when id != null && _clipOf(id) > 0:
+          return _clip(request, _visible(id), _clipOf(id));
         case 'original' || 'video/playback' when id != null:
           return _original(request, id);
       }
@@ -1591,6 +1593,36 @@ class DrimeServer {
     final reply = await api.download(entry.hash, range: request.headers.value(HttpHeaders.rangeHeader));
     // Drime calls everything application/octet-stream
     return _pass(request, reply, cache: !_isLargePhoto(entry), type: entry.mime ?? DrimeMedia.mime(entry.name));
+  }
+
+  /// The length of the video inside a motion photo; 0 for every other file
+  int _clipOf(int id) => details.of(_visible(id))?.clip ?? 0;
+
+  /// The video of a motion photo, which is the end of its file: only that is loaded from Drime.
+  Future<void> _clip(HttpRequest request, DrimeEntry entry, int length) async {
+    final range = _range(request.headers.value(HttpHeaders.rangeHeader), length);
+    final (from, to) = range ?? (0, length - 1);
+    final bytes = await details.part(entry, entry.size - length + from, to - from + 1);
+    final response = request.response..statusCode = range == null ? HttpStatus.ok : HttpStatus.partialContent;
+    response.headers
+      ..set(HttpHeaders.contentTypeHeader, 'video/mp4')
+      ..set(HttpHeaders.acceptRangesHeader, 'bytes');
+    if (range != null) {
+      response.headers.set(HttpHeaders.contentRangeHeader, 'bytes $from-$to/$length');
+    }
+    response.contentLength = bytes.length;
+    response.add(bytes);
+    await response.close();
+  }
+
+  /// The first and last byte of [length] that a `Range` header asks for; null: all of them
+  static (int, int)? _range(String? header, int length) {
+    final match = RegExp(r'^bytes=([0-9]*)-([0-9]*)$').firstMatch(header ?? '');
+    final (first, last) = (int.tryParse(match?.group(1) ?? ''), int.tryParse(match?.group(2) ?? ''));
+    if (first == null) {
+      return last == null || last <= 0 ? null : (max(0, length - last), length - 1);
+    }
+    return first >= length ? null : (first, min(last ?? length - 1, length - 1));
   }
 
   /// A photo whose original would push many small pictures out of the app's cache
