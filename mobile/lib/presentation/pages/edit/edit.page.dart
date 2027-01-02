@@ -13,6 +13,7 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/pages/edit/editor.provider.dart';
 import 'package:immich_mobile/providers/theme.provider.dart';
 import 'package:immich_mobile/theme/theme_data.dart';
+import 'package:immich_mobile/utils/close_route.dart';
 import 'package:immich_mobile/widgets/common/immich_toast.dart';
 import 'package:immich_ui/immich_ui.dart';
 
@@ -28,9 +29,16 @@ class EditImagePage extends ConsumerStatefulWidget {
 }
 
 class _EditImagePageState extends ConsumerState<EditImagePage> with TickerProviderStateMixin {
+  /// In a window lower than this, as in landscape or a split screen, the tools would leave no room for the photo
+  static const _lowHeight = 480.0;
+
   _Tool _tool = _Tool.crop;
 
+  /// A fixed format can't be worked out before the size of the picture is known
+  bool _isPictureReady = false;
+
   Future<void> _saveEditedImage() async {
+    final editor = ModalRoute.of(context);
     ref.read(editorStateProvider.notifier).setIsEditing(true);
 
     try {
@@ -40,7 +48,7 @@ class _EditImagePageState extends ConsumerState<EditImagePage> with TickerProvid
       }
 
       ImmichToast.show(context: context, msg: context.t.success, toastType: ToastType.success);
-      Navigator.of(context).pop();
+      editor?.close();
     } catch (e) {
       if (!mounted) {
         return;
@@ -54,37 +62,20 @@ class _EditImagePageState extends ConsumerState<EditImagePage> with TickerProvid
     }
   }
 
-  Future<bool?> _showDiscardChangesDialog() {
-    return showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.t.editor_discard_edits_title),
-        content: Text(context.t.editor_discard_edits_prompt),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            style: ButtonStyle(
-              foregroundColor: WidgetStateProperty.all(context.themeData.colorScheme.onSurfaceVariant),
-            ),
-            child: Text(context.t.cancel),
-          ),
-          TextButton(onPressed: () => Navigator.of(context).pop(true), child: Text(context.t.confirm)),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final hasUnsavedEdits = ref.watch(editorStateProvider.select((state) => state.hasUnsavedEdits));
+    final (hasUnsavedEdits, isApplyingEdits) = ref.watch(
+      editorStateProvider.select((state) => (state.hasUnsavedEdits, state.isApplyingEdits)),
+    );
 
     return PopScope(
-      canPop: !hasUnsavedEdits,
+      canPop: !hasUnsavedEdits && !isApplyingEdits,
       onPopInvokedWithResult: (didPop, result) async {
-        if (didPop) {
+        // (what is being saved can't be discarded any more, and the editor closes by itself)
+        if (didPop || isApplyingEdits) {
           return;
         }
-        final shouldDiscard = await _showDiscardChangesDialog() ?? false;
+        final shouldDiscard = await confirmDiscardEdits(context);
         if (shouldDiscard && context.mounted) {
           Navigator.of(context).pop();
         }
@@ -105,67 +96,112 @@ class _EditImagePageState extends ConsumerState<EditImagePage> with TickerProvid
           backgroundColor: Colors.black,
           body: SafeArea(
             bottom: false,
-            child: Column(
-              children: [
-                Expanded(child: _EditorPreview(image: widget.image)),
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 250),
-                  curve: Curves.easeInOut,
-                  alignment: Alignment.bottomCenter,
-                  clipBehavior: Clip.none,
-                  child: Container(
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: ref.watch(immichThemeProvider).dark.surface,
-                      borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(20),
-                        topRight: Radius.circular(20),
-                      ),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        switch (_tool) {
-                          _Tool.crop => const _TransformControls(),
-                          _Tool.adjust => const _ToneControls(),
-                          _Tool.looks => _LookControls(image: widget.image),
-                        },
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 36, left: 16, right: 16),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                            children: [
-                              for (final tool in _Tool.values)
-                                TextButton(
-                                  onPressed: () => setState(() => _tool = tool),
-                                  child: Text(
-                                    switch (tool) {
-                                      _Tool.crop => context.t.crop,
-                                      _Tool.adjust => context.t.editor_adjust,
-                                      _Tool.looks => context.t.editor_looks,
-                                    },
-                                    style: TextStyle(
-                                      color: tool == _tool
-                                          ? ref.watch(immichThemeProvider).dark.primary
-                                          : ref.watch(immichThemeProvider).dark.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
+            // what somebody changes now would not be in the photo that is being saved
+            child: AbsorbPointer(
+              absorbing: isApplyingEdits,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final isLow = constraints.maxHeight < _lowHeight;
+                  final isBeside = isLow && constraints.maxWidth >= 560;
+                  return Flex(
+                    direction: isBeside ? Axis.horizontal : Axis.vertical,
+                    children: [
+                      Expanded(
+                        child: _EditorPreview(
+                          image: widget.image,
+                          onReady: () => mounted ? setState(() => _isPictureReady = true) : null,
                         ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+                      ),
+                      ConstrainedBox(
+                        constraints: isBeside
+                            ? BoxConstraints.tightFor(
+                                width: min(360, constraints.maxWidth / 2),
+                                height: constraints.maxHeight,
+                              )
+                            : BoxConstraints(maxHeight: constraints.maxHeight * (isLow ? 0.5 : 0.7)),
+                        child: _buildTools(isBeside: isBeside, isLow: isLow),
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),
       ),
     );
   }
+
+  Widget _buildTools({required bool isBeside, required bool isLow}) {
+    final colors = ref.watch(immichThemeProvider).dark;
+    const corner = Radius.circular(20);
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: isBeside
+            ? const BorderRadius.only(topLeft: corner, bottomLeft: corner)
+            : const BorderRadius.only(topLeft: corner, topRight: corner),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: SingleChildScrollView(
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 250),
+                curve: Curves.easeInOut,
+                alignment: Alignment.bottomCenter,
+                child: switch (_tool) {
+                  _Tool.crop => _TransformControls(isPictureReady: _isPictureReady),
+                  _Tool.adjust => const _ToneControls(),
+                  _Tool.looks => _LookControls(image: widget.image),
+                },
+              ),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.only(bottom: isLow ? 4 : 36, left: 16, right: 16),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                for (final tool in _Tool.values)
+                  TextButton(
+                    onPressed: () => setState(() => _tool = tool),
+                    child: Text(switch (tool) {
+                      _Tool.crop => context.t.crop,
+                      _Tool.adjust => context.t.editor_adjust,
+                      _Tool.looks => context.t.editor_looks,
+                    }, style: TextStyle(color: tool == _tool ? colors.primary : colors.onSurfaceVariant)),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
+
+Future<bool> confirmDiscardEdits(BuildContext context) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.t.editor_discard_edits_title),
+        content: Text(context.t.editor_discard_edits_prompt),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            style: ButtonStyle(
+              foregroundColor: WidgetStateProperty.all(context.themeData.colorScheme.onSurfaceVariant),
+            ),
+            child: Text(context.t.cancel),
+          ),
+          TextButton(onPressed: () => Navigator.of(context).pop(true), child: Text(context.t.confirm)),
+        ],
+      ),
+    ) ??
+    false;
 
 enum _Tool { crop, adjust, looks }
 
@@ -324,7 +360,7 @@ class _Colored extends StatelessWidget {
 class _AspectRatioButton extends StatelessWidget {
   final CropAspectRatio ratio;
   final bool isSelected;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   const _AspectRatioButton({required this.ratio, required this.isSelected, required this.onPressed});
 
@@ -380,7 +416,9 @@ class _AspectRatioRect extends StatelessWidget {
 }
 
 class _AspectRatioSelector extends ConsumerWidget {
-  const _AspectRatioSelector();
+  final bool isEnabled;
+
+  const _AspectRatioSelector({required this.isEnabled});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -396,7 +434,7 @@ class _AspectRatioSelector extends ConsumerWidget {
             child: _AspectRatioButton(
               ratio: entry,
               isSelected: editorState.aspectRatio == entry,
-              onPressed: () => editorNotifier.setAspectRatio(entry),
+              onPressed: isEnabled ? () => editorNotifier.setAspectRatio(entry) : null,
             ),
           );
         }).toList(),
@@ -406,7 +444,9 @@ class _AspectRatioSelector extends ConsumerWidget {
 }
 
 class _TransformControls extends ConsumerWidget {
-  const _TransformControls();
+  final bool isPictureReady;
+
+  const _TransformControls({required this.isPictureReady});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -464,7 +504,7 @@ class _TransformControls extends ConsumerWidget {
             ],
           ),
         ),
-        const _AspectRatioSelector(),
+        _AspectRatioSelector(isEnabled: isPictureReady),
         const SizedBox(height: 32),
       ],
     );
@@ -546,7 +586,10 @@ class _ResetEditsButton extends ConsumerWidget {
 class _EditorPreview extends ConsumerStatefulWidget {
   final Image image;
 
-  const _EditorPreview({required this.image});
+  /// Called once, when the picture has loaded
+  final VoidCallback onReady;
+
+  const _EditorPreview({required this.image, required this.onReady});
 
   @override
   ConsumerState<_EditorPreview> createState() => _EditorPreviewState();
@@ -568,6 +611,15 @@ class _EditorPreviewState extends ConsumerState<_EditorPreview> with TickerProvi
     cropController = CropController();
     cropController.crop = ref.read(editorStateProvider.select((state) => state.crop));
     cropController.addListener(onCrop);
+    cropController.addListener(_onPicture);
+  }
+
+  void _onPicture() {
+    if (cropController.getImage() != null) {
+      cropController.removeListener(_onPicture);
+      // (a picture that is at hand comes in the middle of building the page)
+      WidgetsBinding.instance.addPostFrameCallback((_) => widget.onReady());
+    }
   }
 
   void onCrop() {
@@ -581,6 +633,7 @@ class _EditorPreviewState extends ConsumerState<_EditorPreview> with TickerProvi
   @override
   void dispose() {
     cropController.removeListener(onCrop);
+    cropController.removeListener(_onPicture);
     cropController.dispose();
     super.dispose();
   }

@@ -59,6 +59,8 @@ final changeableAssetsActionProvider = Provider.family.autoDispose<ChangeableAss
   final (inDrime, here, others) = (<BaseAsset>[], <LocalAsset>[], <BaseAsset>[]);
   for (final asset in ref.watch(assetsActionProvider(source))) {
     switch (asset) {
+      case ViewedFile():
+        others.add(asset);
       case RemoteAsset(:final ownerId):
         (ownerId == user ? inDrime : others).add(asset);
       case LocalAsset(remoteAssetId: null):

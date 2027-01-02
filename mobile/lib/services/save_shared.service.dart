@@ -50,18 +50,14 @@ class SaveSharedService {
       final file = File('${parts.path}/${photo.id}');
       try {
         await (_download ?? DrimeService.instance.download)(photo.id, file);
-        final checksum = base64Encode((await sha256.bind(file.openRead()).first).bytes);
-        if ((await _local.getByChecksum(checksum)).isNotEmpty || await _remote.isInLibrary(userId, checksum)) {
-          already += 1;
-          continue;
+        switch (await _keep(userId, file, photo)) {
+          case true:
+            saved += 1;
+          case false:
+            already += 1;
+          case null:
+            failed += 1;
         }
-        final id = await _store(
-          file.path,
-          photo.name,
-          photo.createdAt.millisecondsSinceEpoch,
-          'DCIM/${BackupScope.savedFolder}',
-        );
-        id == null ? failed += 1 : saved += 1;
       } catch (error, stack) {
         _log.warning('A photo of a shared album was not saved', error, stack);
         failed += 1;
@@ -72,5 +68,26 @@ class SaveSharedService {
       }
     }
     return (saved: saved, already: already, failed: failed);
+  }
+
+  /// The same with a file that another app shows here
+  Future<SavedShared> saveViewed(String userId, ViewedFile viewed) async {
+    bool? isSaved;
+    try {
+      isSaved = await _keep(userId, File(viewed.path), viewed);
+    } catch (error, stack) {
+      _log.warning('A file of another app was not saved', error, stack);
+    }
+    return (saved: isSaved == true ? 1 : 0, already: isSaved == false ? 1 : 0, failed: isSaved == null ? 1 : 0);
+  }
+
+  /// true: it is saved, false: it was there already, null: the phone did not take it
+  Future<bool?> _keep(String userId, File file, BaseAsset photo) async {
+    final checksum = base64Encode((await sha256.bind(file.openRead()).first).bytes);
+    if ((await _local.getByChecksum(checksum)).isNotEmpty || await _remote.isInLibrary(userId, checksum)) {
+      return false;
+    }
+    final taken = photo.createdAt.millisecondsSinceEpoch;
+    return await _store(file.path, photo.name, taken, 'DCIM/${BackupScope.savedFolder}') != null ? true : null;
   }
 }

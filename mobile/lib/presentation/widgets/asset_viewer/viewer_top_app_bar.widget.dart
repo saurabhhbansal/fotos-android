@@ -91,7 +91,11 @@ class ViewerTopAppBar extends ConsumerWidget implements PreferredSizeWidget {
                             color: Colors.white,
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
-                              children: isInLockedView ? lockedViewActions : actions,
+                              children: switch (asset) {
+                                // (what can be done with it is at the bottom)
+                                ViewedFile() => const [],
+                                _ => isInLockedView ? lockedViewActions : actions,
+                              },
                             ),
                           )
                         : null,

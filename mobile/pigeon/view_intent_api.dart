@@ -9,6 +9,7 @@ import 'package:pigeon/pigeon.dart';
     dartPackageName: 'immich_mobile',
   ),
 )
+/// Without [path] and [localAssetId] the file can't be read
 class ViewIntentPayload {
   final String? path;
   final String mimeType;
@@ -17,7 +18,10 @@ class ViewIntentPayload {
   /// Where the other app showed the file from
   final String? uri;
 
-  const ViewIntentPayload({this.path, required this.mimeType, this.localAssetId, this.uri});
+  /// The file's name there, if the other app says it
+  final String? name;
+
+  const ViewIntentPayload({this.path, required this.mimeType, this.localAssetId, this.uri, this.name});
 }
 
 /// An entry of the menu that a long press on the app's icon opens

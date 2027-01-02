@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/presentation/actions/action.dart';
 import 'package:immich_mobile/presentation/actions/delete.action.dart';
 import 'package:immich_mobile/presentation/actions/edit_asset.action.dart';
 import 'package:immich_mobile/presentation/actions/restore.action.dart';
+import 'package:immich_mobile/presentation/actions/save_viewed.action.dart';
 import 'package:immich_mobile/presentation/actions/share.action.dart';
 import 'package:immich_mobile/presentation/actions/upload.action.dart';
 import 'package:immich_mobile/presentation/widgets/action_buttons/add_action_button.widget.dart';
@@ -47,7 +49,9 @@ class ViewerBottomBar extends ConsumerWidget {
     final actions = <Widget>[
       ..._actionColumnButtons(context, ref, const [RestoreAction(source: .viewer), ShareAction(source: .viewer)]),
 
-      if (!isInLockedView) ...[
+      if (asset is ViewedFile)
+        ..._actionColumnButtons(context, ref, const [SaveViewedAction(source: .viewer)])
+      else if (!isInLockedView) ...[
         if (!isInTrash) ...[
           ..._actionColumnButtons(context, ref, const [
             UploadAction(source: .viewer, showProgress: true),

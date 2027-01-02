@@ -29,6 +29,7 @@ import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_mobile/widgets/common/immich_toast.dart';
 import 'package:immich_mobile/widgets/common/remote_album_sliver_app_bar.dart';
+import 'package:immich_mobile/widgets/common/save_and_close.dart';
 
 @RoutePage()
 class RemoteAlbumPage extends ConsumerStatefulWidget {
@@ -308,36 +309,14 @@ class _EditAlbumDialogState extends ConsumerState<_EditAlbumDialog> {
     super.dispose();
   }
 
-  Future<void> _handleSave() async {
+  Future<_EditAlbumData?> _save() async {
     if (formKey.currentState?.validate() != true) {
-      return;
+      return null;
     }
-
-    try {
-      final newTitle = titleController.text.trim();
-      final newDescription = descriptionController.text.trim();
-
-      await ref
-          .read(remoteAlbumProvider.notifier)
-          .updateAlbum(widget.album.id, name: newTitle, description: newDescription);
-      if (!mounted) {
-        return;
-      }
-
-      Navigator.of(
-        context,
-      ).pop(_EditAlbumData(name: newTitle, description: newDescription.isEmpty ? null : newDescription));
-    } catch (e) {
-      if (!mounted) {
-        return;
-      }
-
-      ImmichToast.show(
-        context: context,
-        msg: serverErrorMessage(e) ?? context.t.errors.unable_to_update_album_info,
-        toastType: ToastType.error,
-      );
-    }
+    final name = titleController.text.trim();
+    final description = descriptionController.text.trim();
+    await ref.read(remoteAlbumProvider.notifier).updateAlbum(widget.album.id, name: name, description: description);
+    return _EditAlbumData(name: name, description: description.isEmpty ? null : description);
   }
 
   @override
@@ -410,13 +389,10 @@ class _EditAlbumDialogState extends ConsumerState<_EditAlbumDialog> {
                 ],
 
                 // Action Buttons
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(onPressed: () => Navigator.of(context).pop(null), child: Text(context.t.cancel)),
-                    const SizedBox(width: 12),
-                    FilledButton(onPressed: _handleSave, child: Text(context.t.save)),
-                  ],
+                SaveAndCloseButtons(
+                  onSave: _save,
+                  describe: (context, error) =>
+                      serverErrorMessage(error) ?? context.t.errors.unable_to_update_album_info,
                 ),
               ],
             ),

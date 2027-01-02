@@ -11,20 +11,31 @@ import 'package:immich_mobile/services/save_shared.service.dart';
 import 'package:immich_mobile/widgets/common/progress_snack_bar.dart';
 
 /// Makes photos of a shared album own ones, and says what came of it.
-Future<void> saveSharedPhotos(BuildContext context, WidgetRef ref, List<RemoteAsset> photos) async {
+Future<void> saveSharedPhotos(BuildContext context, WidgetRef ref, List<RemoteAsset> photos) =>
+    _save(context, ref, photos.length, (service, user, progress) => service.save(user, photos, progress: progress));
+
+/// The same with a file that another app shows here
+Future<void> saveViewedFile(BuildContext context, WidgetRef ref, ViewedFile file) =>
+    _save(context, ref, 1, (service, user, _) => service.saveViewed(user, file));
+
+Future<void> _save(
+  BuildContext context,
+  WidgetRef ref,
+  int total,
+  Future<SavedShared> Function(SaveSharedService service, String user, void Function(int done) progress) work,
+) async {
   final user = ref.read(currentUserProvider);
-  if (user == null || photos.isEmpty) {
+  if (user == null || total == 0) {
     return;
   }
   final t = context.t;
-  final total = photos.length;
   final toast = ref.read(toastServiceProvider);
   final sync = ref.read(backgroundSyncProvider);
   final service = ref.read(saveSharedServiceProvider);
   final (:saved, :already, :failed) = await withProgressBar(
     ScaffoldMessenger.maybeOf(context),
     text: (done) => t.saving_to_library(number: done + 1, total: total),
-    work: (progress) => service.save(user.id, photos, progress: progress),
+    work: (progress) => work(service, user.id, progress),
   );
   if (failed > 0) {
     toast.error(

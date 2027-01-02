@@ -65,13 +65,7 @@ class TestViewIntentService extends ViewIntentService {
 
 class TestAuthNotifier extends AuthNotifier {
   TestAuthNotifier(Ref ref, AuthState initial)
-    : super(
-        MockAuthService(),
-        MockUserService(),
-        MockSecureStorageService(),
-        MockWidgetService(),
-        ref,
-      ) {
+    : super(MockAuthService(), MockUserService(), MockSecureStorageService(), MockWidgetService(), ref) {
     state = initial;
   }
 
@@ -113,6 +107,7 @@ void main() {
     deepLinkTimelineService = await _createReadyTimelineService([deepLinkAsset], TimelineOrigin.deepLink);
 
     when(() => router.replaceAll(any())).thenAnswer((_) async {});
+    when(() => router.stack).thenReturn([]);
 
     container = ProviderContainer(
       overrides: [

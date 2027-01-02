@@ -150,3 +150,19 @@ class LocalAsset extends BaseAsset {
     );
   }
 }
+
+/// A file that another app shows here. It is not in this phone's gallery, and Drime does not know it: it can be shared and
+/// saved, and nothing else.
+class ViewedFile extends LocalAsset {
+  /// A copy in the app's cache
+  final String path;
+
+  ViewedFile({
+    required this.path,
+    required super.name,
+    required super.type,
+    required super.createdAt,
+    required super.updatedAt,
+    required super.playbackStyle,
+  }) : super(id: '-${path.hashCode.abs()}', isEdited: false);
+}
