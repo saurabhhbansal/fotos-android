@@ -13,6 +13,7 @@ import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/remote_album.service.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/domain/services/sync_stream.service.dart';
+import 'package:immich_mobile/drime/agents/agent_catalog.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_details.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
@@ -2931,6 +2932,27 @@ void main() {
       expect(await original('?edited=true'), photo.data);
     });
 
+    test('assistants get the edited picture, and hear while it is not there yet', () async {
+      Future<Map<String, dynamic>> files() async {
+        final catalog = (await server.agentHost.catalog(const AgentSharing(originals: true), {}))!;
+        final draft = catalog.shard(catalog.slices.single, const {})['files']!;
+        return (jsonDecode(utf8.decode(draft.json))['files'] as Map)['p${photo.id}'] as Map<String, dynamic>;
+      }
+
+      await call({'id': id(), 'recipe': recipe.toJson()});
+      await sent(1);
+      expect((await files())['current']['hash'], pictures().single.key);
+      expect((await files()).containsKey('stale'), isFalse);
+
+      // another edit, whose picture is not in Drime
+      final entry = server.library.entry(photo.id)!;
+      await server.library.edit(
+        (now) => server.library.notes.setPhoto(entry, 'edits', const EditRecipe(rotation: 180).toJson(), now),
+      );
+      expect((await files()).containsKey('current'), isFalse);
+      expect((await files())['stale'], isTrue);
+    });
+
     test('the edited picture is a file in Drime, but no second photo', () async {
       photo = drime.file('IMG_1.HEIC', drime.folder('Galaxy S25', root), bytes(300, 2));
       await device('look');
@@ -3103,6 +3125,25 @@ void main() {
   group('what is on the pictures', () {
     late FakeLooker eyes;
     late SmartIndex index;
+
+    PhonePhoto here(int first) => (
+      id: '$first',
+      checksum: base64Encode(sha256.convert([first, 9, 9]).bytes),
+      name: 'here$first.jpg',
+      size: 3,
+      isVideo: false,
+      taken: DateTime.utc(2026, 12, 20, first),
+      latitude: null,
+      longitude: null,
+      folder: 'Camera',
+      width: 300,
+      height: 400,
+      length: null,
+      isFavorite: false,
+      isLive: false,
+      isExcluded: false,
+      camera: null,
+    );
 
     setUp(() async {
       eyes = looker = FakeLooker();
@@ -3376,6 +3417,13 @@ void main() {
       expect(await photos('selfies'), isEmpty);
       expect(await photos('nonsense'), isEmpty);
 
+      // assistants hear the same of each photo
+      final rows = (await server.agentHost.catalog(const AgentSharing(), {}))!.rows;
+      List<String> kindsOf(String name) => rows.singleWhere((row) => row.name == name).kinds;
+      expect(kindsOf('Screenshot_1.png'), contains('screenshot'));
+      expect(kindsOf('p3.jpg'), contains('receipt'));
+      expect(kindsOf('p2.jpg'), contains('qr code'));
+
       await ask({
         'viewed': [id('p1.jpg')],
       });
@@ -3428,25 +3476,49 @@ void main() {
       expect((features?.smartSearch, features?.facialRecognition, features?.ocr), (true, true, true));
     });
 
-    test('photos that are only on the phone are found too, and not looked at again once they are backed up', () async {
-      PhonePhoto here(int first) => (
-        id: '$first',
-        checksum: base64Encode(sha256.convert([first, 9, 9]).bytes),
-        name: 'here$first.jpg',
-        size: 3,
-        isVideo: false,
-        taken: DateTime.utc(2026, 12, 20, first),
-        latitude: null,
-        longitude: null,
-        folder: 'Camera',
-        width: 300,
-        height: 400,
-        length: null,
-        isFavorite: false,
-        isLive: false,
-        isExcluded: false,
-        camera: null,
+    test('assistants see photos that are only on the phone, and are not told they are backed up', () async {
+      final host = server.agentHost;
+      Future<AgentCatalog> catalog() async => (await host.catalog(const AgentSharing(pictures: 100), {}))!;
+      Future<(Object?, Object?)> totals() async {
+        final all = await catalog();
+        final index = all.index(generation: 1, now: now, app: 'test')['totals']! as Map;
+        return (index['items'], index['backed_up']);
+      }
+
+      phone.only = [here(11)];
+      await look();
+      final name = 'l${sha256.convert([11, 9, 9])}';
+      final row = (await catalog()).rows.singleWhere((row) => row.id == name);
+      expect((row.isOnPhone, row.isBackedUp), (true, false));
+      expect(await totals(), (7, 6));
+      expect(host.visible, contains(name));
+      expect(await host.picture(name), isNotNull);
+      // nothing can be changed on it yet
+      expect((host.current(name), host.isOnlyOnPhone(name)), (null, true));
+
+      // backed up: it has the name of its file now, and the one from before still works
+      final folder = drime.files.values.firstWhere((file) => file.folder && file.name == 'iPhone');
+      final file = drime.file('here11.jpg', folder, [11, 9, 9], pictured: true)..metadata = null;
+      now = now.add(const Duration(hours: 1));
+      await look();
+      final ids = (await catalog()).rows.map((row) => row.id);
+      expect(ids, contains('p${file.id}'));
+      expect(ids, isNot(contains(name)));
+      expect(await totals(), (7, 7));
+      expect(host.visible, contains(name));
+      expect((host.current(name), host.isOnlyOnPhone(name)), ('p${file.id}', false));
+
+      await api.assetsApi.updateAssets(
+        AssetBulkUpdateDto(
+          ids: [DrimeServer.assetId(file.id)],
+          visibility: const Optional.present(openapi.AssetVisibility.locked),
+        ),
       );
+      expect(host.visible, isNot(contains(name)));
+      expect((host.current(name), host.isOnlyOnPhone(name)), (null, false));
+    });
+
+    test('photos that are only on the phone are found too, and not looked at again once they are backed up', () async {
       eyes.pictures[11] = seen(kind: 11, faces: [seenFace(1, seed: 11)], text: ['Parking level 7']);
       eyes.pictures[12] = seen(kind: 5);
       phone.only = [here(11), here(12)];

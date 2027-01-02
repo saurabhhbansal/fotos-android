@@ -1,12 +1,39 @@
 part of 'drime_server.dart';
 
 /// The library as AI assistants see and change it (`AgentAdapter.swift`). Hidden and deleted photos and those of shared
-/// albums do not exist here.
+/// albums do not exist here. Photos that are only on this phone can be looked at, and changed only once Drime has them.
 class _AgentSide implements AgentHost {
   /// Assistants get people from this many photos on, and those with a name. Other faces count as unknown.
   static const _personFrom = 3;
-  static const _kinds = {'screenshot', 'receipt', 'document', 'handwriting', 'whiteboard', 'qr code'};
-  static const _raw = {'dng', 'arw', 'cr2', 'cr3', 'nef', 'orf', 'raf', 'rw2'};
+
+  /// The kinds of the pages "Media Types" and "Utilities", as assistants name them (`AgentCatalog.kinds` on the iPhone)
+  static const _kindNames = <PhotoKind, String>{
+    .screenshots: 'screenshot',
+    .screenRecordings: 'screen recording',
+    .proRes: 'prores',
+    .imports: 'import',
+    .selfies: 'selfie',
+    .portrait: 'portrait',
+    .panoramas: 'panorama',
+    .livePhotos: 'live photo',
+    .timeLapse: 'time-lapse',
+    .sloMo: 'slo-mo',
+    .cinematic: 'cinematic',
+    .bursts: 'burst',
+    .spatial: 'spatial',
+    .longExposure: 'long exposure',
+    .animated: 'animated',
+    .raw: 'raw',
+    .receipts: 'receipt',
+    .documents: 'document',
+    .handwriting: 'handwriting',
+    .illustrations: 'illustration',
+    .qrCodes: 'qr code',
+    .pets: 'pet',
+  };
+
+  /// Kinds without a page, which only the words for a picture tell
+  static const _kindWords = {'food', 'map', 'whiteboard'};
   static const _person = 'person-';
   static const _album = 'album-';
 
@@ -19,12 +46,35 @@ class _AgentSide implements AgentHost {
   DrimeNotes get _notes => server.library.notes;
   Directory get _undone => Directory('${server.directory.path}/agent-people');
 
-  static String idOf(int entry) => 'p$entry';
-  static int? _entry(String id) => id.startsWith('p') ? int.tryParse(id.substring(1)) : null;
+  /// "p12" is a file in Drime. A photo that is only on this phone is named by its content: "l" and its SHA-256, which
+  /// goes on naming it once it is backed up.
+  static String _driveId(int entry) => 'p$entry';
+  static String _phoneId(String hash) => 'l$hash';
+  static final _phoneName = RegExp(r'^l[0-9a-f]{64}$');
 
+  String idOf(int entry) => switch (server._smart?.photoOf(entry)) {
+    final photo? => _phoneId(DrimeItem.toHex(photo.checksum)),
+    null => _driveId(entry),
+  };
+
+  /// The number of a photo, also of one that is only on this phone
+  int? _entry(String id) {
+    if (!_phoneName.hasMatch(id)) {
+      return id.startsWith('p') ? int.tryParse(id.substring(1)) : null;
+    }
+    return _item(id)?.entry.id ?? server._smart?.phoneEntry(SmartIndex.phoneId(DrimeItem.toBase64(id.substring(1))));
+  }
+
+  /// A photo that is in Drime, which alone can be changed
   DrimeItem? _item(String id) {
-    final entry = _entry(id);
-    final item = entry == null ? null : server.library.item(entry);
+    final DrimeItem? item;
+    if (_phoneName.hasMatch(id)) {
+      // backed up since the assistant saw it
+      item = server.library.withContent(id.substring(1));
+    } else {
+      final entry = _entry(id);
+      item = entry == null ? null : server.library.item(entry);
+    }
     return item != null && server._isOpen(item) ? item : null;
   }
 
@@ -32,8 +82,18 @@ class _AgentSide implements AgentHost {
 
   Iterable<DrimeItem> get _open => server.library.items.where(server._isOpen);
 
+  /// Not backed up yet. (Known only once the app knows what is in Drime: a hidden photo never looks like one of these.)
+  Iterable<DrimeItem> get _onlyHere => server._smart?.phoneItems ?? const [];
+
   @override
-  Set<String> get visible => {for (final item in _open) idOf(item.entry.id)};
+  Set<String> get visible => {
+    for (final item in _open) ...[
+      _driveId(item.entry.id),
+      // the name it had while it was only on this phone still stands for it
+      if (item.entry.fileHash case final hash?) _phoneId(hash),
+    ],
+    for (final item in _onlyHere) idOf(item.entry.id),
+  };
 
   @override
   Future<DrimeEntry> folder() => server.shared.appFolder(AgentCenter.folderName);
@@ -41,7 +101,13 @@ class _AgentSide implements AgentHost {
   // Photos
 
   @override
-  bool exists(String item) => _item(item) != null;
+  String? current(String item) => switch (_item(item)) {
+    final item? => _driveId(item.entry.id),
+    null => null,
+  };
+
+  @override
+  bool isOnlyOnPhone(String item) => _item(item) == null && (_entry(item) ?? 0) < 0;
 
   @override
   bool isFavorite(String item) => switch (_item(item)) {
@@ -91,7 +157,7 @@ class _AgentSide implements AgentHost {
 
   @override
   Set<String> albumMembers(String album) => switch (_set(album)) {
-    final set? => {for (final item in server._in(set)) idOf(item.entry.id)},
+    final set? => {for (final item in server._in(set)) _driveId(item.entry.id)},
     null => const {},
   };
 
@@ -140,7 +206,7 @@ class _AgentSide implements AgentHost {
 
   static String _real(String person) => person.startsWith(_person) ? person.substring(_person.length) : person;
 
-  static List<int> _entries(Iterable<String> items) => items.map(_entry).nonNulls.toList();
+  List<int> _entries(Iterable<String> items) => items.map(_entry).nonNulls.toList();
 
   @override
   String? personName(String person) =>
@@ -179,7 +245,7 @@ class _AgentSide implements AgentHost {
   }
 
   List<KnownFace> _openFaces(SmartStore store, {bool withVectors = true}) {
-    final open = {for (final item in _open) item.entry.id};
+    final open = {for (final item in _open.followedBy(_onlyHere)) item.entry.id};
     return store.faces(withVectors: withVectors).where((face) => open.contains(face.photo)).toList();
   }
 
@@ -281,7 +347,8 @@ class _AgentSide implements AgentHost {
 
   @override
   Future<AgentCatalog?> catalog(AgentSharing sharing, Map<String, String> chosen) async {
-    final items = _open.toList();
+    server._smart?.settle();
+    final items = _open.followedBy(_onlyHere).toList();
     if (items.isEmpty) {
       return null;
     }
@@ -297,20 +364,32 @@ class _AgentSide implements AgentHost {
       }
     }
     final lines = store?.lines() ?? const {};
+    final kinds = <int, List<String>>{};
+    (await server._sort(items, where: server._isOpen)).forEach((kind, entries) {
+      if (_kindNames[kind] case final name?) {
+        for (final entry in entries) {
+          (kinds[entry] ??= []).add(name);
+        }
+      }
+    });
     final here = smart?.phone.localIds() ?? const {};
     final names = {for (final MapEntry(:key, :value) in chosen.entries) value: key};
     String personId(String id) => names['$_person$id'] ?? '$_person$id';
 
     AgentRow row(DrimeItem item) {
       final entry = item.entry;
+      final phone = smart?.photoOf(entry.id);
       final read = server.details.of(entry);
-      final size = server._sizeOf(entry) ?? (width: 0, height: 0);
+      final size = server._sizeOf(entry) ?? (width: phone?.width ?? 0, height: phone?.height ?? 0);
       final place = server._place(item);
       final motion = item.motionId == null ? null : server.library.entry(item.motionId!);
       final seen = labels[entry.id] ?? const <String>[];
-      final ending = entry.name.split('.').last.toLowerCase();
-      final isShot = '${item.folder ?? ''}/${entry.name}'.toLowerCase().contains('screenshot');
-      final recipe = server._editOf(entry)?.recipe;
+      final edit = server._editOf(entry);
+      final recipe = edit?.recipe;
+      // (the file in Drime is that of an earlier edit until the new one arrived)
+      final edited = edit != null && server._editedNote(entry)?.key == edit.key
+          ? server.library.editedFile(entry.id)
+          : null;
       return AgentRow(
         id: idOf(entry.id),
         version: recipe == null
@@ -323,26 +402,21 @@ class _AgentSide implements AgentHost {
         size: entry.size,
         width: size.width,
         height: size.height,
-        duration: read?.duration,
-        isLive: motion != null,
+        duration: read?.duration ?? phone?.length,
+        isLive: motion != null || (phone?.isLive ?? false),
         isFavorite: server._isFavorite(item),
-        isOnPhone: here.containsKey(item.checksum),
+        isOnPhone: phone != null || here.containsKey(item.checksum),
         content: entry.fileHash == null ? null : server._content(item),
         caption: caption(idOf(entry.id)),
         latitude: place?.latitude,
         longitude: place?.longitude,
-        kinds: {
-          if (isShot) 'screenshot',
-          if (motion != null) 'live photo',
-          if (ending == 'gif') 'animated',
-          if (_raw.contains(ending)) 'raw',
-          ...seen.where(_kinds.contains),
-        }.toList(),
-        labels: seen.where((word) => !_kinds.contains(word)).toList(),
+        kinds: [...?kinds[entry.id], ...seen.where(_kindWords.contains)],
+        labels: seen.where((word) => !_kindWords.contains(word)).toList(),
         text: [for (final line in lines[entry.id] ?? const <SeenLine>[]) line.text].join('\n'),
-        original: _stored(entry),
+        original: phone == null ? _stored(entry) : null,
         motion: motion == null ? null : _stored(motion),
-        isEdited: server._editOf(entry) != null,
+        edited: edited == null ? null : _stored(edited),
+        isStale: edit != null && edited == null,
       );
     }
 
@@ -424,7 +498,7 @@ class _AgentSide implements AgentHost {
     Set<String> hidden,
   ) => Isolate.run(() => PeopleFit.review(faces, people, hidden));
 
-  static AgentFit _fit(PeopleReview review, String Function(String) personId, Map<int, String> years) {
+  AgentFit _fit(PeopleReview review, String Function(String) personId, Map<int, String> years) {
     int whole(double fit) => (fit * 100).round();
     List<Object?> rows(List<PeopleRow> rows) => [
       for (final row in rows)
@@ -463,7 +537,8 @@ class _AgentSide implements AgentHost {
   @override
   Future<Uint8List?> picture(String item) async {
     final smart = server._smart;
-    final there = _item(item);
+    // (also of a photo that is only on this phone)
+    final there = _item(item) ?? smart?.itemOf(_entry(item) ?? 0);
     if (smart == null || there == null) {
       return null;
     }

@@ -1,6 +1,7 @@
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/backup_scope.dart';
+import 'package:immich_mobile/domain/utils/raw_files.dart';
 
 /// `BackupScope` in the database: which photos of this phone belong to the backup. The folders say it themselves
 /// (`backup_selection`), the kinds are read from the setting, so that every question follows a new choice at once.
@@ -12,7 +13,7 @@ abstract final class BackupScopeSql {
   static String _says(String asset, List<String> words) =>
       "(${words.map((word) => "' ' || ${_name(asset)} || ' ' LIKE '% $word%'").join(' OR ')})";
 
-  static String _ends(String asset, List<String> endings) =>
+  static String _ends(String asset, Iterable<String> endings) =>
       '(${endings.map((ending) => "$asset.name LIKE '%.$ending'").join(' OR ')})';
 
   static String _in(String asset, List<String> folders) =>
@@ -23,11 +24,6 @@ abstract final class BackupScopeSql {
   static String _isScreenshot(String asset) =>
       '($asset.type = ${AssetType.image.index} AND (${_says(asset, const ['screenshot', 'screen shot ', 'bildschirmfoto', 'screencap'])} '
       'OR ${_in(asset, const ['screenshots'])}))';
-
-  static const _raw = [
-    'dng', 'cr2', 'cr3', 'crw', 'nef', 'nrw', 'arw', 'srf', 'sr2', 'raf', 'orf', 'rw2', 'pef', 'srw', 'x3f', '3fr', //
-    'erf', 'iiq',
-  ];
 
   /// Whether the photo [asset] (a name of `local_asset_entity` in the question) is of this kind
   static String isOf(BackupKind kind, String asset) => switch (kind) {
@@ -43,7 +39,7 @@ abstract final class BackupScopeSql {
       '($asset.type = ${AssetType.image.index} AND (${_says(asset, const ['pano ', 'panorama'])} '
           'OR ($asset.width >= 2.5 * $asset.height OR $asset.height >= 2.5 * $asset.width) AND $asset.height > 0 AND $asset.width > 0 '
           'AND ${_in(asset, const ['camera'])} AND NOT ${_isScreenshot(asset)}))',
-    .raw => _ends(asset, _raw),
+    .raw => _ends(asset, rawTypes.keys),
     .animated =>
       "($asset.playback_style = ${AssetPlaybackStyle.imageAnimated.index} OR ${_ends(asset, const ['gif'])})",
   };

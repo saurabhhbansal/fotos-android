@@ -305,7 +305,7 @@ class AgentCenter {
     'lastExport': _lastExport?.toUtc().toIso8601String(),
     'requests': [
       for (final request in _state.requests)
-        {...request.toJson(), 'id': request.id, 'items': request.items.where(host.exists).toList()},
+        {...request.toJson(), 'id': request.id, 'items': request.items.map(host.current).nonNulls.toList()},
     ],
     'history': [
       for (final batch in _state.batches.reversed)
@@ -688,7 +688,13 @@ class AgentCenter {
         'client_id': drimeClient,
       };
       _doing = 'Connecting…';
+      final hadToken = _link?.hasSignIn == false;
       await _attach((worker, keys, folder) => worker.connect(keys, folder, consent: consent), true);
+      if (hadToken) {
+        _said =
+            'The server now has its own access. You can delete the token you made for it in Drime under Settings, '
+            'Developers.';
+      }
     });
     // what lets the server write; reading comes with it
     return DrimeOAuth.authorize(
@@ -1126,7 +1132,7 @@ class AgentCenter {
       now: now(),
       app: app,
       last: _fingerprint,
-      picture: withPictures ? (item) async => host.exists(item) ? await host.picture(item) : null : null,
+      picture: withPictures ? host.picture : null,
     );
     _fingerprint = print;
     _lastExport = now();

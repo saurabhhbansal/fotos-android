@@ -1,0 +1,21 @@
+/// The RAW files of cameras: their endings and types
+const rawTypes = {
+  'dng': 'image/x-adobe-dng',
+  'crw': 'image/x-canon-crw',
+  'cr2': 'image/x-canon-cr2',
+  'cr3': 'image/x-canon-cr3',
+  'nef': 'image/x-nikon-nef',
+  'nrw': 'image/x-nikon-nrw',
+  'arw': 'image/x-sony-arw',
+  'srf': 'image/x-sony-srf',
+  'sr2': 'image/x-sony-sr2',
+  'raf': 'image/x-fuji-raf',
+  'orf': 'image/x-olympus-orf',
+  'rw2': 'image/x-panasonic-rw2',
+  'pef': 'image/x-pentax-pef',
+  'srw': 'image/x-samsung-srw',
+  'x3f': 'image/x-sigma-x3f',
+  '3fr': 'image/x-hasselblad-3fr',
+  'erf': 'image/x-epson-erf',
+  'iiq': 'image/x-phaseone-iiq',
+};
