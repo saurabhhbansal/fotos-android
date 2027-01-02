@@ -11,7 +11,7 @@ import 'package:immich_mobile/presentation/actions/edit_location.action.dart';
 import 'package:immich_mobile/presentation/actions/favorite.action.dart';
 import 'package:immich_mobile/presentation/actions/lock.action.dart';
 import 'package:immich_mobile/presentation/actions/share.action.dart';
-import 'package:immich_mobile/presentation/actions/stack.action.dart';
+import 'package:immich_mobile/presentation/actions/unstack.action.dart';
 import 'package:immich_mobile/presentation/actions/upload.action.dart';
 import 'package:immich_mobile/presentation/widgets/album/add_to_album.dart';
 import 'package:immich_mobile/presentation/widgets/album/album_selector.widget.dart';
@@ -69,7 +69,7 @@ class _GeneralBottomSheetState extends ConsumerState<GeneralBottomSheet> {
           .new(action: EditDateTimeAction(source: .timeline)),
           .new(action: EditLocationAction(source: .timeline)),
           .new(action: LockAction(source: .timeline)),
-          .new(action: StackAction(source: .timeline)),
+          .new(action: UnstackAction(source: .timeline)),
           .new(action: AddToMemoryAction(source: .timeline)),
           .new(action: CleanupLocalAction(source: .timeline)),
           .new(action: UploadAction(source: .timeline)),

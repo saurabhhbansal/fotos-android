@@ -184,7 +184,6 @@ class ServiceMocks {
   void _stubAssetService() {
     when(asset.getAsset).thenAnswer((_) async => null);
     when(asset.update).thenAnswer((_) async {});
-    when(asset.stack).thenAnswer((_) async {});
     when(asset.unstack).thenAnswer((_) async {});
     when(asset.restoreTrash).thenAnswer((_) async {});
     when(asset.trash).thenAnswer((_) async {});
@@ -377,9 +376,6 @@ extension type const AssetServiceStub(MockAssetService service) implements Stub<
         dateTime: any(named: 'dateTime'),
         location: any(named: 'location'),
       );
-
-  Future<void> Function() get stack =>
-      () => service.stack(any(), any());
 
   Future<void> Function() get unstack =>
       () => service.unstack(any());
