@@ -157,6 +157,110 @@ Future<void> _assistants(
   check('and it can be taken away', (await lists()).isEmpty);
 }
 
+/// Sends a picture of its own into a [folder] that this run made.
+Future<DrimeEntry> _send(
+  DrimeApi api,
+  DrimeEntry folder,
+  String name,
+  Directory directory,
+) async {
+  final file = File('${directory.path}/${DrimeOAuth.random(6)}')
+    ..writeAsBytesSync(picture(20));
+  return api.upload((
+    file: file,
+    name: name,
+    size: file.lengthSync(),
+    mime: 'image/png',
+    parentId: folder.id,
+    sha256: sha256.convert(file.readAsBytesSync()).toString(),
+    lastModified: DateTime.utc(2024, 5, 4),
+  ));
+}
+
+/// What Drime does with a name that is taken, in folders made here. What it answers is only noted: the app relies on
+/// neither.
+Future<void> _taken(
+  DrimeApi api,
+  DrimeLibrary library,
+  DrimeEntry top,
+  Directory directory,
+) async {
+  final folder = await api.createFolder('Names', top);
+  final elsewhere = await api.createFolder('Names elsewhere', top);
+  Future<bool> isThere(DrimeEntry file) async =>
+      (await api.children(folder)).any((entry) => entry.id == file.id);
+
+  final first = await _send(api, folder, 'same.png', directory);
+  await _send(api, folder, 'same.png', directory);
+  final trash = await api.trashed();
+  check(
+    'noted: a second file of one name is sent',
+    true,
+    'the first is ${await isThere(first) ? 'still there' : 'gone'}, ${trash.containsKey(first.id) ? '' : 'not '}in the trash',
+  );
+
+  final before = await _send(api, folder, 'copied.png', directory);
+  final other = await _send(api, elsewhere, 'copied.png', directory);
+  final copies = await api.duplicate([other.id], folder.id);
+  final copy = await api.entry(copies.single.id);
+  check(
+    'noted: a copy whose name is taken is made',
+    true,
+    'the one before is ${await isThere(before) ? 'still there' : 'gone'}, the copy is called ${copy.name == 'copied.png' ? 'the same' : 'something else'}',
+  );
+
+  final lone = await _send(api, folder, 'lone.png', directory);
+  await api.rename(lone.id, 'renamed.png');
+  check(
+    'a file gets another name and stays the same file',
+    await isThere(lone) && (await api.entry(lone.id)).name == 'renamed.png',
+  );
+}
+
+/// Whether Drime says of a file that the folder it lies in was trashed. The app does not rely on it.
+Future<void> _trashedFolder(
+  DrimeApi api,
+  DrimeLibrary library,
+  DrimeEntry top,
+  Directory directory,
+) async {
+  final month = await api.createFolder('Month', top);
+  final inner = await api.createFolder('Day', month);
+  final file = await _send(api, inner, 'inside.png', directory);
+  final hashes = {file.id: (await api.entry(file.id)).fileHash ?? ''};
+  check(
+    'Drime names the folder a file lies in, up to the top',
+    (await api.entry(file.id)).parentId == inner.id &&
+        (await api.entry(inner.id)).parentId == month.id &&
+        (await api.entry(month.id)).parentId == top.id &&
+        (await api.entry(top.id)).parentId == null,
+  );
+  check(
+    'a file in its folder is held',
+    (await library.stillHolds(hashes)).contains(file.id),
+  );
+  await api.trash([month.id]);
+  final trash = await api.trashed();
+  Future<String> says(DrimeEntry entry) async {
+    try {
+      return (await api.entry(entry.id)).deletedAt == null ? 'no' : 'yes';
+    } on DrimeException catch (error) {
+      return 'status ${error.status}';
+    }
+  }
+
+  check(
+    'noted: a folder is trashed with a file in a folder in it',
+    true,
+    'in the trash: folder ${trash.containsKey(month.id)}, folder in it ${trash.containsKey(inner.id)}, file ${trash.containsKey(file.id)}; '
+        'says it is deleted: folder ${await says(month)}, folder in it ${await says(inner)}, file ${await says(file)}',
+  );
+  check(
+    'a file in a trashed folder is not held any more',
+    (await library.stillHolds(hashes)).isEmpty,
+  );
+}
+
 Future<void> main() async {
   final token = Platform.environment['DRIME_TOKEN'] ?? '';
   if (token.isEmpty) {
@@ -599,6 +703,8 @@ Future<void> main() async {
       await library.isTrashed(entryId(two)) == false && shared.albums.isEmpty,
     );
 
+    await _taken(api, library, top!, directory);
+    await _trashedFolder(api, library, top, directory);
     await _assistants(api, await api.folder(root, null), directory);
     final withMe = await api.foldersSharedWithMe();
     check('folders of others are listed', true, '${withMe.length}');

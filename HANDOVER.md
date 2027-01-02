@@ -160,7 +160,8 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 - What to back up (`BackupScope`) holds folders and kinds in the same lists, as on the iPhone. `BackupScopeSql` answers it in the database;
   the kinds are read from the setting each time. A folder that was renamed is known again by its photos (`lookForGone`).
 - Drime is listed again every 15 minutes with the app open and every 6 hours in the background, never in the middle of a backup. The names
-  of a folder are read anew for each run. Before anything leaves the phone Drime is still asked about that file.
+  of a folder are read anew for each run. Before anything leaves the phone Drime is still asked about that file
+  and every folder above it (`DrimeTrash`): a file in a trashed folder need not say that it is in the trash.
 - A photo that another app changed in place is sent as an edit of the one before (`_takePlace`): the stack in `fotos-android.json` says which
   is the first version (`original`, never removed) and which the last edit (`edit`, goes to the trash when a newer one is there, unless
   another photo or another device may need it).
@@ -183,6 +184,9 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
   album runs once; opening the page again follows it.
 - Likes and comments are Drime's own comments on files (`album_talk.dart`, the same as `AlbumTalk*.swift`; docs/devices-format.md of the
   iPhone app, 5). They are kept in `album-talk.json` for offline and can be read from Drime again.
+- Drime puts a file in the place of one with the same name, and the one before is gone for good, not even in the trash. So whoever uploads
+  picks a name that is free (`DrimeLibrary.available`); in shared albums, where several people write, one that only this content has
+  (`AlbumNames`, as on the iPhone). `fake_drime.dart` does the same, and its `replaced` has to stay empty in every test.
 - "Save to library" in a shared album writes the file to DCIM/Fotos with the time from the album's notes. That folder is always backed up
   unless somebody takes it off by hand (`BackupScope.savedFolder`).
 - An album can't be sorted by hand; the iPhone app can't do that either.
