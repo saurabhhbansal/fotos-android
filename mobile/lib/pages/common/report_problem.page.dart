@@ -9,6 +9,7 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/services/crash_ask.service.dart';
 import 'package:immich_mobile/services/immich_logger.service.dart';
 import 'package:immich_mobile/services/report_sender.dart';
+import 'package:immich_mobile/utils/log_text.dart';
 import 'package:immich_mobile/utils/report_rules.dart';
 import 'package:logging/logging.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -76,7 +77,17 @@ class _ReportProblemPageState extends State<ReportProblemPage> {
           startupError: widget.startupError,
           maxLength: ReportRules.longestReport,
         );
-    final report = await write();
+    String report;
+    try {
+      report = await write();
+    } catch (error, stack) {
+      // what is broken can be the very thing to report: the person's words still get through
+      Logger('Report').warning('the report could not be written', error, stack);
+      report = [
+        'The log could not be read (${error.runtimeType}).',
+        if (widget.startupError case final failed?) LogText.message(failed),
+      ].join('\n');
+    }
     if (mounted) {
       setState(() => _report = report);
     }

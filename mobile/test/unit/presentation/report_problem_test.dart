@@ -34,7 +34,7 @@ void main() {
     await context.dispose();
   });
 
-  Future<void> show(WidgetTester tester, {String? crash}) async {
+  Future<void> show(WidgetTester tester, {String? crash, Future<String> Function()? write}) async {
     tester.view.physicalSize = const Size(1080, 4000);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
@@ -42,7 +42,7 @@ void main() {
       context,
       ReportProblemPage(
         crash: crash,
-        write: () async => '== Log\nline',
+        write: write ?? () async => '== Log\nline',
         send: (report) async {
           if (failure case final failure?) {
             throw failure;
@@ -98,6 +98,17 @@ void main() {
     expect(find.textContaining('could not be sent'), findsOneWidget);
     expect(find.text('Share it instead'), findsOneWidget);
     expect(send(tester).onPressed, isNotNull);
+  });
+
+  testWidgets('a report can still be sent when the log cannot be read', (tester) async {
+    await show(tester, write: () async => throw StateError('broken'));
+    await tester.enterText(find.byType(TextField).first, 'It does not start');
+    await tester.pump();
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
+
+    expect(sent.single.note, 'It does not start');
+    expect(sent.single.report, 'The log could not be read (StateError).');
   });
 
   test('a new crash is asked about once, and not after the person said no', () async {
