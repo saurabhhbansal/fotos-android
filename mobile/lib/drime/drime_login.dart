@@ -131,9 +131,13 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     }
     unawaited(_sync());
     if (mounted) {
-      unawaited(context.maybePop());
+      _leave();
     }
   }
+
+  /// Back to the page that opened this one. The person can't go back while this page is busy signing in ([PopScope]);
+  /// leaving when that is done is not up to them, so it does not ask.
+  void _leave() => Navigator.of(context).pop();
 
   /// The way to another account
   Future<void> _signOutOld() async {
@@ -198,7 +202,7 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
       enterLibrary(context.router.root);
     } else {
       // back to the list of clouds, which says that Drime is connected
-      unawaited(context.maybePop());
+      _leave();
     }
   }
 
