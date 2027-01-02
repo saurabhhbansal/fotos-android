@@ -4,7 +4,6 @@ import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/asset_edit.model.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
-import 'package:immich_mobile/domain/models/tag.model.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/drime/phone_details.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
@@ -355,10 +354,6 @@ class AssetService {
 
   Future<LocalAsset?> getLocalAsset(String id) {
     return _localRepository.get(id);
-  }
-
-  Future<List<Tag>> getTags(String assetId) {
-    return _apiRepository.getAssetTags(assetId);
   }
 
   /// What Drime has of a photo that was edited on this phone since, and whether another photo is still the same as that

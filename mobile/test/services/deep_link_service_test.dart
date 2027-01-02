@@ -118,41 +118,11 @@ void main() {
     });
   });
 
-  PlatformDeepLink link(String path) {
+  PlatformDeepLink assetLink(String id) {
     final deepLink = MockPlatformDeepLink();
-    when(() => deepLink.uri).thenReturn(Uri.parse('https://my.immich.app$path'));
+    when(() => deepLink.uri).thenReturn(Uri.parse('fotos://asset?id=$id'));
     return deepLink;
   }
-
-  test('album photo link carries the album into the viewer route', () async {
-    when(() => assetService.getRemoteAsset(_assetId)).thenAnswer((_) async => _asset);
-    when(() => remoteAlbumService.get(_albumId)).thenAnswer((_) async => _album);
-
-    final route = await sut.handleMyImmichApp(link('/albums/$_albumId/photos/$_assetId'), ref);
-
-    expect(route, isA<AssetViewerRoute>());
-    expect((route!.args! as AssetViewerRouteArgs).currentAlbum, _album);
-  });
-
-  test('still opens the viewer when the album cannot be resolved', () async {
-    when(() => assetService.getRemoteAsset(_assetId)).thenAnswer((_) async => _asset);
-    when(() => remoteAlbumService.get(_albumId)).thenAnswer((_) async => null);
-
-    final route = await sut.handleMyImmichApp(link('/albums/$_albumId/photos/$_assetId'), ref);
-
-    expect(route, isA<AssetViewerRoute>());
-    expect((route!.args! as AssetViewerRouteArgs).currentAlbum, isNull);
-  });
-
-  test('plain photo link has no album', () async {
-    when(() => assetService.getRemoteAsset(_assetId)).thenAnswer((_) async => _asset);
-
-    final route = await sut.handleMyImmichApp(link('/photos/$_assetId'), ref);
-
-    expect(route, isA<AssetViewerRoute>());
-    expect((route!.args! as AssetViewerRouteArgs).currentAlbum, isNull);
-    verifyNever(() => remoteAlbumService.get(any()));
-  });
 
   test('a photo from the widget opens in its place in All Photos', () async {
     final library = [for (var i = 0; i < 5; i++) _asset.copyWith(id: 'photo-$i', createdAt: DateTime(2026, 6, 10 - i))];
@@ -207,7 +177,7 @@ void main() {
       () => assetService.getRemoteAsset(_assetId),
     ).thenAnswer((_) async => _asset.copyWith(visibility: AssetVisibility.locked));
 
-    final route = await sut.handleMyImmichApp(link('/photos/$_assetId'), ref);
+    final route = await sut.handleScheme(assetLink(_assetId), ref);
 
     expect(route, isNull);
   });
@@ -217,7 +187,7 @@ void main() {
       () => assetService.getRemoteAsset(_assetId),
     ).thenAnswer((_) async => _asset.copyWith(deletedAt: DateTime(2026, 6, 13)));
 
-    final route = await sut.handleMyImmichApp(link('/photos/$_assetId'), ref);
+    final route = await sut.handleScheme(assetLink(_assetId), ref);
 
     expect(route, isA<AssetViewerRoute>());
     expect((route!.args! as AssetViewerRouteArgs).timelineService.origin, TimelineOrigin.trash);

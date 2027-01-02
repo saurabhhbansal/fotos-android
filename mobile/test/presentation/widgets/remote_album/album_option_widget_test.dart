@@ -177,31 +177,6 @@ void main() {
       expect(find.byIcon(Icons.swap_vert_rounded), findsNothing);
     });
 
-    testWidgets('shows create shared link option when onCreateSharedLink is provided', (tester) async {
-      bool createSharedLinkCalled = false;
-
-      await tester.pumpConsumerWidget(RemoteAlbumOption(onCreateSharedLink: () => createSharedLinkCalled = true));
-
-      await tester.tap(find.byIcon(Icons.more_vert_rounded));
-      await tester.pumpAndSettle();
-
-      expect(find.byIcon(Icons.link), findsOneWidget);
-
-      await tester.tap(find.byIcon(Icons.link));
-      await tester.pumpAndSettle();
-
-      expect(createSharedLinkCalled, isTrue);
-    });
-
-    testWidgets('hides create shared link option when onCreateSharedLink is null', (tester) async {
-      await tester.pumpConsumerWidget(RemoteAlbumOption(onEditAlbum: () {}));
-
-      await tester.tap(find.byIcon(Icons.more_vert_rounded));
-      await tester.pumpAndSettle();
-
-      expect(find.byIcon(Icons.link), findsNothing);
-    });
-
     testWidgets('shows options option when onShowOptions is provided', (tester) async {
       bool showOptionsCalled = false;
 
@@ -269,7 +244,6 @@ void main() {
           onAddUsers: () {},
           onLeaveAlbum: () {},
           onToggleAlbumOrder: () {},
-          onCreateSharedLink: () {},
           onShowOptions: () {},
           onDeleteAlbum: () {},
         ),
@@ -345,7 +319,6 @@ void main() {
             onAddPhotos: () {},
             onAddUsers: () {},
             onToggleAlbumOrder: () {},
-            onCreateSharedLink: () {},
             onShowOptions: () {},
             onDeleteAlbum: () {},
           ),

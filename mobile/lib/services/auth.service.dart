@@ -139,15 +139,6 @@ class AuthService {
     }
   }
 
-  Future<void> changePassword({required String currentPassword, required String newPassword}) async {
-    try {
-      await _authApiRepository.changePassword(currentPassword: currentPassword, newPassword: newPassword);
-    } catch (error, stackTrace) {
-      _log.severe("Error changing password", error, stackTrace);
-      rethrow;
-    }
-  }
-
   Future<bool> unlockPinCode(String pinCode) {
     return _authApiRepository.unlockPinCode(pinCode);
   }

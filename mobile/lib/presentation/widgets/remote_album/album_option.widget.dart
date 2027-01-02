@@ -11,7 +11,6 @@ class RemoteAlbumOption extends StatelessWidget {
     this.onAddUsers,
     this.onDeleteAlbum,
     this.onLeaveAlbum,
-    this.onCreateSharedLink,
     this.onToggleAlbumOrder,
     this.onEditAlbum,
     this.onTogglePinned,
@@ -30,7 +29,6 @@ class RemoteAlbumOption extends StatelessWidget {
   final VoidCallback? onAddUsers;
   final VoidCallback? onDeleteAlbum;
   final VoidCallback? onLeaveAlbum;
-  final VoidCallback? onCreateSharedLink;
   final VoidCallback? onToggleAlbumOrder;
   final VoidCallback? onEditAlbum;
   final VoidCallback? onTogglePinned;
@@ -104,17 +102,6 @@ class RemoteAlbumOption extends StatelessWidget {
           label: context.t.change_display_order,
           iconData: Icons.swap_vert_rounded,
           onPressed: onToggleAlbumOrder,
-          menuItem: true,
-        ),
-      );
-    }
-
-    if (onCreateSharedLink != null) {
-      menuChildren.add(
-        BaseActionButton(
-          label: context.t.create_shared_link,
-          iconData: Icons.link,
-          onPressed: onCreateSharedLink,
           menuItem: true,
         ),
       );

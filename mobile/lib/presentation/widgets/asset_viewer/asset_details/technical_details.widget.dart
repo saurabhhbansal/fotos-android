@@ -110,7 +110,6 @@ class TechnicalDetails extends ConsumerWidget {
           camera: .new(make: exifInfo.make, model: exifInfo.model),
           date: const .new(),
           display: const .new(isNotInAlbum: false, isFavorite: false),
-          rating: const .new(),
           mediaType: .other,
         ),
       );

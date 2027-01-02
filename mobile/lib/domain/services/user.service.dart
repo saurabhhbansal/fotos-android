@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
@@ -35,18 +34,6 @@ class UserService {
     }
     await _storeService.put(StoreKey.currentUser, user);
     return user;
-  }
-
-  Future<String?> createProfileImage(String name, Uint8List image) async {
-    try {
-      final path = await _userApiRepository.createProfileImage(name: name, data: image);
-      final updatedUser = getMyUser();
-      await _storeService.put(StoreKey.currentUser, updatedUser);
-      return path;
-    } catch (e) {
-      _log.warning("Failed to upload profile image", e);
-      return null;
-    }
   }
 
   Stream<User?> watch(String id) => _userRepository.watch(id);

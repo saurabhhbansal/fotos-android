@@ -12,12 +12,6 @@ class AuthApiRepository extends ApiRepository {
 
   AuthApiRepository(this._apiService);
 
-  Future<void> changePassword({required String currentPassword, required String newPassword}) async {
-    await _apiService.authenticationApi.changePassword(
-      ChangePasswordDto(password: currentPassword, newPassword: newPassword),
-    );
-  }
-
   Future<LoginResponse> login(String email, String password) async {
     final loginResponseDto = await checkNull(
       _apiService.authenticationApi.login(LoginCredentialDto(email: email, password: password)),

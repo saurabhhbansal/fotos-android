@@ -111,7 +111,6 @@ void main() {
         location: SearchLocationFilter(),
         camera: SearchCameraFilter(),
         date: SearchDateFilter(),
-        rating: SearchRatingFilter(),
         display: SearchDisplayFilters(isNotInAlbum: false, isFavorite: false),
         mediaType: AssetType.other,
       ),

@@ -8,7 +8,6 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/asset_edit.model.dart';
 import 'package:immich_mobile/domain/models/config/share_config.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
-import 'package:immich_mobile/domain/models/tag.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/platform/native_sync_api.g.dart';
@@ -113,12 +112,10 @@ class RepositoryMocks {
 }
 
 class ServiceMocks {
-  final partner = PartnerServiceStub(MockPartnerService());
   final user = UserServiceStub(MockUserService());
   final asset = AssetServiceStub(MockAssetService());
   final album = RemoteAlbumServiceStub(MockRemoteAlbumService());
   final cleanup = CleanupServiceStub(MockCleanupService());
-  final tag = TagApiRepositoryStub(MockTagApiRepository());
   final backgroundSync = MockBackgroundSyncManager();
   final upload = MockForegroundUploadService();
   final serverInfo = MockServerInfoService();
@@ -132,22 +129,18 @@ class ServiceMocks {
 
   void resetAll() {
     _registerFallbacks();
-    partner.reset();
     user.reset();
     asset.reset();
     album.reset();
     cleanup.reset();
-    tag.reset();
     reset(serverInfo);
     reset(backgroundSync);
     reset(upload);
     reset(toast);
     _stubUserService();
-    _stubPartnerService();
     _stubAssetService();
     _stubRemoteAlbumService();
     _stubCleanupService();
-    _stubTagApi();
     _stubBackgroundSync();
     when(hearts.look).thenAnswer((_) async {});
     reset(phoneFiles);
@@ -161,17 +154,7 @@ class ServiceMocks {
     when(user.tryGetMyUser).thenReturn(null);
     when(user.watchMyUser).thenAnswer((_) => const Stream.empty());
     when(user.refreshMyUser).thenAnswer((_) async => null);
-    when(user.createProfileImage).thenAnswer((_) async => null);
     when(user.watch).thenAnswer((_) => const Stream.empty());
-  }
-
-  void _stubPartnerService() {
-    registerFallbackValue(PartnerDirection.sharedBy);
-    when(partner.getCandidates).thenAnswer((_) => const Stream.empty());
-    when(partner.search).thenAnswer((_) => const Stream.empty());
-    when(partner.update).thenAnswer((_) async {});
-    when(partner.create).thenAnswer((_) async {});
-    when(partner.delete).thenAnswer((_) async {});
   }
 
   void _stubAssetService() {
@@ -210,13 +193,6 @@ class ServiceMocks {
     when(cleanup.trashSmallCopies).thenAnswer((_) async => const {});
     when(cleanup.restoreSmallCopies).thenAnswer((_) async {});
     when(cleanup.restoreLocalAssets).thenAnswer((_) async => true);
-  }
-
-  void _stubTagApi() {
-    when(tag.bulkTagAssets).thenAnswer((_) async => 0);
-    when(tag.untagAssets).thenAnswer((_) async => 0);
-    when(tag.upsert).thenAnswer((_) async => const []);
-    when(tag.getAll).thenAnswer((_) async => const []);
   }
 
   void _stubBackgroundSync() {
@@ -309,34 +285,6 @@ extension type const RemoteExifRepositoryStub(MockRemoteExifRepository repo) imp
       );
 }
 
-extension type const PartnerServiceStub(MockPartnerService service) implements Stub<MockPartnerService> {
-  Stream<Iterable<User>> Function() get getCandidates =>
-      () => service.getCandidates(any());
-
-  Stream<Iterable<Partner>> Function() get search =>
-      () => service.search(any(), any());
-
-  Future<void> Function() get create =>
-      () => service.create(
-        sharedById: any(named: 'sharedById'),
-        sharedWithId: any(named: 'sharedWithId'),
-        inTimeline: any(named: 'inTimeline'),
-      );
-
-  Future<void> Function() get update =>
-      () => service.update(
-        sharedById: any(named: 'sharedById'),
-        sharedWithId: any(named: 'sharedWithId'),
-        inTimeline: any(named: 'inTimeline'),
-      );
-
-  Future<void> Function() get delete =>
-      () => service.delete(
-        sharedById: any(named: 'sharedById'),
-        sharedWithId: any(named: 'sharedWithId'),
-      );
-}
-
 extension type const UserServiceStub(MockUserService service) implements Stub<MockUserService> {
   UserDto Function() get getMyUser =>
       () => service.getMyUser();
@@ -349,9 +297,6 @@ extension type const UserServiceStub(MockUserService service) implements Stub<Mo
 
   Future<UserDto?> Function() get refreshMyUser =>
       () => service.refreshMyUser();
-
-  Future<String?> Function() get createProfileImage =>
-      () => service.createProfileImage(any(), any());
 
   Stream<User?> Function() get watch =>
       () => service.watch(any());
@@ -481,18 +426,4 @@ extension type const PermissionRepositoryStub(MockPermissionRepository repo) imp
 
   Future<bool> Function() get hasManageMediaPermission =>
       () => repo.hasManageMediaPermission();
-}
-
-extension type const TagApiRepositoryStub(MockTagApiRepository repo) implements Stub<MockTagApiRepository> {
-  Future<int> Function() get bulkTagAssets =>
-      () => repo.bulkTagAssets(any(), any());
-
-  Future<int> Function() get untagAssets =>
-      () => repo.untagAssets(any(), any());
-
-  Future<List<Tag>> Function() get upsert =>
-      () => repo.upsert(any());
-
-  Future<List<Tag>> Function() get getAll =>
-      () => repo.getAll();
 }

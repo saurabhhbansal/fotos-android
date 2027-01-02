@@ -5,10 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart' hide Store;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
-import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/person.model.dart';
-import 'package:immich_mobile/domain/models/tag.model.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/drime/smart/search_offer.dart';
@@ -31,7 +29,6 @@ import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/camera.utils.dart';
 import 'package:immich_mobile/widgets/common/feature_check.dart';
 import 'package:immich_mobile/widgets/common/search_field.dart';
-import 'package:immich_mobile/widgets/common/tag_picker.dart';
 import 'package:immich_mobile/widgets/search/search_filter/camera_picker.dart';
 import 'package:immich_mobile/widgets/search/search_filter/display_option_picker.dart';
 import 'package:immich_mobile/widgets/search/search_filter/filter_bottom_sheet_scaffold.dart';
@@ -40,7 +37,6 @@ import 'package:immich_mobile/widgets/search/search_filter/media_type_picker.dar
 import 'package:immich_mobile/widgets/search/search_filter/people_picker.dart';
 import 'package:immich_mobile/widgets/search/search_filter/search_filter_chip.dart';
 import 'package:immich_mobile/widgets/search/search_filter/search_filter_utils.dart';
-import 'package:immich_mobile/widgets/search/search_filter/star_rating_picker.dart';
 
 @RoutePage()
 class SearchPage extends HookConsumerWidget {
@@ -67,10 +63,8 @@ class SearchPage extends HookConsumerWidget {
         camera: const SearchCameraFilter(),
         date: const SearchDateFilter(),
         display: const SearchDisplayFilters(isNotInAlbum: false, isFavorite: false),
-        rating: const SearchRatingFilter(),
         mediaType: AssetType.other,
         language: "${context.locale.languageCode}-${context.locale.countryCode}",
-        tags: {},
       ),
     );
 
@@ -80,12 +74,9 @@ class SearchPage extends HookConsumerWidget {
     final dateRangeCurrentFilterWidget = useState<Widget?>(null);
     final cameraCurrentFilterWidget = useState<Widget?>(null);
     final locationCurrentFilterWidget = useState<Widget?>(null);
-    final tagCurrentFilterWidget = useState<Widget?>(null);
     final mediaTypeCurrentFilterWidget = useState<Widget?>(null);
-    final ratingCurrentFilterWidget = useState<Widget?>(null);
     final displayOptionCurrentFilterWidget = useState<Widget?>(null);
 
-    final userPreferences = ref.watch(Store.userMetadata.preferences()).valueOrNull;
 
     void search(SearchFilter f) {
       if (f == filter.value) {
@@ -127,7 +118,6 @@ class SearchPage extends HookConsumerWidget {
       peopleCurrentFilterWidget.value = null;
       dateRangeCurrentFilterWidget.value = null;
       mediaTypeCurrentFilterWidget.value = null;
-      ratingCurrentFilterWidget.value = null;
       displayOptionCurrentFilterWidget.value = null;
       final cameraLabel = getCameraName(preFilter.camera.make, preFilter.camera.model);
       cameraCurrentFilterWidget.value = cameraLabel != null
@@ -136,8 +126,6 @@ class SearchPage extends HookConsumerWidget {
       locationCurrentFilterWidget.value = preFilter.location.city != null
           ? Text(preFilter.location.city!, style: context.textTheme.labelLarge)
           : null;
-      final tagLabel = (preFilter.tags ?? const <Tag>{}).map((tag) => tag.value).join(', ');
-      tagCurrentFilterWidget.value = tagLabel.isNotEmpty ? Text(tagLabel, style: context.textTheme.labelLarge) : null;
       search(preFilter);
     }
 
@@ -183,45 +171,6 @@ class SearchPage extends HookConsumerWidget {
               onSearch: handleApply,
               onClear: handleClear,
               child: PeoplePicker(onSelect: handleOnSelect, initialSelection: filter.value.people),
-            ),
-          ),
-        ),
-      );
-    }
-
-    void showTagPicker() {
-      var tags = filter.value.tags ?? const <Tag>{};
-
-      void handleOnSelect(Iterable<Tag> value) {
-        tags = value.toSet();
-      }
-
-      void handleClear() {
-        tagCurrentFilterWidget.value = null;
-        search(filter.value.copyWith(tags: const {}));
-      }
-
-      void handleApply() {
-        final label = tags.map((tag) => tag.value).join(', ');
-        tagCurrentFilterWidget.value = label.isNotEmpty ? Text(label, style: context.textTheme.labelLarge) : null;
-        search(filter.value.copyWith(tags: tags));
-      }
-
-      unawaited(
-        showFilterBottomSheet(
-          context: context,
-          isScrollControlled: true,
-          child: FractionallySizedBox(
-            heightFactor: 0.8,
-            child: FilterBottomSheetScaffold(
-              title: context.t.search_filter_tags_title,
-              expanded: true,
-              onSearch: handleApply,
-              onClear: handleClear,
-              child: TagPicker(
-                onSelectExistingTag: handleOnSelect,
-                initialSelection: tags.map((tag) => tag.id).toSet(),
-              ),
             ),
           ),
         ),
@@ -432,40 +381,6 @@ class SearchPage extends HookConsumerWidget {
             onSearch: handleApply,
             onClear: handleClear,
             child: MediaTypePicker(onSelect: handleOnSelected, filter: filter.value.mediaType),
-          ),
-        ),
-      );
-    }
-
-    // STAR RATING PICKER
-    void showStarRatingPicker() {
-      var rating = filter.value.rating;
-
-      void handleOnSelected(SearchRatingFilter value) {
-        rating = value;
-      }
-
-      void handleClear() {
-        ratingCurrentFilterWidget.value = null;
-        search(filter.value.copyWith(rating: const SearchRatingFilter()));
-      }
-
-      void handleApply() {
-        ratingCurrentFilterWidget.value = rating.rating.isSome
-            ? Text(context.t.rating_count(count: rating.rating.unwrapOrNull ?? 0), style: context.textTheme.labelLarge)
-            : null;
-        search(filter.value.copyWith(rating: rating));
-      }
-
-      unawaited(
-        showFilterBottomSheet(
-          context: context,
-          isScrollControlled: true,
-          child: FilterBottomSheetScaffold(
-            title: context.t.rating,
-            onSearch: handleApply,
-            onClear: handleClear,
-            child: StarRatingPicker(onSelect: handleOnSelected, filter: filter.value.rating),
           ),
         ),
       );
@@ -795,13 +710,6 @@ class SearchPage extends HookConsumerWidget {
                       label: context.t.search_filter_location,
                       currentFilter: locationCurrentFilterWidget.value,
                     ),
-                    if (userPreferences?.tagsEnabled ?? false)
-                      SearchFilterChip(
-                        icon: Icons.sell_outlined,
-                        onTap: showTagPicker,
-                        label: context.t.tags,
-                        currentFilter: tagCurrentFilterWidget.value,
-                      ),
                     SearchFilterChip(
                       icon: Icons.camera_alt_outlined,
                       onTap: showCameraPicker,
@@ -821,13 +729,6 @@ class SearchPage extends HookConsumerWidget {
                       label: context.t.search_filter_media_type,
                       currentFilter: mediaTypeCurrentFilterWidget.value,
                     ),
-                    if (userPreferences?.ratingsEnabled ?? false)
-                      SearchFilterChip(
-                        icon: Icons.star_outline_rounded,
-                        onTap: showStarRatingPicker,
-                        label: context.t.search_filter_star_rating,
-                        currentFilter: ratingCurrentFilterWidget.value,
-                      ),
                     SearchFilterChip(
                       icon: Icons.display_settings_outlined,
                       onTap: showDisplayOptionPicker,

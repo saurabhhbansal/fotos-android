@@ -426,12 +426,6 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
   Future<void> forgetChange(String assetId) =>
       _db.waitingChangeEntity.deleteWhere((row) => row.assetId.equals(assetId));
 
-  Future<void> updateRating(String assetId, int? rating) async {
-    await (_db.remoteExifEntity.update()..where((row) => row.assetId.equals(assetId))).write(
-      RemoteExifEntityCompanion(rating: Value(rating)),
-    );
-  }
-
   Future<int> getCount() {
     return _db.managers.remoteAssetEntity.count();
   }

@@ -48,39 +48,12 @@ class DeepLinkService {
       "search" => _currentUser == null ? null : _buildSearchDeepLink(queryParams['q'] ?? '', ref),
       "backup" => _currentUser == null ? null : const BackupRoute(),
       "memory" => await _buildMemoryDeepLink(queryParams['id'], ref),
-      "asset" => await _buildAssetDeepLink(queryParams['id'] ?? '', ref, inLibrary: true),
+      "asset" => await _buildAssetDeepLink(queryParams['id'] ?? '', ref),
       "album" => await _buildAlbumDeepLink(queryParams['id'] ?? ''),
       "people" => await _buildPeopleDeepLink(queryParams['id'] ?? '', ref),
       "activity" => await _buildActivityDeepLink(queryParams['albumId'] ?? ''),
       _ => null,
     };
-  }
-
-  Future<PageRouteInfo?> handleMyImmichApp(PlatformDeepLink link, WidgetRef ref) async {
-    final path = link.uri.path;
-
-    const uuidRegex = r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
-    final assetRegex = RegExp('/photos/($uuidRegex)');
-    final albumRegex = RegExp('/albums/($uuidRegex)');
-    final peopleRegex = RegExp('/people/($uuidRegex)');
-
-    if (assetRegex.hasMatch(path)) {
-      final assetId = assetRegex.firstMatch(path)?.group(1) ?? '';
-      // /albums/<albumId>/photos/<assetId> links carry the album context,
-      // which drives the like/comment UI in the viewer
-      final albumId = albumRegex.firstMatch(path)?.group(1);
-      return _buildAssetDeepLink(assetId, ref, albumId: albumId);
-    }
-    if (albumRegex.hasMatch(path)) {
-      final albumId = albumRegex.firstMatch(path)?.group(1) ?? '';
-      return _buildAlbumDeepLink(albumId);
-    }
-    if (peopleRegex.hasMatch(path)) {
-      final peopleId = peopleRegex.firstMatch(path)?.group(1) ?? '';
-      return _buildPeopleDeepLink(peopleId, ref);
-    }
-
-    return null;
   }
 
   /// The search page, with the words of the link if there are any
@@ -95,7 +68,6 @@ class DeepLinkService {
           camera: const .new(),
           date: const .new(),
           display: const .new(isNotInAlbum: false, isFavorite: false),
-          rating: const .new(),
           mediaType: .other,
         ),
       );
@@ -112,32 +84,24 @@ class DeepLinkService {
     return memories.isEmpty ? null : MemoryRoute(memories: memories, memoryIndex: 0);
   }
 
-  /// [inLibrary]: in its place in All Photos, so that the ones before and after it can be swiped to. One that is not
-  /// there opens alone.
-  Future<PageRouteInfo?> _buildAssetDeepLink(
-    String assetId,
-    WidgetRef ref, {
-    String? albumId,
-    bool inLibrary = false,
-  }) async {
+  /// The photo in its place in All Photos, so that the ones before and after it can be swiped to. One that is not there
+  /// opens alone.
+  Future<PageRouteInfo?> _buildAssetDeepLink(String assetId, WidgetRef ref) async {
     final asset = await _betaAssetService.getRemoteAsset(assetId);
     if (asset == null || asset.isLocked) {
       return null;
     }
 
-    if (inLibrary && !asset.isTrashed) {
+    if (!asset.isTrashed) {
       if (await _buildLibraryDeepLink(asset, ref) case final route?) {
         return route;
       }
     }
 
-    final album = albumId != null ? await _betaRemoteAlbumService.get(albumId) : null;
-
     AssetViewer.setAsset(ref, asset);
     return AssetViewerRoute(
       initialIndex: 0,
       timelineService: _betaTimelineFactory.fromAssets([asset], asset.isTrashed ? .trash : .deepLink),
-      currentAlbum: album,
     );
   }
 

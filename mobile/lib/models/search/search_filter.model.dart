@@ -1,10 +1,8 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/person.model.dart';
-import 'package:immich_mobile/domain/models/tag.model.dart';
 import 'package:immich_mobile/drime/category_rules.dart';
 import 'package:immich_mobile/drime/smart/search_plan.dart';
-import 'package:immich_mobile/utils/option.dart';
 
 part 'search_filter.model.freezed.dart';
 
@@ -30,15 +28,6 @@ abstract class SearchDateFilter with _$SearchDateFilter {
 }
 
 @freezed
-abstract class SearchRatingFilter with _$SearchRatingFilter {
-  const SearchRatingFilter._();
-
-  /// [rating]: none = no filter; some(null) = filter for unrated; some(1-5) = filter for that rating
-  // TODO(agg23): Switch to enum
-  const factory SearchRatingFilter({@Default(Option.none()) Option<int?> rating}) = _SearchRatingFilter;
-}
-
-@freezed
 abstract class SearchDisplayFilters with _$SearchDisplayFilters {
   const factory SearchDisplayFilters({required bool isNotInAlbum, required bool isFavorite}) = _SearchDisplayFilters;
 }
@@ -54,12 +43,10 @@ abstract class SearchFilter with _$SearchFilter {
     String? ocr,
     String? language,
     String? assetId,
-    Set<Tag>? tags,
     required Set<Person> people,
     required SearchLocationFilter location,
     required SearchCameraFilter camera,
     required SearchDateFilter date,
-    required SearchRatingFilter rating,
     required SearchDisplayFilters display,
     required AssetType mediaType,
     @Default({}) Set<PhotoKind> kinds,
@@ -80,7 +67,6 @@ abstract class SearchFilter with _$SearchFilter {
         (description == null || (description!.isEmpty)) &&
         (assetId == null || (assetId!.isEmpty)) &&
         (ocr == null || (ocr!.isEmpty)) &&
-        (tags?.isEmpty ?? true) &&
         people.isEmpty &&
         kinds.isEmpty &&
         albums.isEmpty &&
@@ -93,7 +79,6 @@ abstract class SearchFilter with _$SearchFilter {
         date.takenAfter == null &&
         display.isNotInAlbum == false &&
         display.isFavorite == false &&
-        rating.rating.isNone &&
         mediaType == AssetType.other;
   }
 }

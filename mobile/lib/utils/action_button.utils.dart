@@ -15,16 +15,13 @@ import 'package:immich_mobile/presentation/actions/delete.action.dart';
 import 'package:immich_mobile/presentation/actions/download.action.dart';
 import 'package:immich_mobile/presentation/actions/key_photo.action.dart';
 import 'package:immich_mobile/presentation/actions/lock.action.dart';
-import 'package:immich_mobile/presentation/actions/open_in_browser.action.dart';
 import 'package:immich_mobile/presentation/actions/quiet_person.action.dart';
 import 'package:immich_mobile/presentation/actions/remove_from_album.action.dart';
 import 'package:immich_mobile/presentation/actions/remove_from_featured.action.dart';
 import 'package:immich_mobile/presentation/actions/report.action.dart';
 import 'package:immich_mobile/presentation/actions/restore.action.dart';
 import 'package:immich_mobile/presentation/actions/set_album_cover.action.dart';
-import 'package:immich_mobile/presentation/actions/set_profile_picture.action.dart';
 import 'package:immich_mobile/presentation/actions/share.action.dart';
-import 'package:immich_mobile/presentation/actions/share_link.action.dart';
 import 'package:immich_mobile/presentation/actions/similar_photos.action.dart';
 import 'package:immich_mobile/presentation/actions/slideshow.action.dart';
 import 'package:immich_mobile/presentation/actions/unstack.action.dart';
@@ -64,10 +61,8 @@ enum ActionButtonType {
   openInfo,
   share,
   shareOptions,
-  shareLink,
   setAlbumCover,
   similarPhotos,
-  setProfilePicture,
   viewInTimeline,
   removeFromFeatured,
   addToMemory,
@@ -76,7 +71,6 @@ enum ActionButtonType {
   slideshow,
   download,
   upload,
-  openInBrowser,
   unstack,
   moveToLockFolder,
   removeFromLockFolder,
@@ -91,8 +85,6 @@ enum ActionButtonType {
     return switch (this) {
       ActionButtonType.advancedInfo => context.advancedTroubleshooting,
       ActionButtonType.share || ActionButtonType.shareOptions => true,
-      // Drime makes links to an album, see AlbumOptionsPage
-      ActionButtonType.shareLink => false,
       ActionButtonType.download =>
         !context.isInLockedView && //
             context.asset.hasRemote && //
@@ -129,8 +121,6 @@ enum ActionButtonType {
             context.timelineOrigin != TimelineOrigin.trash &&
             !context.isInLockedView && //
             context.isStacked,
-      // there is no web page of this library, and nothing but this phone can reach its server
-      ActionButtonType.openInBrowser || ActionButtonType.setProfilePicture => false,
       ActionButtonType.similarPhotos =>
         !context.isInLockedView && //
             context.asset is RemoteAsset,
@@ -163,7 +153,6 @@ enum ActionButtonType {
       ActionButtonType.advancedInfo => ActionMenuItem(action: AssetDebugAction(source: context.source)),
       ActionButtonType.share => ActionMenuItem(action: ShareAction(source: context.source)),
       ActionButtonType.shareOptions => ActionMenuItem(action: ShareOptionsAction(source: context.source)),
-      ActionButtonType.shareLink => ActionMenuItem(action: ShareLinkAction(source: context.source)),
       ActionButtonType.slideshow => const ActionMenuItem(action: SlideshowAction()),
       ActionButtonType.removeFromFeatured => ActionMenuItem(action: RemoveFromFeaturedAction(source: context.source)),
       ActionButtonType.addToMemory => ActionMenuItem(action: AddToMemoryAction(source: context.source)),
@@ -185,13 +174,9 @@ enum ActionButtonType {
         action: SetAlbumCoverAction(source: context.source, albumId: context.currentAlbum!.id),
       ),
       ActionButtonType.unstack => ActionMenuItem(action: UnstackAction(source: context.source)),
-      ActionButtonType.openInBrowser => ActionMenuItem(
-        action: OpenInBrowserAction(remoteId: context.asset.remoteId!, origin: context.timelineOrigin),
-      ),
       ActionButtonType.similarPhotos => ActionMenuItem(
         action: SimilarPhotosAction(assetId: (context.asset as RemoteAsset).id),
       ),
-      ActionButtonType.setProfilePicture => ActionMenuItem(action: SetProfilePictureAction(asset: context.asset)),
       ActionButtonType.report => ActionMenuItem(
         action: ReportAction(album: context.currentAlbum!.id, asset: (context.asset as RemoteAsset).id),
       ),

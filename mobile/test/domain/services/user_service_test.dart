@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
@@ -88,36 +87,6 @@ void main() {
 
       final result = await sut.refreshMyUser();
       verifyNever(() => mockStoreService.put(StoreKey.currentUser, UserStub.admin));
-      expect(result, isNull);
-    });
-  });
-
-  group('createProfileImage', () {
-    test('should return profile image path', () async {
-      const profileImagePath = 'profile.jpg';
-      final updatedUser = UserStub.admin;
-
-      when(
-        () => mockUserApiRepo.createProfileImage(name: profileImagePath, data: Uint8List(0)),
-      ).thenAnswer((_) async => profileImagePath);
-      when(() => mockStoreService.put(StoreKey.currentUser, updatedUser)).thenAnswer((_) async => true);
-
-      final result = await sut.createProfileImage(profileImagePath, Uint8List(0));
-
-      verify(() => mockStoreService.put(StoreKey.currentUser, updatedUser)).called(1);
-      expect(result, profileImagePath);
-    });
-
-    test('should return null if profile image creation fails', () async {
-      const profileImagePath = 'profile.jpg';
-      final updatedUser = UserStub.admin;
-
-      when(
-        () => mockUserApiRepo.createProfileImage(name: profileImagePath, data: Uint8List(0)),
-      ).thenThrow(Exception('Failed to create profile image'));
-
-      final result = await sut.createProfileImage(profileImagePath, Uint8List(0));
-      verifyNever(() => mockStoreService.put(StoreKey.currentUser, updatedUser));
       expect(result, isNull);
     });
   });
