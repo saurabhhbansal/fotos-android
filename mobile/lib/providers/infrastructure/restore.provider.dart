@@ -130,9 +130,13 @@ class _Phone implements RestorePlace {
 
   @override
   Future<String?> save(File file, RestoreItem item) async {
-    // (what was noted when it left says more than the folder in Drime)
-    final left = (await _freed.get([item.id])).map((asset) => asset.albumName).nonNulls.firstOrNull;
-    return _smallCopies.saveOriginal(file, name: item.name, taken: item.taken, album: left ?? item.album);
+    final left = await _freed.get([item.id]);
+    final copy = left.map((asset) => asset.copyId).nonNulls.firstOrNull;
+    // where its small copy is says most, then what was noted when it left, then the folder in Drime
+    final folder =
+        (copy == null ? null : await _smallCopies.folderOf(copy)) ??
+        SmallCopies.folderNamed(left.map((asset) => asset.albumName).nonNulls.firstOrNull ?? item.album);
+    return _smallCopies.saveOriginal(file, name: item.name, taken: item.taken, folder: folder);
   }
 
   @override
@@ -140,16 +144,23 @@ class _Phone implements RestorePlace {
     await _smallCopies.replaced([item.id]);
     await _freed.addKept([checksum]);
     if (item.isEdited) {
-      await _keepEdit(item, checksum);
+      await _keepEdit(item, localId, checksum);
     }
   }
 
   /// The original is back whatever comes of this: without it, other apps show the photo without its edit.
-  Future<void> _keepEdit(RestoreItem item, String checksum) async {
+  Future<void> _keepEdit(RestoreItem item, String localId, String checksum) async {
     final picture = File('${(await getTemporaryDirectory()).path}/restore-edit-${item.id}');
     try {
       await DrimeService.instance.download(item.id, picture, isEdited: true);
-      await _smallCopies.keepBeside(picture, remoteId: item.id, checksum: checksum, name: item.name, taken: item.taken);
+      await _smallCopies.keepBeside(
+        picture,
+        originalId: localId,
+        remoteId: item.id,
+        checksum: checksum,
+        name: item.name,
+        taken: item.taken,
+      );
     } catch (error, stack) {
       _log.warning('The edited picture was not saved', error, stack);
     } finally {

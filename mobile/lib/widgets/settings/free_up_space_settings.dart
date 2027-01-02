@@ -332,16 +332,7 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
                                 _onKeepSettingsChanged();
                               },
                             ),
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(
-                                context.t.small_copies,
-                                style: context.textTheme.bodyLarge!.copyWith(fontWeight: FontWeight.w500, height: 1.5),
-                              ),
-                              subtitle: Text(context.t.small_copies_subtitle, style: subtitleStyle),
-                              value: state.smallCopies,
-                              onChanged: (value) => ref.read(cleanupProvider.notifier).setSmallCopies(value),
-                            ),
+                            Text(context.t.small_copies_note, style: subtitleStyle),
                             const SizedBox(height: 8),
                             _KeepAlbumsSection(
                               albumIds: state.keepAlbumIds,

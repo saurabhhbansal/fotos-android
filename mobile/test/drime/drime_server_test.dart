@@ -683,6 +683,64 @@ void main() {
     });
   });
 
+  // What each call means is tested with its feature. Here: the server inside the app answers every one of them.
+  test('every call the app makes to its server is answered', () async {
+    looker = FakeLooker();
+    await server.stop();
+    await startServer();
+    final folder = drime.folder('iPhone', drime.folder('Camera uploads'));
+    for (var i = 1; i <= 3; i++) {
+      drime.file('$i.jpg', folder, [i]);
+    }
+    await syncNow();
+    final ids = [for (final item in server.library.items) DrimeServer.assetId(item.entry.id)];
+
+    await api.serverInfoApi.getServerVersion();
+    await api.serverInfoApi.getServerFeatures();
+    await api.serverInfoApi.getServerConfig();
+    await api.serverInfoApi.getStorage();
+    await api.authenticationApi.validateAccessToken();
+    await api.authenticationApi.getAuthStatus();
+    await api.usersApi.getMyUser();
+    await api.usersApi.getMyPreferences();
+
+    await api.syncApi.sendSyncAck(SyncAckSetDto(acks: const []));
+    await api.syncApi.deleteSyncAck(SyncAckDeleteDto(types: const Optional.present([SyncEntityType.albumV1])));
+
+    await api.assetsApi.getAssetInfo(ids[0]);
+    await api.assetsApi.updateAsset(ids[0], UpdateAssetDto(isFavorite: const Optional.present(true)));
+    await api.assetsApi.updateAssets(AssetBulkUpdateDto(ids: [ids[1]], isFavorite: const Optional.present(true)));
+    await api.assetsApi.deleteAssets(AssetBulkDeleteDto(ids: [ids[2]]));
+    await api.trashApi.restoreAssets(BulkIdsDto(ids: [ids[2]]));
+
+    final stack = (await api.stacksApi.createStack(StackCreateDto(assetIds: ids.take(2).toList())))!;
+    await api.stacksApi.deleteStacks(BulkIdsDto(ids: [stack.id]));
+
+    final album = (await api.albumsApi.createAlbum(CreateAlbumDto(albumName: 'Lake')))!;
+    await api.albumsApi.updateAlbumInfo(album.id, UpdateAlbumDto(albumName: const Optional.present('Sea')));
+    await api.albumsApi.addAssetsToAlbum(album.id, BulkIdsDto(ids: [ids[0]]));
+    await api.albumsApi.removeAssetFromAlbum(album.id, BulkIdsDto(ids: [ids[0]]));
+    await api.albumsApi.deleteAlbum(album.id);
+
+    await api.searchApi.searchAssets(MetadataSearchDto(isFavorite: const Optional.present(true)));
+    await api.searchApi.searchSmart(SmartSearchDto(query: const Optional.present('a lake')));
+    await api.searchApi.getSearchSuggestions(SearchSuggestionType.country);
+    await api.viewApi.getUniqueOriginalPaths();
+    await api.viewApi.getAssetsByOriginalPath('iPhone');
+
+    // nobody has this number: the answer says so
+    const nobody = '00000000-0000-4000-a000-000000000000';
+    for (final call in [
+      () => api.peopleApi.updatePerson(nobody, PersonUpdateDto(name: const Optional.present('Anna'))),
+      () => api.peopleApi.mergePeople(MergePersonDto(ids: [nobody, nobody])),
+    ]) {
+      await expectLater(call(), throwsA(isA<ApiException>().having((error) => error.code, 'code', lessThan(500))));
+    }
+
+    await api.authenticationApi.lockAuthSession();
+    await api.authenticationApi.logout();
+  });
+
   group('library', () {
     late FakeFile root;
     late FakeFile iPhone;

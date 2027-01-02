@@ -274,7 +274,7 @@ class SmartApiImpl(context: Context) : SmartApi {
     } else {
       MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
     }
-    values.put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/$folder")
+    values.put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
     values.put(MediaStore.MediaColumns.DATE_TAKEN, taken)
     // nobody sees it before it is whole
     values.put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -296,8 +296,8 @@ class SmartApiImpl(context: Context) : SmartApi {
 
   /** Android 8 and 9 */
   @Suppress("DEPRECATION")
-  private fun storeOld(file: File, name: String, mime: String, taken: Long, album: String): String? {
-    val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), album).apply { mkdirs() }
+  private fun storeOld(file: File, name: String, mime: String, taken: Long, path: String): String? {
+    val folder = File(Environment.getExternalStorageDirectory(), path).apply { mkdirs() }
     val stem = name.substringBeforeLast('.')
     val extension = name.substringAfterLast('.')
     val stored = generateSequence(0) { it + 1 }
@@ -326,7 +326,25 @@ class SmartApiImpl(context: Context) : SmartApi {
     }
   }
 
-  override fun smallCopies(folder: String, callback: (Result<List<SmallCopyFile>>) -> Unit) =
+  override fun folderOf(id: String, callback: (Result<String?>) -> Unit) = change(callback, null) {
+    val column = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      MediaStore.MediaColumns.RELATIVE_PATH
+    } else {
+      MediaStore.MediaColumns.DATA
+    }
+    ctx.contentResolver.query(uriOf(id), arrayOf(column), null, null, null)?.use {
+      val value = if (it.moveToFirst()) it.getString(0) else null
+      val folder = when {
+        value == null -> null
+        column == MediaStore.MediaColumns.DATA ->
+          File(value).parent?.removePrefix("${Environment.getExternalStorageDirectory().path}/")
+        else -> value.trimEnd('/')
+      }
+      folder?.takeIf { path -> path.substringBefore('/') in PICTURE_FOLDERS }
+    }
+  }
+
+  override fun smallCopies(callback: (Result<List<SmallCopyFile>>) -> Unit) =
     change(callback, emptyList()) {
       val found = mutableListOf<SmallCopyFile>()
       ctx.contentResolver.query(
@@ -341,7 +359,9 @@ class SmartApiImpl(context: Context) : SmartApi {
       )?.use {
         while (it.moveToNext()) {
           val name = it.getString(2) ?: continue
-          if (it.getString(1)?.endsWith("/$folder/$name") != true) continue
+          // not one that another app received and put elsewhere
+          val path = it.getString(1) ?: continue
+          if (PICTURE_FOLDERS.none { folder -> path.contains("/$folder/") }) continue
           // (as the app reads the date of every photo: MessagesImplBase)
           val taken = it.getLong(4).takeIf { time -> time > 0 } ?: (it.getLong(5) * 1000)
           found.add(SmallCopyFile(it.getLong(0).toString(), name, it.getLong(3), taken))
@@ -350,21 +370,17 @@ class SmartApiImpl(context: Context) : SmartApi {
       found
     }
 
-  override fun copyStates(
-    copies: List<SmallCopyFile>,
-    folder: String,
-    callback: (Result<List<SmallCopyState>>) -> Unit,
-  ) = change(callback, copies.map { SmallCopyState.FAILED }) { copies.map { look(it, folder).first } }
+  override fun copyStates(copies: List<SmallCopyFile>, callback: (Result<List<SmallCopyState>>) -> Unit) =
+    change(callback, copies.map { SmallCopyState.FAILED }) { copies.map { look(it).first } }
 
   override fun removeCopies(
     copies: List<SmallCopyFile>,
-    folder: String,
     trash: Boolean,
     callback: (Result<List<SmallCopyState>>) -> Unit,
   ) = change(callback, copies.map { SmallCopyState.FAILED }) {
     copies.map { copy ->
       try {
-        val (state, file) = look(copy, folder)
+        val (state, file) = look(copy)
         val uri = uriOf(copy.id)
         when (state) {
           SmallCopyState.EDITED -> makePhoto(uri, file!!, file.name)
@@ -402,8 +418,8 @@ class SmartApiImpl(context: Context) : SmartApi {
   private fun uriOf(id: String): Uri =
     ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id.toLong())
 
-  /** Android numbers its photos anew after a repair, so the ID alone is not enough: folder and name have to fit, too. */
-  private fun look(copy: SmallCopyFile, folder: String): Pair<SmallCopyState, File?> {
+  /** Android numbers its photos anew after a repair, so the ID alone is not enough: the name has to fit, too. */
+  private fun look(copy: SmallCopyFile): Pair<SmallCopyState, File?> {
     val columns = mutableListOf(
       MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED,
     )
@@ -412,7 +428,7 @@ class SmartApiImpl(context: Context) : SmartApi {
       if (!it.moveToFirst()) return SmallCopyState.GONE to null
       val name = it.getString(1)
       val path = it.getString(0)
-      if (name == null || path == null || !path.endsWith("/$folder/$name") || !isNamed(name, copy.name)) {
+      if (name == null || path == null || !isNamed(name, copy.name)) {
         return SmallCopyState.GONE to null
       }
       val file = File(path)
@@ -525,6 +541,9 @@ class SmartApiImpl(context: Context) : SmartApi {
 
   internal companion object {
     private const val SMALL_COPY = SmallCopies.MARKER
+
+    /** The folders of the phone's storage that apps may put pictures into */
+    private val PICTURE_FOLDERS = listOf(Environment.DIRECTORY_DCIM, Environment.DIRECTORY_PICTURES)
     private val COUNTER = Regex(" \\(\\d+\\)$")
 
     private val executor = Executors.newFixedThreadPool(2)!!

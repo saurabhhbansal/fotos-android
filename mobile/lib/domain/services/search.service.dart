@@ -6,6 +6,7 @@ import 'package:immich_mobile/infrastructure/repositories/local_asset.repository
 import 'package:immich_mobile/infrastructure/repositories/search_api.repository.dart';
 import 'package:immich_mobile/models/search/search_filter.model.dart';
 import 'package:logging/logging.dart';
+import 'package:openapi/api.dart' show SearchSuggestionType;
 
 class SearchService {
   final _log = Logger("SearchService");
@@ -14,6 +15,22 @@ class SearchService {
   final LocalAssetRepository _localAssetRepository;
 
   SearchService(this._searchApiRepository, this._localAssetRepository);
+
+  /// What there is to filter by: the countries, states and cities of the photos, or their cameras
+  Future<List<String>> getSearchSuggestions(
+    SearchSuggestionType type, {
+    String? country,
+    String? make,
+    String? model,
+  }) async {
+    try {
+      return await _searchApiRepository.getSearchSuggestions(type, country: country, make: make, model: model) ??
+          const [];
+    } catch (error, stackTrace) {
+      _log.warning("The search suggestions could not be read", error, stackTrace);
+      return const [];
+    }
+  }
 
   Future<SearchResult?> search(SearchFilter filter, int page) async {
     try {

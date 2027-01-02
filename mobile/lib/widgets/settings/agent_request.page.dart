@@ -11,7 +11,6 @@ import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart'
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/services/cleanup.service.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
 import 'package:immich_mobile/widgets/settings/agent_activity.dart';
@@ -55,12 +54,7 @@ class _AgentRequestPageState extends ConsumerState<AgentRequestPage> {
     var removed = 0;
     if (local.isNotEmpty && mounted) {
       // only what Drime has just confirmed
-      removed = (await removeFromPhone(
-        context,
-        ref,
-        local,
-        smallCopies: _kind == 'free_up' && ref.read(settingsProvider).appConfig.cleanup.smallCopies,
-      )).deleted;
+      removed = (await removeFromPhone(context, ref, local)).deleted;
     }
     if (_kind == 'free_up') {
       return removed;

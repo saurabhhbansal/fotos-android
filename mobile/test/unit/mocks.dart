@@ -164,7 +164,6 @@ class ServiceMocks {
     when(asset.restoreTrash).thenAnswer((_) async {});
     when(asset.trash).thenAnswer((_) async {});
     when(asset.delete).thenAnswer((_) async {});
-    when(asset.applyEdits).thenAnswer((_) async {});
     when(asset.deleteLocal).thenAnswer((_) async => 0);
     when(asset.getFiles).thenAnswer(
       (call) async => [
@@ -327,9 +326,6 @@ extension type const AssetServiceStub(MockAssetService service) implements Stub<
   Future<void> Function() get delete =>
       () => service.delete(any());
 
-  Future<void> Function() get applyEdits =>
-      () => service.applyEdits(any(), any());
-
   Future<int> Function() get deleteLocal =>
       () => service.deleteLocal(any(), trash: any(named: 'trash'));
 
@@ -362,7 +358,6 @@ extension type const CleanupServiceStub(MockCleanupService service) implements S
         progress: any(named: 'progress'),
         isCancelled: any(named: 'isCancelled'),
         trash: any(named: 'trash'),
-        smallCopies: any(named: 'smallCopies'),
       );
 
   Future<Set<String>> Function() get hideSmallCopies =>

@@ -46,7 +46,7 @@ void main() {
     final result = await sut.save(user.id, photos, progress: steps.add);
 
     expect(result, (saved: 1, already: 2, failed: 1));
-    expect(stored, [('new', taken.millisecondsSinceEpoch, 'Fotos')]);
+    expect(stored, [('new', taken.millisecondsSinceEpoch, 'DCIM/Fotos')]);
     expect(steps, [0, 1, 2, 3]);
     expect(parts.listSync(recursive: true).whereType<File>(), isEmpty);
   });

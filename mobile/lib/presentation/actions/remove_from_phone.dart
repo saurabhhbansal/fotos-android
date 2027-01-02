@@ -12,7 +12,6 @@ Future<({int deleted, int kept})> removeFromPhone(
   List<String> localIds, {
   Map<String, String> uploaded = const {},
   bool trash = true,
-  bool smallCopies = false,
 }) async {
   final service = ref.read(cleanupServiceProvider);
 
@@ -24,7 +23,6 @@ Future<({int deleted, int kept})> removeFromPhone(
       localIds,
       uploaded: uploaded,
       trash: trash,
-      smallCopies: smallCopies,
       progress: (count, _) => progress(count),
       isCancelled: isCancelled,
     ),
