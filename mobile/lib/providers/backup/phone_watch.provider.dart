@@ -8,6 +8,7 @@ import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/providers/app_life_cycle.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/restore.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
@@ -94,6 +95,18 @@ class PhoneWatch implements PhoneEvents {
     }
   }
 
+  /// Hidden photos that are still on this phone may have waited for Wi-Fi.
+  void _finishHiding() {
+    unawaited(
+      _ref.read(hideFinisherProvider.future).then((finisher) => finisher?.resume()).catchError((
+        Object error,
+        StackTrace stack,
+      ) {
+        _log.warning('Hidden photos could not leave the phone', error, stack);
+      }),
+    );
+  }
+
   static bool _letsMore(BackupConfig? before, BackupConfig now) =>
       before != null &&
       (before.requireCharging && !now.requireCharging ||
@@ -134,6 +147,7 @@ class PhoneWatch implements PhoneEvents {
     }
     if (change != .photos) {
       _sendShared();
+      _finishHiding();
       goOn();
     } else {
       _reading?.cancel();

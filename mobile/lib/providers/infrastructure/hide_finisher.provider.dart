@@ -87,16 +87,16 @@ class _Phone implements HidePlace {
   }
 
   @override
-  Future<Map<String, String>> send(Map<String, String?> files, {Set<String>? wait}) async {
-    final lets = wait == null ? null : await _gate.letter();
+  Future<Map<String, String>> send(Map<String, String?> files, {required Set<String> wait}) async {
+    final lets = await _gate.letter();
     final assets = <LocalAsset>[];
     for (final id in files.keys) {
       final asset = await _assets.getLocalAsset(id);
       if (asset == null) {
         continue;
       }
-      if (lets != null && !lets(asset)) {
-        wait!.add(id);
+      if (!lets(asset)) {
+        wait.add(id);
       } else {
         assets.add(asset);
       }
@@ -107,7 +107,11 @@ class _Phone implements HidePlace {
     await _upload.uploadManual(
       assets,
       instead: {for (final MapEntry(:key, :value) in files.entries) key: ?value},
-      callbacks: UploadCallbacks(onSuccess: (id, remoteId) => sent[id] = remoteId, onError: (id, _) => sent.remove(id)),
+      callbacks: UploadCallbacks(
+        onSuccess: (id, remoteId) => sent[id] = remoteId,
+        onError: (id, _) => sent.remove(id),
+        onWait: wait.add,
+      ),
     );
     return sent;
   }
