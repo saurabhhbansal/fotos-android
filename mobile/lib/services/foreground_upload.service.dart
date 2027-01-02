@@ -9,13 +9,10 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart' hide As
 import 'package:immich_mobile/domain/models/backup_rules.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
-import 'package:immich_mobile/extensions/network_capability_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart';
-import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
-import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/platform/native_sync_api.g.dart';
 import 'package:immich_mobile/providers/backup/photo_access.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
@@ -24,6 +21,7 @@ import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/storage.provider.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
 import 'package:immich_mobile/repositories/upload.repository.dart';
+import 'package:immich_mobile/services/backup_gate.dart';
 import 'package:logging/logging.dart';
 import 'package:openapi/api.dart';
 import 'package:path/path.dart' as p;
@@ -39,11 +37,25 @@ class UploadCallbacks {
   final void Function(String localId, String remoteId)? onSuccess;
   final void Function(String id, String errorMessage)? onError;
 
+  /// It is not sent now, and nothing is wrong with it
+  final void Function(String id)? onWait;
+
+  /// The rest of the run would fail as well: Drime is full, or something else is wrong for all
+  final void Function(BackupFailure failure, int? status)? onEnd;
+
   /// It turned out that there is nothing to send
   final void Function(String id)? onSkip;
   final void Function(String id, double progress)? onICloudProgress;
 
-  const UploadCallbacks({this.onProgress, this.onSuccess, this.onError, this.onSkip, this.onICloudProgress});
+  const UploadCallbacks({
+    this.onProgress,
+    this.onSuccess,
+    this.onError,
+    this.onWait,
+    this.onEnd,
+    this.onSkip,
+    this.onICloudProgress,
+  });
 }
 
 final foregroundUploadServiceProvider = Provider((ref) {
@@ -54,7 +66,7 @@ final foregroundUploadServiceProvider = Provider((ref) {
     ref.watch(uploadRepositoryProvider),
     ref.watch(storageRepositoryProvider),
     ref.watch(driftProvider).backupRepository,
-    ref.watch(connectivityApiProvider),
+    ref.watch(backupGateProvider),
     ref.watch(assetMediaRepositoryProvider),
     ref.watch(assetServiceProvider),
     isUnsure: ref.watch(scopeCheckProvider),
@@ -78,7 +90,7 @@ class ForegroundUploadService {
     this._uploadRepository,
     this._storageRepository,
     this._backupRepository,
-    this._connectivityApi,
+    this._gate,
     this._assetMediaRepository,
     this._assetService, {
     this._isUnsure = _sure,
@@ -96,7 +108,7 @@ class ForegroundUploadService {
   final UploadRepository _uploadRepository;
   final StorageRepository _storageRepository;
   final BackupRepository _backupRepository;
-  final ConnectivityApi _connectivityApi;
+  final BackupGate _gate;
   final AssetMediaRepository _assetMediaRepository;
   final AssetService _assetService;
   final Logger _logger = Logger('ForegroundUploadService');
@@ -131,11 +143,10 @@ class ForegroundUploadService {
       return true;
     }
 
-    final networkCapabilities = await _connectivityApi.getCapabilities();
-    _logger.info('Network capabilities: $networkCapabilities');
     await _storageRepository.clearCache();
 
     final tried = <String>{};
+    final waiting = <String>{};
     final row = <BackupIssueKind>[];
     var hasEnded = false;
     var isUnfinished = false;
@@ -144,11 +155,19 @@ class ForegroundUploadService {
     bool shouldStop() => hasEnded || generation != _generation || cancelToken.isCompleted || isOver();
 
     Future<void> process(LocalAsset candidate) async {
-      tried.add(candidate.id);
-      if (requiresWiFi(candidate) && !(await _connectivityApi.getCapabilities()).isUnmetered) {
-        _logger.info('${candidate.id} waits for Wi-Fi');
+      if (await _gate.waitsFor() case final wait?) {
+        if (!hasEnded) {
+          _logger.info('The run ends, the backup waits: ${wait.name}');
+        }
+        hasEnded = true;
+        isUnfinished |= wait != .paused;
         return;
       }
+      if (!await _gate.lets(candidate)) {
+        waiting.add(candidate.id);
+        return;
+      }
+      tried.add(candidate.id);
 
       final (asset, unread) = await _read(candidate, userId, shouldStop);
       if (asset == null && unread == null) {
@@ -162,7 +181,14 @@ class ForegroundUploadService {
       }
       final outcome = asset == null
           ? (failure: unread, isCancelled: false, status: null)
-          : await uploadSingleAsset(asset, cancelToken, callbacks: callbacks);
+          : await _uploadWhileAllowed(asset, cancelToken, callbacks);
+      if (outcome == null) {
+        _logger.info('${candidate.id} was stopped, it waits for Wi-Fi');
+        tried.remove(candidate.id);
+        waiting.add(candidate.id);
+        callbacks.onWait?.call(candidate.id);
+        return;
+      }
       if (asset == null) {
         callbacks.onError?.call(candidate.id, unread!.reason);
       }
@@ -178,8 +204,18 @@ class ForegroundUploadService {
         await _backupRepository.clearIssue(candidate.id);
         return;
       }
+      if (failure.kind == .network && await _gate.waitsFor() == .connection) {
+        // nothing is wrong with the photo
+        hasEnded = true;
+        isUnfinished = true;
+        callbacks.onWait?.call(candidate.id);
+        return;
+      }
       await _backupRepository.addIssue(candidate.id, failure.kind, failure.reason);
       if (_endsAll(outcome.status)) {
+        if (!hasEnded) {
+          callbacks.onEnd?.call(failure, outcome.status);
+        }
         hasEnded = true;
         return;
       }
@@ -190,6 +226,9 @@ class ForegroundUploadService {
       row.add(failure.kind);
       if (BackupRules.endsRun(failure.kind, inARow: row.length)) {
         _logger.warning('The run ends: ${row.length} failures in a row (${failure.kind.name})');
+        if (!hasEnded) {
+          callbacks.onEnd?.call(failure, outcome.status);
+        }
         hasEnded = true;
         isUnfinished = true;
       }
@@ -199,9 +238,12 @@ class ForegroundUploadService {
     while (!shouldStop()) {
       final issues = await _backupRepository.getIssues();
       final now = DateTime.now();
+      final lets = await _gate.letter();
       final candidates = [
         for (final asset in await _backupRepository.getCandidates(userId, onlyHashed: false))
-          if (!tried.contains(asset.id) && ((isAsked?.call() ?? false) || (issues[asset.id]?.isDue(now) ?? true)))
+          if (!tried.contains(asset.id) &&
+              (!waiting.contains(asset.id) || lets(asset)) &&
+              ((isAsked?.call() ?? false) || (issues[asset.id]?.isDue(now) ?? true)))
             asset,
       ];
       if (candidates.isEmpty) {
@@ -216,6 +258,34 @@ class ForegroundUploadService {
       );
     }
     return !isUnfinished && !cancelToken.isCompleted && !isOver();
+  }
+
+  /// How often the network is looked at while a file is being sent
+  static const _lookAtNetwork = Duration(seconds: 2);
+
+  /// Sends it, but stops when the network it may use is gone: its next part must not go over mobile data. null then.
+  Future<UploadOutcome?> _uploadWhileAllowed(
+    LocalAsset asset,
+    Completer<void> cancelToken,
+    UploadCallbacks callbacks,
+  ) async {
+    final token = Completer<void>();
+    var isHeld = false;
+    final watch = Timer.periodic(_lookAtNetwork, (_) async {
+      if (cancelToken.isCompleted) {
+        token.tryComplete();
+      } else if (!token.isCompleted && !await _gate.lets(asset)) {
+        isHeld = true;
+        token.tryComplete();
+      }
+    });
+    unawaited(cancelToken.future.then((_) => token.tryComplete()));
+    try {
+      final outcome = await uploadSingleAsset(asset, token, callbacks: callbacks);
+      return outcome.isCancelled && isHeld && !cancelToken.isCompleted ? null : outcome;
+    } finally {
+      watch.cancel();
+    }
   }
 
   /// The photo with the SHA-256 of its content. A file that was not read yet is read now, by itself, so that a large one
@@ -245,7 +315,7 @@ class ForegroundUploadService {
   }
 
   /// Drime is full, or it no longer knows this sign-in: the next file would fail as well.
-  static bool _endsAll(int? status) => const [507, 401, DrimeException.folderIsGone].contains(status);
+  static bool _endsAll(int? status) => const [DrimeException.isFull, 401, DrimeException.folderIsGone].contains(status);
 
   /// Manually upload picked local assets. [instead]: photo → its hidden item in Drime, which turned out not to hold this
   /// file. These are sent although the app knows them as backed up.
@@ -272,41 +342,6 @@ class ForegroundUploadService {
           await _backupRepository.addIssue(asset.id, failure.kind, failure.reason);
         } else if (!outcome.isCancelled) {
           await _backupRepository.clearIssue(asset.id);
-        }
-      },
-    );
-  }
-
-  /// Upload files from shared intent
-  Future<void> uploadShareIntent(
-    List<File> files, {
-    Completer<void>? cancelToken,
-    void Function(String fileId, int bytes, int totalBytes)? onProgress,
-    void Function(String fileId, String remoteAssetId)? onSuccess,
-    void Function(String fileId, String errorMessage)? onError,
-  }) async {
-    if (files.isEmpty) {
-      return;
-    }
-    await _storageRepository.clearCache();
-    await _executeWithWorkerPool<File>(
-      items: files,
-      shouldStop: () => cancelToken?.isCompleted ?? false,
-      processItem: (file) async {
-        final fileId = p.hash(file.path).toString();
-
-        final result = await _uploadSingleFile(
-          file,
-          fileId: fileId,
-          cancelToken: cancelToken,
-          onProgress: (bytes, totalBytes) => onProgress?.call(fileId, bytes, totalBytes),
-        );
-
-        if (result.isSuccess) {
-          onSuccess?.call(fileId, result.remoteAssetId!);
-        } else if (!result.isCancelled && result.errorMessage != null) {
-          _logger.warning("Error(${result.statusCode}) uploading $fileId", result.error ?? result.errorMessage);
-          onError?.call(fileId, result.errorMessage!);
         }
       },
     );
@@ -440,6 +475,7 @@ class ForegroundUploadService {
         return failed(.file, t.unsupported_file_type(file: originalFileName, type: extension));
       }
 
+      final previous = instead == null ? await _assetService.getPreviousVersion(asset.id) : null;
       final place = await _placeOf(entity);
       final fields = {
         'fileCreatedAt': asset.createdAt.toUtc().toIso8601String(),
@@ -447,6 +483,8 @@ class ForegroundUploadService {
         'isFavorite': asset.isFavorite.toString(),
         'duration': (asset.durationMs ?? 0).toString(),
         'album': ?await _backupRepository.getAlbumFolder(asset.id),
+        'editOf': ?previous?.id,
+        if (previous != null) 'isPreviousUsed': '${previous.isUsed}',
         'latitude': ?place?.latitude.toString(),
         'longitude': ?place?.longitude.toString(),
         'width': ?asset.width?.toString(),
@@ -512,7 +550,7 @@ class ForegroundUploadService {
       );
 
       if (result.isSuccess && result.remoteAssetId != null) {
-        await _handleUploadSuccess(asset, result.remoteAssetId!, callbacks);
+        await _handleUploadSuccess(asset, result.remoteAssetId!, callbacks, isStacked: previous != null);
       } else if (result.isCancelled) {
         return (failure: null, isCancelled: true, status: null);
       } else if (result.errorMessage != null) {
@@ -555,56 +593,21 @@ class ForegroundUploadService {
     }
   }
 
-  Future<void> _handleUploadSuccess(LocalAsset asset, String remoteId, UploadCallbacks callbacks) async {
+  Future<void> _handleUploadSuccess(
+    LocalAsset asset,
+    String remoteId,
+    UploadCallbacks callbacks, {
+    bool isStacked = false,
+  }) async {
     callbacks.onSuccess?.call(asset.localId!, remoteId);
     try {
-      await _assetService.stackEditedUpload(asset.localId!, remoteId, asset.checksum);
+      await _assetService.stackEditedUpload(asset.localId!, remoteId, asset.checksum, isStacked: isStacked);
     } catch (error) {
       _logger.warning("Failed to stack the upload of ${asset.localId}: $error");
     }
   }
+}
 
-  Future<UploadResult> _uploadSingleFile(
-    File file, {
-    required String fileId,
-    required Completer<void>? cancelToken,
-    void Function(int bytes, int totalBytes)? onProgress,
-  }) async {
-    try {
-      // ignore: avoid_slow_async_io
-      final stats = await file.stat();
-      final fileCreatedAt = stats.changed;
-      final fileModifiedAt = stats.modified;
-      final filename = p.basename(file.path);
-
-      final fields = {
-        'fileCreatedAt': fileCreatedAt.toUtc().toIso8601String(),
-        'fileModifiedAt': fileModifiedAt.toUtc().toIso8601String(),
-        'isFavorite': 'false',
-        'duration': '0',
-      };
-
-      return await _uploadRepository.uploadFile(
-        file: file,
-        originalFileName: filename,
-        fields: fields,
-        cancelToken: cancelToken,
-        onProgress: onProgress,
-        logContext: 'shareIntent[$fileId]',
-      );
-    } catch (e) {
-      return UploadResult.error(errorMessage: e.toString());
-    }
-  }
-
-  static bool requiresWiFi(LocalAsset asset) {
-    final backup = SettingsRepository.instance.appConfig.backup;
-    if (asset.isVideo && backup.useCellularForVideos) {
-      return false;
-    }
-    if (!asset.isVideo && backup.useCellularForPhotos) {
-      return false;
-    }
-    return true;
-  }
+extension on Completer<void> {
+  void tryComplete() => isCompleted ? null : complete();
 }

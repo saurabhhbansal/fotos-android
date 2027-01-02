@@ -19,6 +19,7 @@ import 'package:immich_mobile/domain/models/timeline.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/infrastructure/repositories/map.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/timeline.repository.drift.dart';
+import 'package:immich_mobile/utils/datetime_helpers.dart';
 import 'package:intl/intl.dart';
 import 'package:stream_transform/stream_transform.dart';
 
@@ -63,6 +64,27 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
           _db.isLocalAssetInTimeline(lae) &
           (filter == .all ? const Constant(true) : _fitsLocal(lae, filter)) &
           (hidesScreenshots ? _fitsLocal(lae, .screenshots).not() : const Constant(true)),
+    );
+  }
+
+  /// What All Photos shows of one day
+  TimelineQuery day(List<String> userIds, DateTime day, {TimelineFilter filter = .all, bool showScreenshots = true}) {
+    final date = timelineGroupDate(day);
+    return _merged(
+      userIds,
+      .day,
+      remoteFilter: (rae, stack) =>
+          rae.groupDate.equals(date) &
+          _db.isRemoteAssetInTimeline(rae) &
+          _isTopOfStack(rae, stack) &
+          (filter == .all ? const Constant(true) : _fitsRemote(rae, filter)) &
+          (showScreenshots ? const Constant(true) : _fitsRemote(rae, .screenshots).not()),
+      localFilter: (lae) =>
+          lae.groupDate.equals(date) &
+          _db.isLocalAssetInTimeline(lae) &
+          (filter == .all ? const Constant(true) : _fitsLocal(lae, filter)) &
+          (showScreenshots ? const Constant(true) : _fitsLocal(lae, .screenshots).not()),
+      origin: .category,
     );
   }
 

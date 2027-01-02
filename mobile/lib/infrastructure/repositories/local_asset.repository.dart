@@ -15,6 +15,7 @@ import 'package:immich_mobile/data/db/main/table/local/phone_detail.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/utils/same_photo.dart';
+import 'package:immich_mobile/infrastructure/repositories/freed_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.drift.dart';
 import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 
@@ -553,6 +554,7 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
   Future<List<List<PhoneCopy>>> getCopies() async {
     final local = _db.localAssetEntity;
     final other = _db.alias(local, 'other');
+    final isInBackup = _db.backupRepository.isInBackup;
     final query =
         local.select().join([
             leftOuterJoin(_db.localAlbumAssetEntity, _db.localAlbumAssetEntity.assetId.equalsExp(local.id)),
@@ -577,19 +579,22 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
                   _db.hiddenHereEntity.selectOnly()..addColumns([_db.hiddenHereEntity.checksum]),
                 ),
           )
+          ..addColumns([isInBackup])
           ..orderBy([OrderingTerm.desc(local.createdAt), OrderingTerm.asc(local.id)]);
+    final backedUp = <String>{};
     final groups = <String, Map<String, LocalAsset>>{};
     final folders = <String, List<LocalAlbumEntityData>>{};
     for (final row in await query.get()) {
       final asset = row.readTable(local).toDto();
       (groups[asset.checksum!] ??= {})[asset.id] = asset;
+      if (row.read(isInBackup) ?? false) {
+        backedUp.add(asset.id);
+      }
       final folder = row.readTableOrNull(_db.localAlbumEntity);
       if (folder != null) {
         (folders[asset.id] ??= []).add(folder);
       }
     }
-    bool has(String id, BackupSelection selection) =>
-        folders[id]?.any((folder) => folder.backupSelection == selection) ?? false;
     return [
       for (final group in groups.values)
         [
@@ -597,7 +602,7 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
             (
               asset: asset,
               folders: [for (final folder in folders[asset.id] ?? const <LocalAlbumEntityData>[]) folder.name],
-              isBackedUp: has(asset.id, BackupSelection.selected) && !has(asset.id, BackupSelection.excluded),
+              isBackedUp: backedUp.contains(asset.id),
             ),
         ],
     ];
@@ -658,6 +663,21 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
           whereClause & _db.localAssetEntity.isFavorite.equals(false) & _db.remoteAssetEntity.isFavorite.equals(false);
     }
 
+    // what came back from Drime, or was changed since, just now
+    final (kept, local) = (_db.keptAssetEntity, _db.localAssetEntity);
+    final since = DateTime.now().subtract(FreedAssetRepository.rest);
+    whereClause =
+        whereClause &
+        notExistsQuery(
+          kept.selectOnly()
+            ..addColumns([kept.checksum])
+            ..where(
+              kept.accountId.equals(userId) &
+                  (kept.checksum.equalsExp(local.checksum) | kept.checksum.equalsExp(local.previousChecksum)) &
+                  (kept.keptAt.isBiggerThanValue(since) | local.updatedAt.isBiggerThanValue(since)),
+            ),
+        );
+
     query.where(whereClause);
 
     final rows = await query.get();
@@ -704,6 +724,18 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
       ..limit(1);
 
     return query.map((row) => row.read(_db.remoteAssetEntity.id)).getSingleOrNull();
+  }
+
+  /// Whether another photo of this phone still is what this one was before it was edited
+  Future<bool> isPreviousUsed(String id) async {
+    final local = _db.localAssetEntity;
+    final other = _db.alias(local, 'other');
+    final query = local.selectOnly()
+      ..addColumns([local.id])
+      ..join([innerJoin(other, other.checksum.equalsExp(local.previousChecksum) & other.id.equalsExp(local.id).not())])
+      ..where(local.id.equals(id))
+      ..limit(1);
+    return await query.getSingleOrNull() != null;
   }
 
   Future<void> updatePreviousChecksum(String id, String checksum) async {

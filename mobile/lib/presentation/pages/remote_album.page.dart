@@ -21,6 +21,7 @@ import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/current_album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/remote_album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
+import 'package:immich_mobile/providers/library_arrangement.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/providers/shared_albums.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
@@ -46,6 +47,8 @@ class _RemoteAlbumPageState extends ConsumerState<RemoteAlbumPage> {
   void initState() {
     super.initState();
     _album = widget.album;
+    final library = ref.read(libraryArrangementProvider.notifier);
+    unawaited(Future.microtask(() => library.noteOpened(_album.id)));
     if (SharedAlbums.isId(_album.id)) {
       unawaited(refreshSharedAlbums(ref));
     }

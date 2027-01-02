@@ -17,6 +17,14 @@ class _Place implements RestorePlace {
   final downloads = <String>[];
   final dropped = <String>[];
   final damaged = <String>{};
+  final taken = <String>{};
+
+  /// Checksums of what came back, by name
+  final back = <String, String>{};
+
+  /// Downloads that break off half-way, once
+  final breaking = <String>{};
+  final resumed = <String>[];
 
   /// Android hands out something else than it was given
   var isSpoiling = false;
@@ -26,7 +34,14 @@ class _Place implements RestorePlace {
   var isOnline = true;
   Completer<void>? hold;
 
-  String add(String name, List<int> data, {String device = 'Galaxy S25', int day = 1, bool isHashed = true}) {
+  String add(
+    String name,
+    List<int> data, {
+    String device = 'Galaxy S25',
+    int day = 1,
+    bool isHashed = true,
+    String? album,
+  }) {
     final id = 'item-${items.length}';
     files[id] = data;
     items.add((
@@ -36,6 +51,8 @@ class _Place implements RestorePlace {
       size: data.length,
       taken: DateTime(2026, 1, day),
       sha256: isHashed ? '${sha256.convert(data)}' : null,
+      isEdited: false,
+      album: album,
     ));
     return id;
   }
@@ -63,24 +80,42 @@ class _Place implements RestorePlace {
   Future<String?> hash(String localId) async => phone[localId] == null || isUnreadable ? null : _hash(phone[localId]!);
 
   @override
-  Future<void> download(String id, File file) async {
+  Future<Set<String>> originalsTaken() async => taken;
+
+  @override
+  Future<void> download(String id, File file, {required bool resume}) async {
     downloads.add(id);
     await hold?.future;
     if (!isOnline) {
       throw const SocketException('gone');
     }
-    await file.writeAsBytes(damaged.contains(id) ? [...files[id]!.skip(1), 0] : files[id]!);
+    final data = damaged.contains(id) ? [...files[id]!.skip(1), 0] : files[id]!;
+    if (breaking.remove(id)) {
+      await file.writeAsBytes(data.sublist(0, data.length ~/ 2));
+      // (the connection is what broke)
+      isOnline = false;
+      throw const SocketException('gone');
+    }
+    final before = resume && file.existsSync() ? file.lengthSync() : 0;
+    if (before > 0) {
+      resumed.add(id);
+    }
+    await file.writeAsBytes(data.sublist(before), mode: before > 0 ? FileMode.append : FileMode.write);
   }
 
   @override
-  Future<String?> save(File file, String name, DateTime taken) async {
+  Future<String?> save(File file, RestoreItem item) async {
     final id = '${Random().nextInt(1 << 30)}';
     phone[id] = [...await file.readAsBytes(), if (isSpoiling) 0];
     return id;
   }
 
   @override
-  Future<void> dropSmallCopy(String id) async => dropped.add(items.singleWhere((item) => item.id == id).name);
+  Future<void> cameBack(RestoreItem item, String localId, String checksum) async {
+    dropped.add(item.name);
+    back[item.name] = checksum;
+  }
+
   @override
   Future<bool> has(String localId) async => phone.containsKey(localId);
   @override
@@ -246,6 +281,79 @@ void main() {
     place.isOnline = true;
     await restore.kick();
     expect((restore.state.done, restore.state.isActive), (1, false));
+  });
+
+  test('what this app took off the phone comes back without choosing a folder, and only that', () async {
+    place.taken.add(place.add('freed.jpg', [1]));
+    place.add('deleted by hand.jpg', [2]);
+    place.add('other.jpg', [3], device: 'iPhone');
+
+    final overview = await restore.overview();
+    expect(overview.freed, (count: 1, bytes: 1));
+    expect(overview.knowsFreed, isTrue);
+    expect(overview.devices, {'Galaxy S25': (count: 1, bytes: 1), 'iPhone': (count: 1, bytes: 1)});
+
+    await restore.start({}, withFreed: false);
+    expect(place.phone, isEmpty);
+
+    await restore.start({});
+    expect(place.phone.values, [
+      [1],
+    ]);
+    expect(place.back, {
+      'freed.jpg': _Place._hash([1]),
+    });
+  });
+
+  test('what could not be restored is said also after the run, and can be tried again', () async {
+    final id = place.add('a.jpg', [1, 2, 3]);
+    place.damaged.add(id);
+    await restore.start({'Galaxy S25'});
+    expect(restore.state.isActive, isFalse);
+    expect(restore.state.problems, {id});
+
+    restore = open();
+    expect((await restore.overview()).problems, 1);
+
+    place.damaged.clear();
+    await restore.retry();
+    expect((restore.state.done, place.phone.length), (1, 1));
+    expect(restore.state.problems, isEmpty);
+  });
+
+  test('Download brings just what is asked for, whatever the restore is set to', () async {
+    final asked = place.add('a.jpg', [1]);
+    place.add('b.jpg', [2]);
+    final steps = <(int, int)>[];
+
+    expect(await restore.bring({asked, 'not in Drime'}, progress: (done, total) => steps.add((done, total))), (
+      saved: 1,
+      failed: 1,
+      isShort: false,
+    ));
+    expect(place.downloads, [asked]);
+    expect(steps.last, (2, 2));
+    expect(restore.state.isActive, isFalse);
+  });
+
+  test('Download loads nothing that does not fit', () async {
+    place.free = RestoreRules.downloadMargin + 1;
+    final id = place.add('a.jpg', [1]);
+    expect(await restore.bring({id}), (saved: 0, failed: 0, isShort: true));
+    expect(place.downloads, isEmpty);
+  });
+
+  test('a large file goes on where it broke off', () async {
+    final data = List<int>.filled(RestoreRules.resumeFrom, 1);
+    final id = place.add('film.mp4', data);
+    place.breaking.add(id);
+    await restore.start({'Galaxy S25'});
+    expect(restore.waitsFor, RestoreWait.connection);
+
+    place.isOnline = true;
+    await restore.kick();
+    expect(place.resumed, [id]);
+    expect((restore.state.done, place.phone.values.single.length), (1, data.length));
   });
 
   test('a pause ends after what is on its way', () async {

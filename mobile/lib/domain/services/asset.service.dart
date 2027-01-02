@@ -380,13 +380,20 @@ class AssetService {
     return _apiRepository.getAssetTags(assetId);
   }
 
-  Future<void> stackEditedUpload(String localId, String remoteId, String? checksum) async {
+  /// What Drime has of a photo that was edited on this phone since, and whether another photo is still the same as that
+  Future<({String id, bool isUsed})?> getPreviousVersion(String localId) async {
+    final id = await _localRepository.getPreviousRemoteId(localId);
+    return id == null ? null : (id: id, isUsed: await _localRepository.isPreviousUsed(localId));
+  }
+
+  /// [isStacked]: it took the place of the version before already
+  Future<void> stackEditedUpload(String localId, String remoteId, String? checksum, {bool isStacked = false}) async {
     // a manual upload of an asset that was never hashed has no checksum yet, so we need to fetch it from the server
     final uploadedChecksum = checksum ?? await _apiRepository.getChecksum(remoteId);
     try {
       // previous_checksum still points at the version the server had before this upload
       final previousId = await _localRepository.getPreviousRemoteId(localId);
-      if (previousId != null && previousId != remoteId) {
+      if (!isStacked && previousId != null && previousId != remoteId) {
         await _apiRepository.stack([remoteId, previousId]);
       }
     } finally {

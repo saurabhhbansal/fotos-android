@@ -54,6 +54,93 @@ extension _Edits on DrimeServer {
     return DrimeServer._reply(request, {'recipe': _editOf(entry)?.recipe?.toJson(), 'isUnknown': isUnknown()});
   }
 
+  // Photos that another app changed in place on this phone
+
+  static const _original = 'original';
+  static const _lastEdit = 'edit';
+
+  DrimeSet? _stackWith(int entry) =>
+      _notes.sets(DrimeNotes.stacks).where((stack) => library.membersOf(stack).contains(entry)).firstOrNull;
+
+  /// The version Drime has of a photo that was changed since. One that is hidden or was deleted has nothing to do with it.
+  DrimeItem? _before(int? id) {
+    final item = id == null ? null : library.item(id);
+    return item != null && _isOpen(item) ? item : null;
+  }
+
+  /// An edited photo is named after the first version of it (`BackupEngine.editedName` of the iPhone app).
+  String _nameAfter(DrimeItem? before, String name) {
+    if (before == null) {
+      return name;
+    }
+    final original = switch (_stackWith(before.entry.id)?[_original]) {
+      final num id => library.item(id.toInt()),
+      _ => null,
+    };
+    final dot = name.lastIndexOf('.');
+    return DrimeLibrary.editedName((original ?? before).entry.name, dot < 0 ? 'jpg' : name.substring(dot + 1));
+  }
+
+  /// [entry] is what the photo looks like now: it is shown instead of the version [before], with its caption, favorite and
+  /// albums. The first version always stays. The last edit goes to Drime's trash, as in the iPhone app (`backupEdit`),
+  /// unless another photo needs it ([isNeeded]) or another device may show it.
+  Future<void> _takePlace(DrimeEntry entry, DrimeItem before, {required bool isNeeded}) async {
+    final old = before.entry;
+    if (entry.id == old.id || entry.fileHash != null && entry.fileHash == old.fileHash) {
+      return;
+    }
+    var stack = _stackWith(old.id);
+    final original = (stack?[_original] as num?)?.toInt() ?? old.id;
+    final last = switch (stack?[_lastEdit]) {
+      final num id => library.item(id.toInt()),
+      _ => null,
+    };
+    final isBack = entry.id == original;
+    final goes =
+        !isBack &&
+        !isNeeded &&
+        last != null &&
+        !last.isTrashed &&
+        last.entry.id != entry.id &&
+        last.entry.id != original &&
+        library.devices.others.isEmpty &&
+        entry.fileHash != null &&
+        (await library.stillHolds({entry.id: entry.fileHash!})).contains(entry.id);
+    await library.edit((now) {
+      stack = _stackWith(old.id) ?? _notes.create(DrimeNotes.stacks, now);
+      final id = stack!.id;
+      for (final other in _notes.sets(DrimeNotes.stacks)) {
+        if (other.id != id && library.membersOf(other).contains(entry.id)) {
+          library.setMember(DrimeNotes.stacks, other.id, entry.id, false, now);
+        }
+      }
+      for (final member in {original, old.id, entry.id}) {
+        library.setMember(DrimeNotes.stacks, id, member, true, now);
+      }
+      if (goes) {
+        library.setMember(DrimeNotes.stacks, id, last.entry.id, false, now);
+      }
+      _notes.setField(DrimeNotes.stacks, id, 'cover', entry.id, now);
+      _notes.setField(DrimeNotes.stacks, id, _original, original, now);
+      _notes.setField(DrimeNotes.stacks, id, _lastEdit, isBack ? last?.entry.id : entry.id, now);
+      for (final field in const ['favorite', 'description', 'rating', 'taken', 'place']) {
+        if (_notes.timeOf(old, field) != null) {
+          _notes.setPhoto(entry, field, _notes.photo(old, field), now);
+        }
+      }
+      for (final album in _notes.sets(DrimeNotes.albums)) {
+        if (library.membersOf(album).contains(old.id)) {
+          library.setMember(DrimeNotes.albums, album.id, entry.id, true, now);
+          library.setMember(DrimeNotes.albums, album.id, old.id, false, now);
+        }
+      }
+    });
+    if (goes) {
+      await library.trash([last.entry.id]);
+    }
+    _tellChange();
+  }
+
   /// What is not in Drime yet: edits made without a connection, and those of earlier versions, which kept the recipe only.
   Future<void> _sendEdits() async {
     if (_account == null) {
@@ -147,6 +234,7 @@ extension _Edits on DrimeServer {
             name: DrimeLibrary.editedName(entry.name),
             album: null,
             taken: library.takenOf(item),
+            isDated: true,
             latitude: place?.latitude,
             longitude: place?.longitude,
             width: size?.width,

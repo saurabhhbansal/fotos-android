@@ -50,12 +50,14 @@ class UploadRepository {
     return FileDownloader().allTasks(group: group);
   }
 
+  static int? _millis(String? date) => date == null ? null : DateTime.parse(date).millisecondsSinceEpoch;
+
   Future<void> start() {
     return FileDownloader().start();
   }
 
   /// Hands a file of this phone to the backup in Drime (`DrimeLibrary.backUp`), which reads it itself. [fields] may also
-  /// say its album, place, size and SHA-256.
+  /// say its album, place, size and SHA-256. Without `fileCreatedAt` the day is read from the file.
   Future<UploadResult> uploadFile({
     required File file,
     required String originalFileName,
@@ -73,12 +75,15 @@ class UploadRepository {
           'path': file.path,
           'name': originalFileName,
           'album': fields['album'],
-          'taken': DateTime.parse(fields['fileCreatedAt']!).millisecondsSinceEpoch,
+          'taken': _millis(fields['fileCreatedAt']),
+          if (fields['fileCreatedAt'] == null) 'modified': _millis(fields['fileModifiedAt']),
           for (final key in const ['latitude', 'longitude']) key: double.tryParse(fields[key] ?? ''),
           for (final key in const ['width', 'height']) key: int.tryParse(fields[key] ?? ''),
           'checksum': fields['checksum'],
           'localId': fields['localId'],
           'instead': ?fields['instead'],
+          'editOf': ?fields['editOf'],
+          if (fields['editOf'] != null) 'isPreviousUsed': fields['isPreviousUsed'] == 'true',
           'isFavorite': fields['isFavorite'] == 'true',
         },
         progress: onProgress,

@@ -14,11 +14,12 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/models/folder/recursive_folder.model.dart';
 import 'package:immich_mobile/models/folder/root_folder.model.dart';
 import 'package:immich_mobile/presentation/pages/category.page.dart';
+import 'package:immich_mobile/presentation/widgets/images/cover_tile.widget.dart';
 import 'package:immich_mobile/presentation/widgets/images/remote_image_provider.dart';
-import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
 import 'package:immich_mobile/providers/album_lists.provider.dart';
 import 'package:immich_mobile/providers/folder.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/categories.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/trips.provider.dart';
 import 'package:immich_mobile/providers/search/search_offers.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
@@ -183,8 +184,8 @@ class SearchStart extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final recent = ref.watch(recentSearchesProvider);
     final start = ref.watch(searchOffersProvider((query: '', words: ''))).valueOrNull ?? noOffers;
-    final viewed = ref.watch(recentCoverProvider(PhotoKind.recentlyViewed)).valueOrNull;
-    final shared = ref.watch(recentCoverProvider(PhotoKind.recentlyShared)).valueOrNull;
+    final viewed = ref.watch(kindCoverProvider(PhotoKind.recentlyViewed)).valueOrNull;
+    final shared = ref.watch(kindCoverProvider(PhotoKind.recentlyShared)).valueOrNull;
     final covers = ref.watch(searchCoversProvider([for (final search in recent) ?search.cover].join('\n'))).valueOrNull;
     List<SearchOffer> of(SearchOfferType type) => start.offers.where((offer) => offer.type == type).toList();
     final (people, cities, kinds) = (of(.person), of(.city), of(.kind));
@@ -210,7 +211,7 @@ class SearchStart extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
                 for (final search in recent)
-                  _RecentTile(
+                  CoverTile(
                     title: search.text,
                     cover: covers?[search.cover],
                     icon: Icons.search_rounded,
@@ -218,7 +219,7 @@ class SearchStart extends ConsumerWidget {
                   ),
                 for (final (kind, cover) in [(PhotoKind.recentlyViewed, viewed), (PhotoKind.recentlyShared, shared)])
                   if (cover != null)
-                    _RecentTile(
+                    CoverTile(
                       title: kind.title(context),
                       cover: cover,
                       icon: kind.icon,
@@ -330,43 +331,5 @@ class _Chips extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 16),
     child: Wrap(spacing: 8, children: chips),
-  );
-}
-
-class _RecentTile extends StatelessWidget {
-  final String title;
-  final BaseAsset? cover;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  const _RecentTile({required this.title, required this.cover, required this.icon, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    onTap: onTap,
-    child: Padding(
-      padding: const EdgeInsets.only(right: 10),
-      child: SizedBox(
-        width: 96,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
-              borderRadius: const BorderRadius.all(Radius.circular(16)),
-              child: SizedBox.square(
-                dimension: 96,
-                child: switch (cover) {
-                  final cover? => Thumbnail.fromAsset(asset: cover, size: const Size.square(288)),
-                  null => ColoredBox(color: context.colorScheme.surfaceContainerHighest, child: Icon(icon)),
-                },
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.textTheme.labelLarge),
-          ],
-        ),
-      ),
-    ),
   );
 }

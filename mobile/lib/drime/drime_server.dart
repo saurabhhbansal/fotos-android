@@ -118,7 +118,7 @@ class DrimeServer {
   final Map<String, Float32List> _sentences = {};
 
   /// What was looked at and shared here, by its kind, the latest first; read when it is needed
-  Map<PhotoKind, List<int>>? _recently;
+  Map<PhotoKind, List<String>>? _recently;
   Timer? _writingRecent;
 
   /// What the text on a picture says it is
@@ -157,6 +157,9 @@ class DrimeServer {
 
   /// The app has read the whole library at least once.
   bool get isSettled => _synced?.isNotEmpty ?? false;
+
+  /// Originals are being restored to the phone
+  bool isResting = false;
 
   File get _stateFile => File('${directory.path}/state.json');
 
@@ -391,6 +394,13 @@ class DrimeServer {
               library.hidden.setHash(hash, isHidden, now);
             }
           });
+        }
+        return _reply(request, const <String, Object?>{});
+      case 'POST /api/drime/rest':
+        // originals are coming back to the phone: looking at the photos rests meanwhile
+        isResting = (await _body(request))['on'] == true;
+        if (!isResting) {
+          unawaited(_smart?.run());
         }
         return _reply(request, const <String, Object?>{});
       case 'POST /api/drime/hidden-picture':
@@ -1548,26 +1558,41 @@ class DrimeServer {
     line(const {});
     final waiting = Timer.periodic(heartbeat, (_) => line(const {}));
     try {
+      final taken = body['taken'] as int?;
+      // a file that another app shared: what is known about it is in the file
+      final read = taken == null ? await DrimeDetailsStore.readFile(file) : null;
+      final before = _before(_entryId('${body['editOf']}'));
       final entry = await library.backUp(
         (
           file: file,
-          name: body['name'] as String,
+          name: _nameAfter(before, body['name'] as String),
           album: body['album'] as String?,
-          taken: DateTime.fromMillisecondsSinceEpoch(body['taken'] as int, isUtc: true),
-          latitude: (body['latitude'] as num?)?.toDouble(),
-          longitude: (body['longitude'] as num?)?.toDouble(),
-          width: body['width'] as int?,
-          height: body['height'] as int?,
+          taken:
+              read?.taken ??
+              DateTime.fromMillisecondsSinceEpoch(
+                taken ?? body['modified'] as int? ?? file.lastModifiedSync().millisecondsSinceEpoch,
+                isUtc: true,
+              ),
+          isDated: taken != null || read?.taken != null,
+          latitude: (body['latitude'] as num?)?.toDouble() ?? read?.latitude,
+          longitude: (body['longitude'] as num?)?.toDouble() ?? read?.longitude,
+          width: body['width'] as int? ?? read?.width,
+          height: body['height'] as int? ?? read?.height,
           checksum: body['checksum'] as String?,
         ),
         progress: (sent, total) {
           if (_cancelled.contains(job)) {
-            throw const DrimeException(499, 'Cancelled.');
+            throw const DrimeException(DrimeException.cancelled, 'Cancelled.');
           }
           line({'sent': sent, 'total': total});
         },
         instead: _entryId('${body['instead']}'),
+        beside: before,
       );
+      if (before != null) {
+        // (it is in Drime, whatever becomes of this)
+        await _takePlace(entry, before, isNeeded: body['isPreviousUsed'] == true).catchError((_) {});
+      }
       await details.readFrom(file, entry).catchError((_) {});
       final (id, checksum) = (body['localId'], body['checksum']);
       if (id is String && checksum is String && body['isFavorite'] == true) {

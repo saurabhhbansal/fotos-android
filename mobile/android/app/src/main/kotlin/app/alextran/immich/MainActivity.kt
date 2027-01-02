@@ -71,12 +71,14 @@ class MainActivity : FlutterFragmentActivity() {
       PlaybackApi.setUp(messenger, PlaybackApiImpl(ctx, messenger))
 
       BackgroundWorkerFgHostApi.setUp(messenger, BackgroundWorkerApiImpl(ctx, messenger))
-      ConnectivityApi.setUp(messenger, ConnectivityApiImpl(ctx))
+      val connectivityApiImpl = ConnectivityApiImpl(ctx, messenger)
+      ConnectivityApi.setUp(messenger, connectivityApiImpl)
 
       flutterEngine.plugins.add(ViewIntentPlugin())
       flutterEngine.plugins.add(backgroundEngineLockImpl)
       flutterEngine.plugins.add(nativeSyncApiImpl)
       flutterEngine.plugins.add(permissionApiImpl)
+      flutterEngine.plugins.add(connectivityApiImpl)
     }
 
     fun cancelPlugins(flutterEngine: FlutterEngine) {

@@ -11,20 +11,29 @@ extension _Categories on DrimeServer {
   File get _recentFile => File('${directory.path}/recent.json');
 
   /// Without anything: the kinds that have photos, with their number. With `kind`: its photos. With `viewed` or `shared`:
-  /// the person looked at these photos or sent them to somebody; only this phone knows.
+  /// the person looked at these photos or sent them to somebody; only this phone knows. With `clear`: forgets which.
   Future<void> _categories(HttpRequest request) async {
     final body = await DrimeServer._body(request);
     for (final kind in [PhotoKind.recentlyViewed, PhotoKind.recentlyShared]) {
       if (body[kind == .recentlyViewed ? 'viewed' : 'shared'] case final List<dynamic> ids) {
-        await _remember(kind, ids.map((id) => DrimeServer._entryId('$id')).nonNulls);
+        await _remember(kind, ids.whereType<String>());
         return DrimeServer._reply(request, const <String, Object?>{});
       }
+    }
+    if (body['clear'] case final String name) {
+      (await _recent())[PhotoKind.values.byName(name)] = [];
+      _sorted = null;
+      await _writeRecent();
+      return DrimeServer._reply(request, const <String, Object?>{});
     }
     final found = await _kinds();
     if (body['kind'] case final String name) {
       return DrimeServer._reply(request, {
         'ids': [
-          for (final entry in found[PhotoKind.values.asNameMap()[name]] ?? const <int>[]) DrimeServer.assetId(entry),
+          for (final entry in found[PhotoKind.values.asNameMap()[name]] ?? const <int>[]) ?switch (_itemOf(entry)) {
+            null => null,
+            final item => _Smart._assetId(item),
+          },
         ],
       });
     }
@@ -107,8 +116,12 @@ extension _Categories on DrimeServer {
         add(kind, entry);
       }
     });
+    // (one that was only on the phone may be in Drime by now)
+    final names = _named();
+    final here = {for (final item in smart?.phoneItems ?? const <DrimeItem>[]) item.entry.id};
     (await _recent()).forEach((kind, photos) {
-      for (final entry in photos.where(shown.containsKey)) {
+      final entries = photos.map((name) => names[name]).nonNulls.toSet();
+      for (final entry in entries.where((entry) => shown.containsKey(entry) || here.contains(entry))) {
         add(kind, entry);
       }
     });
@@ -128,15 +141,19 @@ extension _Categories on DrimeServer {
 
   // Looked at and shared, the latest first
 
-  Future<Map<PhotoKind, List<int>>> _recent() async {
+  Future<Map<PhotoKind, List<String>>> _recent() async {
     if (_recently case final known?) {
       return known;
     }
-    final read = <PhotoKind, List<int>>{};
+    final read = <PhotoKind, List<String>>{};
     try {
       final json = jsonDecode(await _recentFile.readAsString()) as Map<String, dynamic>;
       for (final kind in [PhotoKind.recentlyViewed, PhotoKind.recentlyShared]) {
-        read[kind] = (json[kind.name] as List? ?? const []).cast<int>().toList();
+        read[kind] = [
+          for (final photo in json[kind.name] as List? ?? const [])
+            // (numbers of earlier versions)
+            photo is int ? DrimeServer.assetId(photo) : photo as String,
+        ];
       }
     } catch (_) {
       // there is none yet
@@ -144,10 +161,10 @@ extension _Categories on DrimeServer {
     return _recently ??= read;
   }
 
-  Future<void> _remember(PhotoKind kind, Iterable<int> entries) async {
+  Future<void> _remember(PhotoKind kind, Iterable<String> names) async {
     final recent = await _recent();
     _sorted = null;
-    recent[kind] = {...entries, ...?recent[kind]}.take(_most).toList();
+    recent[kind] = {...names, ...?recent[kind]}.take(_most).toList();
     // paging through many photos writes once
     _writingRecent ??= Timer(const Duration(seconds: 2), () => unawaited(_writeRecent()));
   }

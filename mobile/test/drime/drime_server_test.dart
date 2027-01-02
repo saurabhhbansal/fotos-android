@@ -14,6 +14,7 @@ import 'package:immich_mobile/domain/services/remote_album.service.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/domain/services/sync_stream.service.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
+import 'package:immich_mobile/drime/drime_details.dart';
 import 'package:immich_mobile/drime/drime_library.dart';
 import 'package:immich_mobile/drime/drime_oauth.dart';
 import 'package:immich_mobile/drime/drime_place_names.dart';
@@ -216,6 +217,8 @@ void main() {
     String? checksum,
     String? localId,
     String? instead,
+    String? editOf,
+    bool isPreviousUsed = false,
     bool isFavorite = false,
   }) async {
     final response = await client.post(
@@ -232,6 +235,8 @@ void main() {
         'checksum': checksum,
         'localId': localId,
         'instead': instead,
+        'editOf': editOf,
+        'isPreviousUsed': isPreviousUsed,
         'isFavorite': isFavorite,
       }),
     );
@@ -3164,6 +3169,12 @@ void main() {
       expect(await photos('recentlyViewed'), ['p1.jpg']);
       expect(await photos('recentlyShared'), ['p3.jpg', 'p4.jpg']);
 
+      await ask({'clear': 'recentlyShared'});
+      expect(await photos('recentlyShared'), isEmpty);
+      await ask({
+        'shared': [id('p4.jpg'), id('p3.jpg')],
+      });
+
       await syncNow();
       await api.assetsApi.updateAssets(
         AssetBulkUpdateDto(
@@ -3758,6 +3769,24 @@ void main() {
       expect(drime.named('IMG_2.jpg'), hasLength(2));
     });
 
+    test('an app that is killed right after the backup still knows what it sent', () async {
+      await syncNow();
+      await backUp(phoneFile('new.jpg', [1, 2, 3]));
+      await sync.sync();
+      expect(await appAssets(), contains('new.jpg'));
+      // as the phone finds it after that: stopping in order would still write everything
+      final left = {for (final file in directory.listSync().whereType<File>()) file.path: file.readAsBytesSync()};
+      await server.stop();
+      for (final file in directory.listSync().whereType<File>()) {
+        file.deleteSync();
+      }
+      left.forEach((path, data) => File(path).writeAsBytesSync(data));
+      await startServer();
+
+      expect(await sync.sync(), isTrue);
+      expect(await appAssets(), contains('new.jpg'));
+    });
+
     test('copies in the trash and in shared albums are no backup', () async {
       drime.file('a.jpg', null, [1]).trashed = true;
       drime.file('b.jpg', drime.folder('Summer', drime.folder('Shared', drime.folder('Fotos'))), [2]);
@@ -3879,6 +3908,109 @@ void main() {
       await backUp(phoneFile('IMG_1.jpg', [2]));
       expect(other.data, [1]);
       expect(drime.named('IMG_1 (1).jpg').single.data, [2]);
+    });
+
+    test('a name that another device took after the folder was first used is seen by the next run', () async {
+      await backUp(phoneFile('IMG_1.jpg', [1]));
+      final other = drime.file('IMG_2.jpg', drime.named('Galaxy S25').single, [2]);
+      now = now.add(const Duration(minutes: 2));
+      await backUp(phoneFile('IMG_2.jpg', [3]));
+      expect(other.data, [2]);
+      expect(drime.named('IMG_2 (1).jpg').single.data, [3]);
+    });
+
+    test('a shared file: the day and the place are from the file, and without them nothing is made up', () async {
+      Future<FakeFile> share(String fixture) async {
+        final file = File('test/drime/fixtures/$fixture').copySync('${directory.path}/shared-$fixture');
+        final modified = DateTime.utc(2026, 7, 4).millisecondsSinceEpoch;
+        final body = jsonEncode({
+          'path': file.path,
+          'name': fixture,
+          'album': 'Shared',
+          'modified': modified,
+          'job': '1',
+        });
+        final answer = await client.post(uri('/api/drime/backup'), body: body);
+        expect(answer.body, contains('"id"'));
+        return drime.named(fixture).single;
+      }
+
+      final plain = await share('plain.jpg');
+      expect(drime.path(plain), endsWith('/Shared/plain.jpg'));
+      expect(plain.metadata?['exifData'], {'ImageWidth': 120, 'ImageHeight': 80});
+      expect(plain.metadata?['lastModified'], DateTime.utc(2026, 7, 4).millisecondsSinceEpoch);
+      final photo = await share('photo.jpg');
+      final exif = photo.metadata?['exifData'] as Map;
+      expect(exif['latitude'], closeTo(30.7046, 0.001));
+      final taken = (await DrimeDetailsStore.readFile(File('test/drime/fixtures/photo.jpg'))).taken;
+      expect(exif['DateTimeOriginal'], taken?.toUtc().toIso8601String());
+    });
+
+    test('a newer edit takes the place of the last one, the first version stays', () async {
+      String id(FakeFile file) => DrimeServer.assetId(file.id);
+      Future<List<String>> appAlbum(String album) async => [
+        for (final row in await ctx.db.select(ctx.db.remoteAlbumAssetEntity).get())
+          if (row.albumId == album) row.assetId,
+      ];
+      Future<FakeFile> version(int content, {Object? of, bool isUsed = false}) async {
+        final sent = await backUp(
+          phoneFile('IMG_1.jpg', [content]),
+          album: 'Trip',
+          editOf: of as String?,
+          isPreviousUsed: isUsed,
+        );
+        return drime.files.values.firstWhere((file) => id(file) == sent.last['id']);
+      }
+
+      final first = await version(1);
+      await syncNow();
+      await api.assetsApi.updateAsset(id(first), UpdateAssetDto(isFavorite: const Optional.present(true)));
+      final album = (await api.albumsApi.createAlbum(
+        CreateAlbumDto(albumName: 'A', assetIds: Optional.present([id(first)])),
+      ))!.id;
+
+      final edit = await version(2, of: id(first));
+      expect(drime.path(edit), endsWith('/Trip/IMG_E1.jpg'));
+      expect(first.trashed, isFalse);
+      await syncNow();
+      expect(await appAlbum(album), [id(edit)]);
+      expect((await ctx.db.select(ctx.db.stackEntity).getSingle()).primaryAssetId, id(edit));
+      expect((await appAssets())['IMG_E1.jpg'].isFavorite, isTrue);
+
+      final again = await version(3, of: id(edit));
+      expect(again.name, startsWith('IMG_E1'));
+      expect((first.trashed, edit.trashed, again.trashed), (false, true, false));
+      await syncNow();
+      expect(await appAlbum(album), [id(again)]);
+      expect((await ctx.db.select(ctx.db.stackEntity).getSingle()).primaryAssetId, id(again));
+
+      // another photo on the phone is still the same as this version
+      final third = await version(4, of: id(again), isUsed: true);
+      expect((again.trashed, third.trashed), (false, false));
+
+      // the first version came back: it is there already and shows again
+      expect(await version(1, of: id(third)), first);
+      await syncNow();
+      expect((await ctx.db.select(ctx.db.stackEntity).getSingle()).primaryAssetId, id(first));
+      expect(third.trashed, isFalse);
+    });
+
+    test('an edit of a photo that was deleted in Drime is a photo of its own', () async {
+      final sent = await backUp(phoneFile('IMG_1.jpg', [1]));
+      drime.named('IMG_1.jpg').single.trashed = true;
+      now = now.add(const Duration(hours: 1));
+      await syncNow();
+      await backUp(phoneFile('IMG_1.jpg', [2]), editOf: sent.last['id'] as String);
+      expect(drime.named('IMG_1.jpg').where((file) => !file.trashed), hasLength(1));
+    });
+
+    test('a run does not wait for all of Drime to be listed again', () async {
+      await backUp(phoneFile('IMG_1.jpg', [1]));
+      now = now.add(const Duration(hours: 1));
+      drime.calls.clear();
+      await backUp(phoneFile('IMG_2.jpg', [2]));
+      expect(drime.named('IMG_2.jpg'), hasLength(1));
+      expect(drime.calls.where((call) => call.contains('deletedOnly')), isEmpty);
     });
 
     test('many at once: every folder once, every file once', () async {
@@ -4155,6 +4287,25 @@ void main() {
       throwsA(isA<DrimeException>().having((error) => error.status, 'status', DrimeService.cancelled)),
     );
     expect(drime.named('long.mp4'), isEmpty);
+  });
+
+  test('whoever waits for the same file sends it when the other one gives up', () async {
+    drime.partDelay = const Duration(milliseconds: 300);
+    final service = DrimeService(uri(''), 'secret');
+    final file = {'path': phoneFile('long.mp4', bytes(40 << 20)).path, 'name': 'long.mp4', 'taken': 0};
+    final cancel = Completer<void>();
+    Future<String>? second;
+    final first = service.backUp(
+      file,
+      cancel: cancel.future,
+      progress: (sent, _) {
+        second ??= service.backUp(file);
+        Timer(const Duration(milliseconds: 100), () => cancel.isCompleted ? null : cancel.complete());
+      },
+    );
+    await expectLater(first, throwsA(isA<DrimeException>()));
+    expect(await second, isNotEmpty);
+    expect(drime.named('long.mp4'), hasLength(1));
   });
 
   group('two engines of the app', () {

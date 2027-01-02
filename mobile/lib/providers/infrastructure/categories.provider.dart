@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
@@ -7,6 +8,7 @@ import 'package:immich_mobile/drime/category_rules.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/infrastructure/repositories/timeline.repository.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/photos_by_name.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 
 const _recent = Duration(days: 30);
@@ -35,15 +37,21 @@ final photosOfKindProvider = FutureProvider.autoDispose.family<List<BaseAsset>, 
       findPhotosOfKind(ref.watch(driftProvider), ref.watch(currentUserProvider.select((user) => user?.id)), kind),
 );
 
+/// The latest photo of a kind
+final kindCoverProvider = FutureProvider.autoDispose.family<BaseAsset?, PhotoKind>((ref, kind) async {
+  final photos = await ref.watch(photosOfKindProvider(kind).future);
+  return kind.isHistory ? photos.firstOrNull : maxBy(photos, (photo) => photo.createdAt);
+});
+
 Future<List<BaseAsset>> findPhotosOfKind(Drift db, String? user, PhotoKind kind) async {
   final (ids, here) = await (
     DrimeService.instance.photosOfKind(kind),
     user == null ? Future.value(const <PhoneFind>[]) : db.timelineRepository.getOnlyOnPhone(user),
   ).wait;
+  final photos = await photosByName(db, ids);
   return [
-    // SQLite takes no more than 32,766 of them at once
-    for (var from = 0; from < ids.length; from += 10000)
-      ...await db.remoteAssetRepository.getVisible(ids.skip(from).take(10000).toList()),
+    // (the latest first for those that were looked at or shared)
+    for (final id in ids) ?photos[id],
     ...?kindsOnPhone(here)[kind],
   ];
 }

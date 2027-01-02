@@ -1,10 +1,14 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/data/db/main/table/app/settings.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/backup_scope.dart';
 import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
+import 'package:immich_mobile/providers/backup/backup_album.provider.dart';
 import 'package:immich_mobile/utils/option.dart';
 
 import '../repository_context.dart';
@@ -25,6 +29,129 @@ void main() {
 
   tearDown(() async {
     await ctx.dispose();
+  });
+
+  group('kinds', () {
+    late String userId;
+    late String camera;
+    late String messenger;
+
+    Future<void> choose(BackupScope? scope) async {
+      await ctx.db.settingsEntity.deleteAll();
+      if (scope != null) {
+        await ctx.db.settingsEntity.insertOne(
+          SettingsEntityCompanion.insert(key: SettingsKey.backupScope.name, value: Value(scope.write())),
+        );
+      }
+      await ctx.db.localAlbumRepository.applyBackupScope();
+    }
+
+    Future<Set<String>> sent() async {
+      final names = {for (final asset in await sut.getCandidates(userId, onlyHashed: false)) asset.name};
+      expect((await sut.getAllCounts(userId)).total, names.length);
+      return names;
+    }
+
+    setUp(() async {
+      userId = (await ctx.newUser()).id;
+      camera = (await ctx.newLocalAlbum(name: 'Camera', backupSelection: .selected)).id;
+      messenger = (await ctx.newLocalAlbum(name: 'Messenger', backupSelection: .selected)).id;
+      final shots = (await ctx.newLocalAlbum(name: 'Screenshots', backupSelection: .selected)).id;
+      Future<void> add(
+        String folder,
+        String name, {
+        AssetType type = .image,
+        bool isFavorite = false,
+        int width = 4000,
+        int height = 3000,
+      }) async {
+        final asset = await ctx.newLocalAsset(
+          name: name,
+          type: type,
+          isFavorite: isFavorite,
+          width: width,
+          height: height,
+        );
+        await ctx.newLocalAlbumAsset(albumId: folder, assetId: asset.id);
+      }
+
+      await add(camera, 'IMG_1.jpg');
+      await add(camera, 'IMG_2.jpg', isFavorite: true);
+      await add(camera, 'IMG_3.jpg', width: 9000, height: 2000);
+      await add(camera, 'IMG_4.DNG');
+      await add(camera, 'VID_1.mp4', type: .video);
+      await add(messenger, 'cat.gif');
+      await add(messenger, 'Screenrecorder-2026.mp4', type: .video);
+      await add(messenger, 'screen_shot 5.jpg');
+      await add(shots, 'a.png');
+    });
+
+    test('a kind that is left out stays out, whatever folder it is in', () async {
+      await choose(null);
+      expect(await sent(), hasLength(9));
+      await choose(BackupScope(leftOut: [BackupKind.videos.pick]));
+      expect(await sent(), {
+        'IMG_1.jpg',
+        'IMG_2.jpg',
+        'IMG_3.jpg',
+        'IMG_4.DNG',
+        'cat.gif',
+        'screen_shot 5.jpg',
+        'a.png',
+      });
+      await choose(
+        BackupScope(
+          leftOut: [BackupKind.screenshots.pick, BackupKind.screenRecordings.pick, (id: camera, name: 'Camera')],
+        ),
+      );
+      expect(await sent(), {'cat.gif'});
+    });
+
+    test('only some kinds, also from folders that are not chosen', () async {
+      await choose(BackupScope(only: true, chosen: [BackupKind.favorites.pick]));
+      expect(await sent(), {'IMG_2.jpg'});
+      expect(await sut.hasSelection(), isTrue);
+      await choose(
+        BackupScope(
+          only: true,
+          chosen: [
+            BackupKind.panoramas.pick,
+            BackupKind.raw.pick,
+            BackupKind.animated.pick,
+            (id: messenger, name: 'Messenger'),
+          ],
+          // of the other way, it does not count now
+          leftOut: [BackupKind.videos.pick],
+        ),
+      );
+      expect(await sent(), {'IMG_3.jpg', 'IMG_4.DNG', 'cat.gif', 'Screenrecorder-2026.mp4', 'screen_shot 5.jpg'});
+      await choose(const BackupScope(only: true));
+      expect(await sent(), isEmpty);
+      expect(await sut.hasSelection(), isFalse);
+    });
+
+    test('a choice that can not be read backs up nothing', () async {
+      await ctx.db.settingsEntity.insertOne(
+        SettingsEntityCompanion.insert(key: SettingsKey.backupScope.name, value: const Value('{"only')),
+      );
+      await ctx.db.localAlbumRepository.applyBackupScope();
+      expect(await sent(), isEmpty);
+    });
+
+    test('the counts of a choice are what is sent', () async {
+      final photos = await sut.countKinds();
+      final folders = await ctx.db.localAlbumRepository.getAll();
+      for (final scope in [
+        const BackupScope(),
+        for (final kind in BackupKind.values) ...[
+          BackupScope(leftOut: [kind.pick]),
+          BackupScope(only: true, chosen: [kind.pick, (id: camera, name: 'Camera')]),
+        ],
+      ]) {
+        await choose(scope);
+        expect(scope.count(photos, folders), (count: (await sent()).length, total: 9), reason: scope.write());
+      }
+    });
   });
 
   group('getAllCounts', () {

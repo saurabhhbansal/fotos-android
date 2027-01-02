@@ -3,11 +3,27 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/lib/drime/smart" "$work/lib/drime/agents" "$work/bin"
-cp "$here"/../mobile/lib/drime/drime_{api,details,library,media_details,oauth,place_names,devices,records,server,server_agents,server_categories,server_devices,server_duplicates,server_edits,server_featured,server_library,server_memories,server_shared,server_smart,server_talk,sharing}.dart "$here"/../mobile/lib/drime/{album_talk,album_talk_rules,catalog_rules,category_rules,device_list,edit_recipe,featured_rules,gallery_hearts,memory_rules,shared_albums,shared_hidden,shared_notes,synced_album,trip_rules}.dart "$work/lib/drime/"
-cp "$here"/../mobile/lib/drime/smart/*.dart "$work/lib/drime/smart/"
-cp "$here"/../mobile/lib/drime/agents/*.dart "$work/lib/drime/agents/"
-rm "$work/lib/drime/smart/smart_phone.dart" # needs a phone
+mkdir -p "$work/bin"
+
+# Only what main.dart needs, found by following the imports: a list by hand went stale with every new file. Fails if one
+# of them needs Flutter, which is not here.
+lib="$here/../mobile/lib"
+queue=("$here/main.dart")
+declare -A seen
+while [ "${#queue[@]}" -gt 0 ]; do
+  file=${queue[0]}
+  queue=("${queue[@]:1}")
+  [ -z "${seen[$file]:-}" ] || continue
+  seen[$file]=yes
+  case $file in "$lib"/*) install -D -m 644 "$file" "$work/lib/${file#"$lib"/}" ;; esac
+  while read -r path; do
+    case $path in
+      package:immich_mobile/*) queue+=("$lib/${path#package:immich_mobile/}") ;;
+      package:* | dart:*) ;;
+      *) queue+=("$(dirname "$file")/$path") ;;
+    esac
+  done < <(sed -nE "s/^(import|export|part) '([^']+)'.*/\2/p" "$file")
+done
 cp "$here/main.dart" "$work/bin/"
 cat > "$work/pubspec.yaml" <<'Y'
 name: immich_mobile

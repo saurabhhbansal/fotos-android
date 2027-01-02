@@ -8,4 +8,7 @@ extension NetworkCapabilitiesGetters on List<NetworkCapability> {
   // ignore: unused-code
   bool get hasVpn => contains(NetworkCapability.vpn);
   bool get isUnmetered => contains(NetworkCapability.unmetered);
+
+  /// Data Saver of the phone, on a network it counts for
+  bool get isSavingData => contains(NetworkCapability.dataSaver);
 }

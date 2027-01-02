@@ -13,6 +13,7 @@ class BackgroundWorkerPreferences(private val ctx: Context) {
     private const val SHARED_PREF_NOTIF_TITLE_KEY = "BackgroundWorker::notificationTitle"
     private const val SHARED_PREF_NOTIF_MSG_KEY = "BackgroundWorker::notificationMessage"
 
+    private const val SHARED_PREF_BACKUP_ON_KEY = "BackgroundWorker::isBackupOn"
     private const val SHARED_PREF_NOTIF_STOP_KEY = "BackgroundWorker::notificationStop"
 
     private const val DEFAULT_MIN_DELAY_SECONDS = 30L
@@ -43,6 +44,11 @@ class BackgroundWorkerPreferences(private val ctx: Context) {
       ),
     )
   }
+
+  /** Whether anything may wake the app for the backup. (Unknown right after an update: as before) */
+  var isBackupOn: Boolean
+    get() = sp.getBoolean(SHARED_PREF_BACKUP_ON_KEY, true)
+    set(value) = sp.edit { putBoolean(SHARED_PREF_BACKUP_ON_KEY, value) }
 
   fun updateNotificationConfig(title: String, message: String, stopLabel: String) {
     sp.edit {

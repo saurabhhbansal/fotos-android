@@ -485,7 +485,7 @@ extension _Shared on DrimeServer {
     final job = copying.job;
     void check() {
       if (_cancelled.contains(job)) {
-        throw const DrimeException(499, 'Cancelled.');
+        throw const DrimeException(DrimeException.cancelled, 'Cancelled.');
       }
     }
 

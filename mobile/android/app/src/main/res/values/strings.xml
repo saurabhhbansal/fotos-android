@@ -32,6 +32,8 @@
   <string name="glance_open">Open Fotos</string>
   <string name="glance_open_detail">to see your backup here</string>
   <string name="glance_wifi">Waiting for Wi-Fi</string>
+  <string name="glance_connection">Waiting for a connection</string>
+  <string name="glance_paused">Paused</string>
   <string name="glance_charger">Waiting for the charger</string>
   <string name="glance_continue">Open Fotos to continue</string>
   <string name="glance_checked">Checked %s</string>

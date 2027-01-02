@@ -14,6 +14,7 @@ import 'package:immich_mobile/infrastructure/repositories/settings.repository.da
 import 'package:immich_mobile/infrastructure/repositories/store.repository.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/repositories/upload.repository.dart';
+import 'package:immich_mobile/services/backup_gate.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -59,7 +60,10 @@ void main() {
     mockAssetMediaRepository = MockAssetMediaRepository();
     mockAssetService = MockAssetService();
     when(() => mockAssetService.getLocalAsset(any())).thenAnswer((_) async => null);
-    when(() => mockAssetService.stackEditedUpload(any(), any(), any())).thenAnswer((_) async {});
+    when(
+      () => mockAssetService.stackEditedUpload(any(), any(), any(), isStacked: any(named: 'isStacked')),
+    ).thenAnswer((_) async {});
+    when(() => mockAssetService.getPreviousVersion(any())).thenAnswer((_) async => null);
     when(() => mockBackupRepository.markIfUnsupported(any(), any())).thenAnswer((_) async => false);
     when(() => mockBackupRepository.getAlbumFolder(any())).thenAnswer((_) async => null);
     when(() => mockBackupRepository.addIssue(any(), any(), any())).thenAnswer((_) async {});
@@ -69,7 +73,7 @@ void main() {
       mockUploadRepository,
       mockStorageRepository,
       mockBackupRepository,
-      mockConnectivityApi,
+      BackupGate(mockConnectivityApi, isCharging: () async => true),
       mockAssetMediaRepository,
       mockAssetService,
     );
@@ -237,12 +241,15 @@ void main() {
       when(() => mockStorageRepository.isAssetAvailableLocally(asset.id)).thenAnswer((_) async => true);
       when(() => mockStorageRepository.getFileForAsset(asset.id)).thenAnswer((_) async => stillFile);
       when(() => mockAssetMediaRepository.getOriginalFilename(asset.id)).thenAnswer((_) async => 'photo.jpg');
-      captureFields();
+      when(() => mockAssetService.getPreviousVersion(asset.id)).thenAnswer((_) async => (id: 'before', isUsed: false));
+      final fields = captureFields();
 
       await sut.uploadSingleAsset(asset, null, callbacks: const UploadCallbacks());
 
       verify(() => mockAssetService.getLocalAsset(asset.id)).called(1);
-      verify(() => mockAssetService.stackEditedUpload(asset.localId!, 'remote-1', 'sha')).called(1);
+      verify(() => mockAssetService.getPreviousVersion(asset.id)).called(1);
+      expect((fields.single['editOf'], fields.single['isPreviousUsed']), ('before', 'false'));
+      verify(() => mockAssetService.stackEditedUpload(asset.localId!, 'remote-1', 'sha', isStacked: true)).called(1);
       verifyNoMoreInteractions(mockAssetService);
     });
 
@@ -263,6 +270,7 @@ void main() {
       await sut.uploadSingleAsset(asset, null, callbacks: const UploadCallbacks());
 
       verify(() => mockAssetService.getLocalAsset(asset.id)).called(1);
+      verify(() => mockAssetService.getPreviousVersion(asset.id)).called(1);
       verify(() => mockAssetService.stackEditedUpload(asset.localId!, 'remote-2', 'sha')).called(1);
       verifyNoMoreInteractions(mockAssetService);
     });

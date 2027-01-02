@@ -9,6 +9,9 @@ class PeriodicWorker(context: Context, params: WorkerParameters) : Worker(contex
   private val ctx: Context = context.applicationContext
 
   override fun doWork(): Result {
+    if (!BackgroundWorkerPreferences(ctx).isBackupOn) {
+      return Result.success()
+    }
     Log.i("PeriodicWorker", "Periodic worker triggered, starting background worker")
     BackgroundWorkerApiImpl.enqueueBackgroundWorker(ctx)
     return Result.success()

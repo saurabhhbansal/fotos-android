@@ -1,10 +1,17 @@
 package app.alextran.immich.connectivity
 
+import android.app.ActivityManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.PowerManager
+import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.plugin.common.BinaryMessenger
 
-class ConnectivityApiImpl(context: Context) : ConnectivityApi {
+class ConnectivityApiImpl(context: Context, messenger: BinaryMessenger) : ConnectivityApi, FlutterPlugin {
+  private val ctx = context.applicationContext
+  private val watch = PhoneWatch(ctx, PhoneEvents(messenger))
+
   private val connectivityManager =
     context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
@@ -29,8 +36,24 @@ class ConnectivityApiImpl(context: Context) : ConnectivityApi {
         }
       }
       if (isUnmetered) add(NetworkCapability.UNMETERED)
+      if (!isUnmetered &&
+        connectivityManager.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+      ) {
+        add(NetworkCapability.DATA_SAVER)
+      }
     }
   }
+
+  override fun getLimits() = PhoneLimits(
+    isPowerSaving = ctx.getSystemService(PowerManager::class.java).isPowerSaveMode,
+    isBackgroundRestricted = ctx.getSystemService(ActivityManager::class.java).isBackgroundRestricted,
+  )
+
+  override fun watch() = watch.start()
+
+  override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {}
+
+  override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) = watch.stop()
 
   /** Among all connected networks. (Whether Wi-Fi is switched on would need a permission of its own.) */
   @Suppress("DEPRECATION")

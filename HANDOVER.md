@@ -147,6 +147,28 @@ It is built on top of [Immich's mobile app](https://github.com/immich-app/immich
 - `hidden-pictures/<id>.jpg` keeps a picture of hidden photos on the phone, shown only while Drime can't be reached. It goes when the photo is
   no longer hidden.
 
+## Backup rules
+
+- `BackupGate` says whether the backup may send: pause, charger, connection, Wi-Fi, Data Saver. It is asked before each file, and every two
+  seconds while a file goes out. What waits for one of them is not a failure and is listed nowhere as one.
+- With the app open `PhoneWatch` starts the backup again when the network, the charger or the photos change, at most every 30 seconds.
+  With the backup off or signed out no work is planned in the background.
+- What to back up (`BackupScope`) holds folders and kinds in the same lists, as on the iPhone. `BackupScopeSql` answers it in the database;
+  the kinds are read from the setting each time. A folder that was renamed is known again by its photos (`lookForGone`).
+- Drime is listed again every 15 minutes with the app open and every 6 hours in the background, never in the middle of a backup. The names
+  of a folder are read anew for each run. Before anything leaves the phone Drime is still asked about that file.
+- A photo that another app changed in place is sent as an edit of the one before (`_takePlace`): the stack in `fotos-android.json` says which
+  is the first version (`original`, never removed) and which the last edit (`edit`, goes to the trash when a newer one is there, unless
+  another photo or another device may need it).
+- Files that other apps share lie in `share-inbox/` until Drime has them (`ShareInbox`). Never empty that folder. Day and place come from
+  the file; without a day Drime only gets the time of the last change.
+
+## Library page
+
+- Pinned items, the order of the sections and what is hidden are kept for each account (`LibraryArrangement`), also after signing out.
+- Recently viewed and shared stay on the phone, 300 each, and go with signing out.
+- The shortcuts of the app icon (Search, the albums opened most) go with signing out and when an album is deleted.
+
 ## Albums
 
 - Photos put into an album before their backup are kept in `album_wish_entity` and join it once Drime has them, whoever sends them

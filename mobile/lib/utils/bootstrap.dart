@@ -17,20 +17,6 @@ void configureFileDownloaderNotifications() {
   final t = StaticTranslations.instance;
 
   FileDownloader().configureNotificationForGroup(
-    kDownloadGroupImage,
-    running: TaskNotification(t.downloading_media, '${t.file_name_text}: {filename}'),
-    complete: TaskNotification(t.download_finished, '${t.file_name_text}: {filename}'),
-    progressBar: true,
-  );
-
-  FileDownloader().configureNotificationForGroup(
-    kDownloadGroupVideo,
-    running: TaskNotification(t.downloading_media, '${t.file_name_text}: {filename}'),
-    complete: TaskNotification(t.download_finished, '${t.file_name_text}: {filename}'),
-    progressBar: true,
-  );
-
-  FileDownloader().configureNotificationForGroup(
     kManualUploadGroup,
     running: TaskNotification(t.uploading_media, t.backup_background_service_in_progress_notification),
     complete: TaskNotification(t.upload_finished, t.backup_background_service_complete_notification),

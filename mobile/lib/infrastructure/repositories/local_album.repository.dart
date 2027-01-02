@@ -4,6 +4,7 @@ import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/data/db/main/table/app/settings.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/album.dart';
 import 'package:immich_mobile/data/db/main/table/local/album.drift.dart';
 import 'package:immich_mobile/data/db/main/table/local/album_asset.drift.dart';
@@ -162,6 +163,53 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     return BackupScope.read((await query.getSingleOrNull())?.value);
   }
 
+  /// Folders of the choice that the phone no longer has, with what was in them
+  final _gone = <String, Set<String>>{};
+
+  static String _mark(LocalAsset asset) => '${asset.name}|${asset.createdAt.millisecondsSinceEpoch}';
+
+  /// Before the folders are read anew: a folder that was renamed or moved is another one for Android. It is known again by
+  /// its photos, so that its backup goes on, or what was left out does not start to be sent ([_follow]).
+  Future<void> lookForGone(Iterable<LocalAlbum> onPhone) async {
+    _gone.clear();
+    final scope = await _scope();
+    for (final pick in <BackupFolder>[...?scope?.chosen, ...?scope?.leftOut]) {
+      if (BackupKind.of(pick) != null || onPhone.any((album) => album.id == pick.id || album.name == pick.name)) {
+        continue;
+      }
+      final photos = {for (final asset in await getAssets(pick.id)) _mark(asset)};
+      if (photos.isNotEmpty) {
+        _gone[pick.id] = photos;
+      }
+    }
+  }
+
+  /// At least half of the photos of both folders are the same.
+  Future<void> _follow(Iterable<String> albumIds) async {
+    if (_gone.isEmpty) {
+      return;
+    }
+    var scope = await _scope();
+    for (final id in albumIds.toSet()) {
+      if (scope == null || [...scope.chosen, ...scope.leftOut].any((pick) => pick.id == id)) {
+        continue;
+      }
+      final album = await (_db.localAlbumEntity.select()..where((row) => row.id.equals(id))).getSingleOrNull();
+      final photos = {for (final asset in await getAssets(id)) _mark(asset)};
+      for (final MapEntry(key: old, value: before) in _gone.entries) {
+        final same = photos.intersection(before).length;
+        if (album != null && same > 0 && same * 2 >= before.length && same * 2 >= photos.length) {
+          scope = scope!.renamed(old, (id: id, name: album.name));
+          await (_db.settingsEntity.update()..where((row) => row.key.equals(SettingsKey.backupScope.name))).write(
+            SettingsEntityCompanion(value: Value(scope.write())),
+          );
+          _gone.remove(old);
+          break;
+        }
+      }
+    }
+  }
+
   /// Brings the folders in line with what the person chose to back up. Called whenever the folders of the phone were read
   /// too, so that a new one is backed up right away if everything is.
   Future<void> applyBackupScope() => _db.transaction(() async {
@@ -170,7 +218,12 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
       return;
     }
     final albums = await _db.localAlbumEntity.select().get();
-    final selections = scope.selections([for (final album in albums) (id: album.id, name: album.name)]);
+    final linked = _db.localAlbumAssetEntity.selectOnly(distinct: true)
+      ..addColumns([_db.localAlbumAssetEntity.albumId]);
+    final filled = await linked.map((row) => row.read(_db.localAlbumAssetEntity.albumId)!).get();
+    final selections = scope.selections([
+      for (final album in albums) (id: album.id, name: album.name),
+    ], empty: {for (final album in albums) album.id}..removeAll(filled));
     for (final album in albums) {
       final selection = selections[album.id]!;
       if (selection != album.backupSelection) {
@@ -219,6 +272,7 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
         );
       }
       await _removeAssets(localAlbum.id, toDelete);
+      await _follow([localAlbum.id]);
       await applyBackupScope();
     });
   }
@@ -340,6 +394,10 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
           );
         });
       });
+      if (_gone.isNotEmpty) {
+        await _follow([for (final folders in assetAlbums.values) ...folders.cast<String?>().nonNulls]);
+        await applyBackupScope();
+      }
     });
   }
 

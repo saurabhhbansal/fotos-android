@@ -46,6 +46,8 @@ enum SettingsKey<T> {
   backupScope<String?>(),
   backupDecided<bool>(),
   backupContinue<bool>(),
+  backupPausedUntil<DateTime?>(),
+  backupNotify<bool>(),
 
   // Timeline
   timelineTilesPerRow<int>(),

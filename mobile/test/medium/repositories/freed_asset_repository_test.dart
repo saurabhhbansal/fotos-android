@@ -77,6 +77,48 @@ void main() {
     expect(await sut.get(['remote c']), hasLength(1));
   });
 
+  test('notes a photo ahead of its removal without touching what is known of it', () async {
+    for (final id in ['1', '2']) {
+      await ctx.newLocalAsset(id: id, checksum: 'sum $id');
+    }
+    await sut.add(await sut.describe({'1': 'r1'}));
+    await sut.setCopy('1', (id: '10', size: 1));
+
+    expect(await sut.addAhead(await sut.describe({'1': 'r1', '2': 'r2'})), {'2'});
+    expect((await sut.get(['r1'])).single.copyId, '10');
+    await sut.remove({'2'});
+    expect(await sut.get(['r2']), isEmpty);
+  });
+
+  test('tells which originals are only in Drime', () async {
+    await ctx.newUser(id: 'me');
+    for (final (id, isLocked) in [('a', false), ('b', false), ('c', true)]) {
+      await ctx.newRemoteAsset(id: 'remote $id', ownerId: 'me', visibility: isLocked ? .locked : .timeline);
+      await ctx.newLocalAsset(id: id, checksum: id);
+      final records = await sut.describe({id: 'remote $id'});
+      await sut.add([for (final record in records) record.withCopyDue()]);
+    }
+    await sut.add([
+      FreedAsset(
+        id: '${FreedAssetRepository.editPrefix}9',
+        remoteId: 'remote edited',
+        checksum: 'edited',
+        name: 'd (edited).jpg',
+        takenAt: DateTime.utc(2025),
+        copyId: '9',
+      ),
+    ]);
+    // b is still on the phone
+    await ctx.db.localAssetRepository.deleteAssets(['a', 'c']);
+
+    expect(await sut.getOriginalsTaken(), {'remote a', 'remote b', 'remote c'});
+    expect(await sut.countAway(), 2);
+    // none of the hidden one, which is not to be seen
+    expect((await sut.getCopyDue()).map((asset) => asset.id), ['a']);
+    await sut.setCopy('a', (id: 'copy', size: 1));
+    expect(await sut.getCopyDue(), isEmpty);
+  });
+
   test('another account does not see it, and does not take its small copy for an unknown one', () async {
     await ctx.newLocalAsset(id: '7', checksum: 'sum');
     await sut.add(await sut.describe({'7': 'remote'}));

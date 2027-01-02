@@ -7,11 +7,21 @@ typedef _Handler = Future<DevicePermissionStatus> Function(DevicePermission);
 class DevicePermissionService {
   const DevicePermissionService(this._permissionRepository);
 
+  /// READ/WRITE_EXTERNAL_STORAGE - Android 12.1
+  static const _maxExternalStorageSdk = 32;
+
   final DevicePermissionRepository _permissionRepository;
 
   Future<DevicePermissionStatus> galleryStatus() => _gallery(_permissionRepository.getStatus);
 
-  Future<DevicePermissionStatus> requestGallery() => _gallery(_permissionRepository.request);
+  Future<DevicePermissionStatus> requestGallery() async {
+    if (CurrentPlatform.isIOS || await _permissionRepository.getAndroidSdkVersion() <= _maxExternalStorageSdk) {
+      return _gallery(_permissionRepository.request);
+    }
+    // together: one after the other, whoever allows only some photos has to choose them twice
+    final statuses = await _permissionRepository.requestAll(const [.photos, .videos, .mediaLocation]);
+    return _gallery((permission) async => statuses[permission] ?? .denied);
+  }
 
   Future<DevicePermissionStatus> _gallery(_Handler handler) async {
     if (CurrentPlatform.isIOS) {
@@ -19,8 +29,7 @@ class DevicePermissionService {
     }
 
     final sdkVersion = await _permissionRepository.getAndroidSdkVersion();
-    const maxExternalStorageSdk = 32; // READ/WRITE_EXTERNAL_STORAGE - Android 12.1
-    final status = sdkVersion <= maxExternalStorageSdk ? await handler(.storage) : await _photosAndVideos(handler);
+    final status = sdkVersion <= _maxExternalStorageSdk ? await handler(.storage) : await _photosAndVideos(handler);
 
     const minMediaLocationSdk = 29; // ACCESS_MEDIA_LOCATION - Android 10
     if (status.hasAccess && sdkVersion >= minMediaLocationSdk) {

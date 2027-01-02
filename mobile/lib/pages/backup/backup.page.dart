@@ -25,8 +25,10 @@ import 'package:immich_mobile/providers/sync_status.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/services/keep_awake.dart';
+import 'package:immich_mobile/services/share_inbox.dart';
 import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:immich_mobile/widgets/backup/backup_info_card.dart';
+import 'package:immich_mobile/widgets/backup/backup_status_card.dart';
 import 'package:immich_mobile/widgets/backup/lost_in_drime_sheet.dart';
 import 'package:immich_mobile/widgets/backup/photo_access_card.dart';
 import 'package:immich_mobile/widgets/common/text_dialog.dart';
@@ -141,6 +143,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                 const SizedBox(height: 8),
                 const ReconnectCard(),
                 const PhotoAccessCard(),
+                BackupStatusCard(onStart: startBackup),
+                const _WaitingSharesCard(),
                 const _BackupAlbumSelectionCard(),
                 const _FolderCard(),
                 // without access all of them would say 0, as if everything was done
@@ -155,7 +159,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                     backupNotifier.stopForegroundBackup(reason: "backup button toggled off");
                   },
                 ),
-                _BackUpNowButton(onPressed: startBackup),
+                const PhoneLimitsCard(),
                 switch (error) {
                   BackupError.none => const SizedBox.shrink(),
                   // the card at the top says why
@@ -185,32 +189,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Starts at once, also with what failed before and would be tried again later. Takes no space while there is nothing to do.
-class _BackUpNowButton extends ConsumerWidget {
-  final Future<void> Function() onPressed;
-
-  const _BackUpNowButton({required this.onPressed});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isEnabled = ref.watch(appConfigProvider.select((config) => config.backup.enabled));
-    final isIdle = ref.watch(
-      backupProvider.select((state) => state.uploadItems.isEmpty && !state.isSyncing && state.remainderCount > 0),
-    );
-    if (!isEnabled || !isIdle) {
-      return const SizedBox.shrink();
-    }
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: FilledButton.tonalIcon(
-        onPressed: () => unawaited(onPressed()),
-        icon: const Icon(Icons.cloud_upload_outlined),
-        label: Text(context.t.backup_now),
       ),
     );
   }
@@ -425,6 +403,26 @@ class _FolderCard extends ConsumerWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _WaitingSharesCard extends ConsumerWidget {
+  const _WaitingSharesCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final waiting = ref.watch(waitingSharesProvider);
+    if (waiting == 0) {
+      return const SizedBox.shrink();
+    }
+    return Card.filled(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      child: ListTile(
+        leading: const Icon(Icons.move_to_inbox_outlined),
+        title: Text(context.t.shared_files_waiting(count: waiting)),
+        subtitle: Text(context.t.shared_files_waiting_description),
       ),
     );
   }

@@ -5,6 +5,8 @@ import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart' as beta_asset_service;
 import 'package:immich_mobile/domain/services/remote_album.service.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
+import 'package:immich_mobile/models/search/search_filter.model.dart';
+import 'package:immich_mobile/presentation/pages/search/paginated_search.provider.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/asset_viewer.page.dart';
 import 'package:immich_mobile/providers/album_talk.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
@@ -43,6 +45,7 @@ class DeepLinkService {
     final queryParams = link.uri.queryParameters;
 
     return switch (intent) {
+      "search" => _currentUser == null ? null : _buildSearchDeepLink(queryParams['q'] ?? '', ref),
       "backup" => _currentUser == null ? null : const BackupRoute(),
       "memory" => await _buildMemoryDeepLink(queryParams['id'], ref),
       "asset" => await _buildAssetDeepLink(queryParams['id'] ?? '', ref),
@@ -78,6 +81,26 @@ class DeepLinkService {
     }
 
     return null;
+  }
+
+  /// The search page, with the words of the link if there are any
+  PageRouteInfo _buildSearchDeepLink(String words, WidgetRef ref) {
+    final filter = ref.read(searchPreFilterProvider.notifier)..clear();
+    if (words.trim().isNotEmpty) {
+      filter.setFilter(
+        SearchFilter(
+          context: words.trim(),
+          people: {},
+          location: const .new(),
+          camera: const .new(),
+          date: const .new(),
+          display: const .new(isNotInAlbum: false, isFavorite: false),
+          rating: const .new(),
+          mediaType: .other,
+        ),
+      );
+    }
+    return const TabShellRoute(children: [SearchRoute()]);
   }
 
   Future<PageRouteInfo?> _buildMemoryDeepLink(String? memoryId, WidgetRef ref) async {

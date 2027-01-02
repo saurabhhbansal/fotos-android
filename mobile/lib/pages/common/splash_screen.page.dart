@@ -377,7 +377,10 @@ class SplashScreenPageState extends ConsumerState<SplashScreenPage> {
       // the question whether to back up waits for its answer
       final consent = SettingsRepository.instance.appConfig.backup.decided ? null : const BackupConsentRoute();
       final navigator = context.router.root.navigatorKey.currentState;
-      unawaited(context.router.replaceAll([const TabShellRoute(), ?widget.deepLink, ?consent, ?reconnect]));
+      final link = widget.deepLink;
+      unawaited(
+        context.router.replaceAll([if (link is! TabShellRoute) const TabShellRoute(), ?link, ?consent, ?reconnect]),
+      );
       if (navigator != null && widget.deepLink == null && consent == null && reconnect == null) {
         unawaited(askAboutPeopleOnce(navigator));
       }

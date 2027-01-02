@@ -10,6 +10,7 @@ import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/hide_finisher.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/small_copies.provider.dart';
+import 'package:immich_mobile/services/cleanup.service.dart';
 import 'package:logging/logging.dart';
 
 final phoneUpkeepProvider = Provider(PhoneUpkeep.new);
@@ -42,6 +43,9 @@ class PhoneUpkeep {
         }
       }
     });
+    await _try('leftovers of small copies', () => _ref.read(smallCopiesProvider).clearLeftovers());
+    // (takes a while when many are missing)
+    unawaited(_try('missing small copies', _makeMissingCopies));
     // (takes a while the first time)
     unawaited(_try('details of the photos', _readDetails));
     // (may wait for an answer to Android's question)
@@ -56,12 +60,20 @@ class PhoneUpkeep {
     if (WidgetsBinding.instance.lifecycleState case null || AppLifecycleState.resumed) {
       final finisher = await _ref.read(hideFinisherProvider.future);
       await finisher?.resume();
-      final network = await _ref.read(connectivityApiProvider).getCapabilities();
-      if (network.contains(NetworkCapability.unmetered)) {
+      if (await _isUnmetered()) {
         await finisher?.putBack();
       }
     }
   }
+
+  Future<void> _makeMissingCopies() async {
+    if (DrimeService.isRunning && await _isUnmetered()) {
+      await _ref.read(cleanupServiceProvider).makeMissingCopies();
+    }
+  }
+
+  Future<bool> _isUnmetered() async =>
+      (await _ref.read(connectivityApiProvider).getCapabilities()).contains(NetworkCapability.unmetered);
 
   Future<void> _try(String what, Future<void> Function() work) async {
     try {

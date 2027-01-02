@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
@@ -158,11 +157,7 @@ class _BackupConsentPageState extends ConsumerState<BackupConsentPage> {
     final isFurther = device?.isFurther ?? false;
     final isOff = _isBusy || _isLooking;
     final hasAccess = ref.watch(galleryPermissionNotifier).hasAccess;
-    final selections = scope.selections([for (final album in albums) (id: album.id, name: album.name)]);
-    final total = albums.fold(0, (sum, album) => sum + album.assetCount);
-    final count = albums
-        .where((album) => selections[album.id] == BackupSelection.selected)
-        .fold(0, (sum, album) => sum + album.assetCount);
+    final (:count, :total) = scope.count(ref.watch(backupKindsProvider).valueOrNull ?? const [], albums);
     final quiet = context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.onSurfaceVariant);
 
     return PopScope(

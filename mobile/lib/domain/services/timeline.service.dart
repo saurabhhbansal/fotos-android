@@ -80,6 +80,9 @@ class TimelineFactory {
   TimelineService place(String userId, String place) =>
       TimelineService(_timelineRepository.place(userId, place, groupBy));
 
+  /// What All Photos shows of one day
+  TimelineService day(List<String> userIds, DateTime day) => TimelineService(_timelineRepository.day(userIds, day));
+
   TimelineService person(String userId, String personId) =>
       TimelineService(_timelineRepository.person(userId, personId, groupBy));
 

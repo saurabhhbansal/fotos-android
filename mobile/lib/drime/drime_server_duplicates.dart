@@ -58,13 +58,17 @@ extension _Duplicates on DrimeServer {
         hidden += item.isMotion ? 0 : 1;
         continue;
       }
+      final folder = item.folder ?? '';
+      final device = DrimeDevices.choiceOf(folder, devices)?.folder ?? folder.split('/').first;
       originals.add({
         'id': DrimeServer.assetId(item.entry.id),
         'name': item.entry.name,
-        'device': DrimeDevices.choiceOf(item.folder ?? '', devices)?.folder ?? (item.folder ?? '').split('/').first,
+        'device': device,
         'size': item.entry.size,
         'taken': _taken(item).millisecondsSinceEpoch,
         'sha256': item.entry.fileHash,
+        'edited': _editOf(item.entry) != null,
+        'album': _albumBelow(folder, device),
       });
     }
     return DrimeServer._reply(request, {
@@ -73,6 +77,15 @@ extension _Duplicates on DrimeServer {
       'hidden': hidden,
       'items': originals,
     });
+  }
+
+  /// The phone folder a file was filed under: the one right below that of its device. Folders by year are none.
+  static String? _albumBelow(String folder, String device) {
+    if (device.isEmpty || !folder.startsWith('$device/')) {
+      return null;
+    }
+    final album = folder.substring(device.length + 1).split('/').first;
+    return RegExp(r'^\d{4}').hasMatch(album) ? null : album;
   }
 
   List<List<DrimeItem>> _copies() {

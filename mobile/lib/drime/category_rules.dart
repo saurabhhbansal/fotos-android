@@ -32,6 +32,10 @@ enum PhotoKind {
   imports(isUtility: true);
 
   final bool isUtility;
+
+  /// A list that this phone keeps of what somebody did, the latest first
+  bool get isHistory => this == recentlyViewed || this == recentlyShared;
+
   const PhotoKind({this.isUtility = false});
 }
 

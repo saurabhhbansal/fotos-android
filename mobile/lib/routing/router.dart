@@ -45,15 +45,16 @@ import 'package:immich_mobile/presentation/pages/activities.page.dart';
 import 'package:immich_mobile/presentation/pages/album.page.dart';
 import 'package:immich_mobile/presentation/pages/album_folder.page.dart';
 import 'package:immich_mobile/presentation/pages/album_options.page.dart';
+import 'package:immich_mobile/presentation/pages/arrange_library.page.dart';
 import 'package:immich_mobile/presentation/pages/asset_selection_timeline.page.dart';
 import 'package:immich_mobile/presentation/pages/asset_troubleshoot.page.dart';
 import 'package:immich_mobile/presentation/pages/category.page.dart';
 import 'package:immich_mobile/presentation/pages/cleanup_preview.page.dart';
 import 'package:immich_mobile/presentation/pages/create_album.page.dart';
+import 'package:immich_mobile/presentation/pages/day.page.dart';
 import 'package:immich_mobile/presentation/pages/dev/main_timeline.page.dart';
 import 'package:immich_mobile/presentation/pages/dev/media_stat.page.dart';
 import 'package:immich_mobile/presentation/pages/device_photos.page.dart';
-import 'package:immich_mobile/presentation/pages/download_info.page.dart';
 import 'package:immich_mobile/presentation/pages/duplicates.page.dart';
 import 'package:immich_mobile/presentation/pages/edit/edit.page.dart';
 import 'package:immich_mobile/presentation/pages/favorite.page.dart';
@@ -196,6 +197,8 @@ class AppRouter extends RootStackRouter {
     AutoRoute(page: FeaturedRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: PersonReviewRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: PeopleGroupRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: ArrangeLibraryRoute.page, guards: [_authGuard, _duplicateGuard]),
+    AutoRoute(page: DayRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: CategoryRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: DevicePhotosRoute.page, guards: [_authGuard]),
     AutoRoute(page: TripsRoute.page, guards: [_authGuard, _duplicateGuard]),
@@ -216,7 +219,6 @@ class AppRouter extends RootStackRouter {
     AutoRoute(page: BackupAssetDetailRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: DeletedInDrimeRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: AssetTroubleshootRoute.page, guards: [_authGuard, _duplicateGuard]),
-    AutoRoute(page: DownloadInfoRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: CleanupPreviewRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: SlideshowRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: MemoryListRoute.page, guards: [_authGuard, _duplicateGuard]),

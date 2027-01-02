@@ -11,10 +11,39 @@ import 'package:pigeon/pigeon.dart';
     dartPackageName: 'immich_mobile',
   ),
 )
-enum NetworkCapability { cellular, wifi, vpn, unmetered }
+enum NetworkCapability {
+  cellular,
+  wifi,
+  vpn,
+  unmetered,
+
+  /// Data Saver is on, and this network is one it counts for
+  dataSaver,
+}
+
+enum PhoneChange { network, power, photos }
+
+/// What Android itself does to save battery
+class PhoneLimits {
+  const PhoneLimits({required this.isPowerSaving, required this.isBackgroundRestricted});
+
+  final bool isPowerSaving;
+  final bool isBackgroundRestricted;
+}
+
+/// Android tells the open app
+@FlutterApi()
+abstract class PhoneEvents {
+  void onChanged(PhoneChange change);
+}
 
 @HostApi()
 abstract class ConnectivityApi {
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   List<NetworkCapability> getCapabilities();
+
+  PhoneLimits getLimits();
+
+  /// `PhoneEvents` from now on, for as long as this app is open. For the open app only.
+  void watch();
 }

@@ -116,6 +116,12 @@ class DrimeException implements Exception {
   /// Status of an upload that can't go anywhere: the folder the person chose for it is no longer there
   static const folderIsGone = 461;
 
+  /// Status of an upload for which Drime has no space left
+  static const isFull = 507;
+
+  /// Status of an upload that somebody stopped
+  static const cancelled = 499;
+
   const DrimeException(this.status, this.message);
   const DrimeException.unexpected() : this(0, 'Drime sent an unexpected reply.');
   const DrimeException.offline() : this(0, 'Drime could not be reached.');
@@ -135,7 +141,7 @@ class DrimeException implements Exception {
       return const DrimeException(413, 'File too large for Drime.');
     }
     if ((status == 422 || status == 403) && message.toLowerCase().contains('space')) {
-      return const DrimeException(507, 'Your Drime storage is full.');
+      return const DrimeException(isFull, 'Your Drime storage is full.');
     }
     if (status == 401) {
       return const DrimeException.notConnected();

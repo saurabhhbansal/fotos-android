@@ -225,6 +225,7 @@ typedef _Start = ({
   Uint8List agents,
   String app,
   String model,
+  bool isInBackground,
 });
 
 /// One of several files with the same content; the folder is below "Camera uploads".
@@ -359,15 +360,15 @@ class DrimeService {
   final Uri site;
   final String secret;
 
-  /// Status of an upload that was cancelled
-  static const cancelled = 499;
+  static const cancelled = DrimeException.cancelled;
 
   const DrimeService(this.site, this.secret);
 
   String get endpoint => '$site/api';
 
   /// Starts the server in an isolate of its own, so that reading and sending never hold up the screen.
-  static Future<DrimeService> start() async {
+  /// [isInBackground]: nobody looks, so Drime is listed less often
+  static Future<DrimeService> start({bool isInBackground = false}) async {
     final running = _instance;
     if (running != null) {
       return running;
@@ -390,6 +391,7 @@ class DrimeService {
         agents: Uint8List.sublistView(agents),
         app: '${package.version} (${package.buildNumber}, Android)',
         model: await _deviceModel(),
+        isInBackground: isInBackground,
       ),
       debugName: 'drime',
       errorsAreFatal: false,
@@ -436,6 +438,7 @@ class DrimeService {
           phoneDates: phone.dates,
           isBackupOn: phone.isBackupOn,
           directory: directory,
+          maxAge: start.isInBackground ? DrimeLibrary.inBackground : DrimeLibrary.inFront,
         ),
         secret: installation.secret,
         directory: directory,
@@ -464,6 +467,7 @@ class DrimeService {
                   library: server.library,
                   isFree: isFree,
                   isSettled: () => server.isSettled,
+                  isResting: () => server.isResting,
                   original: server.originalOf,
                   directory: directory,
                   copy: (photos) => AnalysisCopy(
@@ -703,6 +707,8 @@ class DrimeService {
     'viewed': [id],
   }).then<void>((_) {}, onError: (_) {});
 
+  Future<void> clearRecent(PhotoKind kind) => call('categories', {'clear': kind.name});
+
   Future<void> noteShared(List<String> ids) => call('categories', {'shared': ids}).then<void>((_) {}, onError: (_) {});
 
   Future<List<List<DrimeFileCopy>>> duplicates() async => [
@@ -753,6 +759,8 @@ class DrimeService {
             size: item['size'] as int,
             taken: DateTime.fromMillisecondsSinceEpoch(item['taken'] as int),
             sha256: item['sha256'] as String?,
+            isEdited: item['edited'] == true,
+            album: item['album'] as String?,
           ),
       ],
     );
@@ -840,6 +848,9 @@ class DrimeService {
     return (json['wrong'] as Map).cast<String, bool>();
   }
 
+  /// Originals are coming back to the phone, or no longer. Nothing waits for it, and nothing fails without it.
+  Future<void> rest(bool isOn) => call('rest', {'on': isOn}).then<void>((_) {}, onError: (_) {});
+
   /// The gallery has these now.
   Future<void> wroteHearts(Map<String, bool> hearts) => call('hearts', {'wrote': hearts});
 
@@ -869,18 +880,32 @@ class DrimeService {
   Future<void> keepPicture(String asset, File picture) => call('hidden-picture', {'id': asset, 'path': picture.path});
 
   /// The file as it is in Drime, or a small picture of it, or the photo as the editor left it
-  Future<void> download(String asset, File file, {bool isSmall = false, bool isEdited = false}) async {
+  /// With [resume] it goes on after what is in the file already, which an interrupted download left there.
+  Future<void> download(
+    String asset,
+    File file, {
+    bool isSmall = false,
+    bool isEdited = false,
+    bool resume = false,
+  }) async {
     final client = HttpClient();
     try {
       final request = await client.getUrl(
         site.resolve('/api/assets/$asset/${isSmall ? 'thumbnail?size=thumbnail' : 'original?edited=$isEdited'}'),
       );
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $secret');
+      final before = resume && file.existsSync() ? await file.length() : 0;
+      if (before > 0) {
+        request.headers.set(HttpHeaders.rangeHeader, 'bytes=$before-');
+      }
       final response = await request.close();
-      if (response.statusCode != HttpStatus.ok) {
+      final isRest = response.statusCode == HttpStatus.partialContent;
+      if (!isRest && response.statusCode != HttpStatus.ok) {
         throw DrimeException(response.statusCode, 'Not downloaded.');
       }
-      await response.timeout(const Duration(minutes: 2)).pipe(file.openWrite());
+      await response
+          .timeout(const Duration(minutes: 2))
+          .pipe(file.openWrite(mode: isRest ? FileMode.append : FileMode.write));
     } finally {
       client.close(force: true);
     }

@@ -4,16 +4,26 @@ import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/local/freed_asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/freed_asset.drift.dart';
+import 'package:immich_mobile/data/db/main/table/local/kept_asset.drift.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/freed_asset.model.dart';
 import 'package:immich_mobile/infrastructure/repositories/freed_asset.repository.drift.dart';
 
-/// The record of what left this phone because Drime has it, for the account that is signed in.
+/// The record of what left this phone because Drime has it, and of what came back from there, for the account that is
+/// signed in.
 @DriftAccessor()
 class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepositoryMixin {
   FreedAssetRepository(super.attachedDatabase);
 
   Drift get _db => attachedDatabase;
+
+  /// The start of the IDs of pictures of an edit that are kept beside an original which is on the phone
+  static const editPrefix = 'edit:';
+
+  /// How long Free Up Space leaves alone what came back from Drime, or was changed since (`SaveToDevice.rest`)
+  static const rest = Duration(days: 7);
+
+  Future<String?> get _account async => (await (_db.authUserEntity.select()..limit(1)).getSingleOrNull())?.id;
 
   Expression<bool> _isMine(Expression<String> account) => account.isInQuery(
     _db.selectOnly(_db.authUserEntity)
@@ -54,30 +64,118 @@ class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepos
 
   /// [hidden]: Hide takes them.
   Future<void> add(Iterable<FreedAsset> assets, {HiddenForm? hidden}) async {
-    if (assets.isEmpty) {
+    final account = assets.isEmpty ? null : await _account;
+    if (account == null) {
       return;
     }
-    final account = await (_db.authUserEntity.select()..limit(1)).getSingleOrNull();
+    await _insert(account, assets, hidden: hidden, mode: InsertMode.insertOrReplace);
+  }
+
+  /// Notes photos that are about to leave, so that they are known even if the app ends before [add]. A record there is
+  /// stays as it is. Returns the IDs of those that had none, for [remove] if they don't leave after all.
+  Future<Set<String>> addAhead(Iterable<FreedAsset> assets, {HiddenForm? hidden}) async {
+    final account = assets.isEmpty ? null : await _account;
+    if (account == null) {
+      return const {};
+    }
+    final known = <String>{};
+    for (final slice in assets.map((asset) => asset.id).slices(kDriftMaxChunk)) {
+      final query = _db.freedAssetEntity.select()..where((row) => row.accountId.equals(account) & row.id.isIn(slice));
+      known.addAll(await query.map((row) => row.id).get());
+    }
+    final fresh = assets.where((asset) => !known.contains(asset.id)).toList();
+    await _insert(account, fresh, hidden: hidden, mode: InsertMode.insertOrIgnore);
+    return {for (final asset in fresh) asset.id};
+  }
+
+  Future<void> remove(Iterable<String> ids) async {
+    for (final slice in ids.slices(kDriftMaxChunk)) {
+      final query = _db.freedAssetEntity.delete()..where((row) => _isMine(row.accountId) & row.id.isIn(slice));
+      await query.go();
+    }
+  }
+
+  Future<void> _insert(String account, Iterable<FreedAsset> assets, {HiddenForm? hidden, required InsertMode mode}) =>
+      _db.batch((batch) {
+        batch.insertAll(_db.freedAssetEntity, [
+          for (final asset in assets)
+            FreedAssetEntityCompanion.insert(
+              accountId: account,
+              id: asset.id,
+              remoteId: asset.remoteId,
+              checksum: asset.checksum,
+              name: asset.name,
+              albumId: Value(asset.albumId),
+              albumName: Value(asset.albumName),
+              takenAt: asset.takenAt,
+              freedAt: Value(asset.freedAt),
+              copyId: Value(asset.copyId),
+              copySize: Value(asset.copySize),
+              hidden: Value(hidden ?? asset.hidden),
+              copyDue: Value(asset.copyDue),
+            ),
+        ], mode: mode);
+      });
+
+  /// The items in Drime whose original Free Up Space or Hide took off this phone
+  Future<Set<String>> getOriginalsTaken() async {
+    final freed = _db.freedAssetEntity;
+    final query = freed.selectOnly(distinct: true)
+      ..addColumns([freed.remoteId])
+      ..where(_isMine(freed.accountId) & freed.id.like('$editPrefix%').not());
+    return (await query.map((row) => row.read(freed.remoteId)!).get()).toSet();
+  }
+
+  /// How many originals this app took off the phone are not back on it: they are only in Drime now.
+  Future<int> countAway() async {
+    final (freed, local) = (_db.freedAssetEntity, _db.localAssetEntity);
+    final count = freed.checksum.count(distinct: true);
+    final query = freed.selectOnly()
+      ..addColumns([count])
+      ..where(
+        _isMine(freed.accountId) &
+            freed.id.like('$editPrefix%').not() &
+            notExistsQuery(
+              local.selectOnly()
+                ..addColumns([local.id])
+                ..where(local.checksum.equalsExp(freed.checksum)),
+            ),
+      );
+    return await query.map((row) => row.read(count)!).getSingle();
+  }
+
+  /// Photos that left without the small copy that was to take their place, whose original is not back, and that are still
+  /// to be seen in Drime
+  Future<List<FreedAsset>> getCopyDue() {
+    final (freed, local, remote) = (_db.freedAssetEntity, _db.localAssetEntity, _db.remoteAssetEntity);
+    final query = freed.select().join([innerJoin(remote, remote.id.equalsExp(freed.remoteId), useColumns: false)])
+      ..where(
+        _isMine(freed.accountId) &
+            freed.copyDue.equals(true) &
+            freed.copyId.isNull() &
+            freed.hidden.isNull() &
+            remote.visibility.equalsValue(AssetVisibility.locked).not() &
+            remote.deletedAt.isNull() &
+            notExistsQuery(
+              local.selectOnly()
+                ..addColumns([local.id])
+                ..where(local.checksum.equalsExp(freed.checksum)),
+            ),
+      )
+      ..orderBy([OrderingTerm.asc(freed.takenAt)]);
+    return query.map((row) => row.readTable(freed).toDto()).get();
+  }
+
+  /// These contents came back from Drime onto the phone.
+  Future<void> addKept(Iterable<String> checksums, {DateTime? at}) async {
+    final account = checksums.isEmpty ? null : await _account;
     if (account == null) {
       return;
     }
     await _db.batch((batch) {
-      batch.insertAll(_db.freedAssetEntity, [
-        for (final asset in assets)
-          FreedAssetEntityCompanion.insert(
-            accountId: account.id,
-            id: asset.id,
-            remoteId: asset.remoteId,
-            checksum: asset.checksum,
-            name: asset.name,
-            albumId: Value(asset.albumId),
-            albumName: Value(asset.albumName),
-            takenAt: asset.takenAt,
-            freedAt: Value(asset.freedAt),
-            copyId: Value(asset.copyId),
-            copySize: Value(asset.copySize),
-            hidden: Value(hidden ?? asset.hidden),
-          ),
+      batch.insertAll(_db.keptAssetEntity, [
+        for (final checksum in checksums)
+          KeptAssetEntityCompanion.insert(accountId: account, checksum: checksum, keptAt: at ?? DateTime.now()),
       ], mode: InsertMode.insertOrReplace);
     });
   }
@@ -93,7 +191,9 @@ class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepos
 
   Future<void> setCopy(String id, ({String id, int size}) copy) async {
     final query = _db.freedAssetEntity.update()..where((row) => _isMine(row.accountId) & row.id.equals(id));
-    await query.write(FreedAssetEntityCompanion(copyId: Value(copy.id), copySize: Value(copy.size)));
+    await query.write(
+      FreedAssetEntityCompanion(copyId: Value(copy.id), copySize: Value(copy.size), copyDue: const Value(false)),
+    );
   }
 
   /// Those of these items in Drime
@@ -127,7 +227,8 @@ class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepos
             remote.visibility.equalsValue(AssetVisibility.locked).not() &
             remote.deletedAt.isNull(),
       )
-      ..orderBy([OrderingTerm.asc(freed.takenAt)]);
+      // (an original that left comes back before the picture of an edit that stood beside it)
+      ..orderBy([OrderingTerm.asc(freed.id.like('$editPrefix%')), OrderingTerm.asc(freed.takenAt)]);
     return query.map((row) => row.readTable(freed).toDto()).get();
   }
 
@@ -210,6 +311,7 @@ class FreedAssetRepository extends DatabaseAccessor<Drift> with $FreedAssetRepos
       ..where(
         _isMine(freed.accountId) &
             freed.copyId.isNotNull() &
+            freed.id.like('$editPrefix%').not() &
             existsQuery(
               local.selectOnly()
                 ..addColumns([local.id])

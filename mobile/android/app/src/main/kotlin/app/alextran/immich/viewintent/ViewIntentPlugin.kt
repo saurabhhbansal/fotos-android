@@ -9,6 +9,11 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import app.alextran.immich.MainActivity
+import app.alextran.immich.R
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -38,6 +43,28 @@ class ViewIntentPlugin : FlutterPlugin, ActivityAware, PluginRegistry.NewIntentL
     ViewIntentHostApi.setUp(binding.binaryMessenger, null)
     ioScope.cancel()
     context = null
+  }
+
+  override fun setShortcuts(shortcuts: List<AppShortcut>) {
+    val ctx = context ?: return
+    val entries = shortcuts.take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(ctx)).mapIndexed { rank, entry ->
+      ShortcutInfoCompat.Builder(ctx, entry.id)
+        .setShortLabel(entry.label)
+        .setRank(rank)
+        .setIcon(
+          IconCompat.createWithResource(ctx, if (entry.isSearch) R.drawable.shortcut_search else R.drawable.shortcut_album)
+        )
+        .setIntent(Intent(Intent.ACTION_VIEW, Uri.parse(entry.link)).setClass(ctx, MainActivity::class.java))
+        .build()
+    }
+    // one that somebody dragged to the home screen stays there: without its album it must not work any more
+    val gone = ShortcutManagerCompat.getShortcuts(ctx, ShortcutManagerCompat.FLAG_MATCH_PINNED).map { it.id } -
+      entries.map { it.id }.toSet()
+    if (gone.isNotEmpty()) {
+      ShortcutManagerCompat.disableShortcuts(ctx, gone, null)
+    }
+    ShortcutManagerCompat.enableShortcuts(ctx, entries)
+    ShortcutManagerCompat.setDynamicShortcuts(ctx, entries)
   }
 
   override fun onAttachedToActivity(binding: ActivityPluginBinding) {

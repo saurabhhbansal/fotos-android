@@ -24,10 +24,9 @@ class ShareIntentPage extends ConsumerWidget {
 
     final isUploading = candidates.any((candidate) => candidate.status == UploadStatus.running);
     final isUploaded =
-        candidates.isNotEmpty &&
-        candidates.every(
-          (candidate) => candidate.status == UploadStatus.complete || candidate.status == UploadStatus.failed,
-        );
+        candidates.isNotEmpty && candidates.every((candidate) => candidate.status == UploadStatus.complete);
+    final hasFailed = !isUploading && candidates.any((candidate) => candidate.status == UploadStatus.failed);
+    final hasStarted = isUploading || candidates.any((candidate) => candidate.status != UploadStatus.enqueued);
 
     void removeAttachment(ShareIntentAttachment attachment) {
       ref.read(shareIntentUploadProvider.notifier).removeAttachment(attachment);
@@ -37,10 +36,7 @@ class ShareIntentPage extends ConsumerWidget {
       ref.read(shareIntentUploadProvider.notifier).addAttachments(attachments);
     }
 
-    Future<void> upload() async {
-      final files = candidates.map((candidate) => candidate.file).toList();
-      await ref.read(shareIntentUploadProvider.notifier).uploadAll(files);
-    }
+    Future<void> upload() => ref.read(shareIntentUploadProvider.notifier).uploadAll();
 
     bool isSelected(ShareIntentAttachment attachment) {
       return candidates.contains(attachment);
@@ -82,14 +78,22 @@ class ShareIntentPage extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(vertical: 4.0, horizontal: 16),
             child: LargeLeadingTile(
               onTap: () => toggleSelection(attachment),
-              disabled: isUploading || isUploaded,
+              disabled: hasStarted,
               selected: isSelected(attachment),
               leading: Stack(
                 children: [
                   ClipRRect(
                     borderRadius: const BorderRadius.all(Radius.circular(16)),
                     child: attachment.isImage
-                        ? Image.file(attachment.file, width: 64, height: 64, fit: BoxFit.cover)
+                        ? Image.file(
+                            target.file,
+                            width: 64,
+                            height: 64,
+                            cacheWidth: (64 * MediaQuery.devicePixelRatioOf(context)).round(),
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                            errorBuilder: (_, _, _) => const SizedBox.square(dimension: 64),
+                          )
                         : const SizedBox(
                             width: 64,
                             height: 64,
@@ -126,12 +130,22 @@ class ShareIntentPage extends ConsumerWidget {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16.0),
-          child: SizedBox(
-            height: 48,
-            child: ElevatedButton(
-              onPressed: (isUploading || isUploaded) ? null : upload,
-              child: (isUploading || isUploaded) ? UploadingText(candidates: candidates) : Text(context.t.upload),
-            ),
+          child: Column(
+            mainAxisSize: .min,
+            crossAxisAlignment: .stretch,
+            spacing: 12,
+            children: [
+              if (hasFailed) Text(context.t.shared_files_kept, textAlign: .center),
+              SizedBox(
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: isUploading || isUploaded || candidates.isEmpty ? null : upload,
+                  child: isUploading || isUploaded
+                      ? UploadingText(candidates: candidates)
+                      : Text(hasFailed ? context.t.retry : context.t.upload),
+                ),
+              ),
+            ],
           ),
         ),
       ),

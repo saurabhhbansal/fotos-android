@@ -61,6 +61,8 @@ class BackupGlance(val icon: Int, val tint: Long, val title: String, val lines: 
               when (status.reason) {
                 "wifi" -> R.string.glance_wifi
                 "charger" -> R.string.glance_charger
+                "connection" -> R.string.glance_connection
+                "paused" -> R.string.glance_paused
                 else -> R.string.glance_continue
               }
             ),

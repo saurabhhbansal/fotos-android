@@ -19,6 +19,12 @@ class SmallCopies {
   static const folder = 'Fotos previews';
   static const edge = 2048;
 
+  /// A generous guess of what a small copy takes
+  static const _bytes = 1000000;
+
+  /// In the name of a picture of an edit that stands beside the original
+  static const _editedMark = ' (edited)';
+
   /// What Android adds to a name that is taken already
   static final _counter = RegExp(r' \(\d+\)$');
 
@@ -32,8 +38,27 @@ class SmallCopies {
     return '${dot <= 0 ? original : original.substring(0, dot)}$marker.jpg';
   }
 
+  static String editedNameOf(String original) {
+    final dot = original.lastIndexOf('.');
+    return '${dot <= 0 ? original : original.substring(0, dot)}$_editedMark.jpg';
+  }
+
   Future<Directory> get _directory async =>
       Directory('${(await getTemporaryDirectory()).path}/small-copies').create(recursive: true);
+
+  /// How many to make ready before their originals leave: they take room for that moment, at most a quarter of what is
+  /// free
+  Future<int> partSize() async => (await _phone.freeSpace() ~/ 4 ~/ _bytes).clamp(20, 500);
+
+  /// Removes what an app that was ended in the middle of its work left behind.
+  Future<void> clearLeftovers() async {
+    final old = DateTime.now().subtract(const Duration(days: 1));
+    await for (final file in (await _directory).list()) {
+      if (file.statSync().modified.isBefore(old)) {
+        await file.delete(recursive: true);
+      }
+    }
+  }
 
   /// Made while the original is still there. null for a video, and for what this phone can't read.
   Future<SmallCopy?> make(LocalAsset asset) async {
@@ -80,12 +105,39 @@ class SmallCopies {
     return (file: file, name: nameOf(name), taken: taken);
   }
 
-  /// An original from Drime, as Restore Originals brings it back. false: Android did not take it.
-  /// [album]: the phone's album it was in
-  Future<bool> saveOriginal(File file, {required String name, required DateTime taken, String? album}) async {
+  /// An original from Drime, as Restore Originals brings it back. Returns its ID in the phone's photos; null: Android did
+  /// not take it. [album]: the phone folder it was in
+  Future<String?> saveOriginal(File file, {required String name, required DateTime taken, String? album}) {
     final isFolder =
         album != null && album.isNotEmpty && album != folder && !album.contains('/') && !album.startsWith('.');
-    return await _phone.save(file.path, name, taken.millisecondsSinceEpoch, isFolder ? album : 'Fotos') != null;
+    return _phone.save(file.path, name, taken.millisecondsSinceEpoch, isFolder ? album : 'Fotos');
+  }
+
+  /// Puts the picture of an edit beside an original that is on the phone again, so that other apps show the photo as it
+  /// was edited. It goes like a small copy when the photo is hidden or deleted, or edited anew.
+  Future<void> keepBeside(
+    File edited, {
+    required String remoteId,
+    required String checksum,
+    required String name,
+    required DateTime taken,
+  }) async {
+    final pictureName = editedNameOf(name);
+    final kept = await keep(await ofEdited(edited, name: pictureName, taken: taken));
+    if (kept == null) {
+      return;
+    }
+    await _freed.add([
+      FreedAsset(
+        id: '${FreedAssetRepository.editPrefix}${kept.id}',
+        remoteId: remoteId,
+        checksum: checksum,
+        name: pictureName,
+        takenAt: taken,
+        copyId: kept.id,
+        copySize: kept.size,
+      ),
+    ]);
   }
 
   /// Off the phone again: the original stays after all.
@@ -211,18 +263,25 @@ class SmallCopies {
     final found = <FreedAsset>[];
     for (final copy in unknown) {
       // (the counter comes last: "IMG_1 (Drime preview) (1).jpg")
-      final name = '${_stem(copy.name).replaceFirst(marker, '')}.jpg';
+      final stem = _stem(copy.name).replaceFirst(marker, '');
       final taken = DateTime.fromMillisecondsSinceEpoch(copy.taken);
-      final fitting = (pictures[_stem(name)] ?? const [])
-          .where((picture) => picture.taken.difference(taken).inMilliseconds.abs() <= 2000)
-          .toList();
+      List<({String id, String checksum, String name, DateTime taken, bool isTrashed})> fittingFor(String stem) => [
+        for (final picture in pictures[_stem('$stem.jpg')] ?? const [])
+          if (picture.taken.difference(taken).inMilliseconds.abs() <= 2000) picture,
+      ];
+      var fitting = fittingFor(stem);
+      // (a photo of its own can end like that too, so the name as it is comes first)
+      final isEdit = fitting.isEmpty && stem.endsWith(_editedMark);
+      if (isEdit) {
+        fitting = fittingFor(stem.substring(0, stem.length - _editedMark.length));
+      }
       if (fitting case [final picture] when !picture.isTrashed) {
         found.add(
           FreedAsset(
-            id: 'copy:${copy.id}',
+            id: '${isEdit ? FreedAssetRepository.editPrefix : 'copy:'}${copy.id}',
             remoteId: picture.id,
             checksum: picture.checksum,
-            name: name,
+            name: '$stem.jpg',
             takenAt: picture.taken,
             copyId: copy.id,
             copySize: copy.size,

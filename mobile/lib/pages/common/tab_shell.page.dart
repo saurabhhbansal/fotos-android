@@ -8,7 +8,9 @@ import 'package:immich_mobile/domain/models/events.model.dart';
 import 'package:immich_mobile/domain/utils/event_stream.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/platform/view_intent_api.g.dart';
 import 'package:immich_mobile/presentation/pages/search/paginated_search.provider.dart';
+import 'package:immich_mobile/providers/app_shortcuts.provider.dart';
 import 'package:immich_mobile/providers/haptic_feedback.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/categories.provider.dart';
@@ -18,6 +20,7 @@ import 'package:immich_mobile/providers/infrastructure/restore.provider.dart';
 import 'package:immich_mobile/providers/search/search_input_focus.provider.dart';
 import 'package:immich_mobile/providers/tab.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
+import 'package:immich_mobile/services/view_intent.service.dart';
 
 @RoutePage()
 class TabShellPage extends ConsumerStatefulWidget {
@@ -29,11 +32,32 @@ class TabShellPage extends ConsumerStatefulWidget {
 
 class _TabShellPageState extends ConsumerState<TabShellPage> {
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => mounted ? unawaited(_offer(ref.read(appShortcutsProvider))) : null,
+    );
+  }
+
+  /// What a long press on the app's icon offers
+  Future<void> _offer(List<({String id, String name})> albums) => ref.read(viewIntentServiceProvider).setShortcuts([
+    AppShortcut(id: 'search', label: context.t.search, link: 'fotos://search', isSearch: true),
+    for (final album in albums)
+      AppShortcut(
+        id: 'album-${album.id}',
+        label: album.name,
+        link: 'fotos://album?id=${Uri.encodeQueryComponent(album.id)}',
+        isSearch: false,
+      ),
+  ]);
+
+  @override
   Widget build(BuildContext context) {
     final isScreenLandscape = context.orientation == Orientation.landscape;
     final isReadonlyModeEnabled = ref.watch(readonlyModeProvider);
     // a restore that was not finished goes on
     ref.listen(restoreProvider, (_, _) {});
+    ref.listen(appShortcutsProvider, (_, albums) => unawaited(_offer(albums)));
 
     final navigationDestinations = [
       NavigationDestination(

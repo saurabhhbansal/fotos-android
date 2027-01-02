@@ -22,9 +22,14 @@ class BackgroundWorkerApiImpl(context: Context, private val messenger: BinaryMes
   BackgroundWorkerFgHostApi {
   private val ctx: Context = context.applicationContext
 
-  override fun enable() {
-    enqueueMediaObserver(ctx)
-    enqueuePeriodicWorker(ctx)
+  override fun enable(isBackupOn: Boolean) {
+    BackgroundWorkerPreferences(ctx).isBackupOn = isBackupOn
+    if (isBackupOn) {
+      enqueueMediaObserver(ctx)
+      enqueuePeriodicWorker(ctx)
+    } else {
+      cancelBackup()
+    }
     enqueueLookStarter(ctx)
   }
 
@@ -34,17 +39,26 @@ class BackgroundWorkerApiImpl(context: Context, private val messenger: BinaryMes
 
   override fun configure(settings: BackgroundWorkerSettings) {
     BackgroundWorkerPreferences(ctx).updateSettings(settings)
-    enqueueMediaObserver(ctx)
-    enqueuePeriodicWorker(ctx)
+    if (BackgroundWorkerPreferences(ctx).isBackupOn) {
+      enqueueMediaObserver(ctx)
+      enqueuePeriodicWorker(ctx)
+    }
   }
 
-  override fun disable() {
+  private fun cancelBackup() {
     WorkManager.getInstance(ctx).apply {
       cancelUniqueWork(OBSERVER_WORKER_NAME)
       cancelUniqueWork(BACKGROUND_WORKER_NAME)
       cancelUniqueWork(RETRY_WORKER_NAME)
       cancelUniqueWork(ASKED_WORKER_NAME)
       cancelUniqueWork(PERIODIC_WORKER_NAME)
+    }
+  }
+
+  override fun disable() {
+    BackgroundWorkerPreferences(ctx).isBackupOn = false
+    cancelBackup()
+    WorkManager.getInstance(ctx).apply {
       cancelUniqueWork(LOOK_STARTER_NAME)
       cancelUniqueWork(LOOK_WORKER_NAME)
     }
@@ -157,6 +171,9 @@ class BackgroundWorkerApiImpl(context: Context, private val messenger: BinaryMes
 
     /** [isNext]: right after the one that is ending now */
     fun enqueueBackgroundWorker(ctx: Context, isNext: Boolean = false) {
+      if (!BackgroundWorkerPreferences(ctx).isBackupOn) {
+        return
+      }
       val constraints = Constraints.Builder().setRequiresBatteryNotLow(true).build()
       val work = OneTimeWorkRequestBuilder<BackgroundWorker>()
         .setConstraints(constraints)
@@ -173,6 +190,9 @@ class BackgroundWorkerApiImpl(context: Context, private val messenger: BinaryMes
     }
 
     fun enqueueBackgroundWorkerWhenConnected(ctx: Context) {
+      if (!BackgroundWorkerPreferences(ctx).isBackupOn) {
+        return
+      }
       val settings = BackgroundWorkerPreferences(ctx).getSettings()
       val constraints = Constraints.Builder().apply {
         setRequiredNetworkType(NetworkType.CONNECTED)

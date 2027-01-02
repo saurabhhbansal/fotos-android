@@ -14,6 +14,7 @@ import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/repositories/widget.repository.dart';
+import 'package:immich_mobile/services/backup_gate.dart';
 import 'package:logging/logging.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -21,7 +22,7 @@ import 'package:path_provider/path_provider.dart';
 enum GlanceState { upToDate, working, waiting, problem, off }
 
 /// Why the backup waits, or why it is off
-enum GlanceReason { wifi, charger, signIn, nothingChosen }
+enum GlanceReason { wifi, charger, connection, paused, signIn, nothingChosen }
 
 final backupGlanceProvider = Provider(
   (ref) => BackupGlance(
@@ -110,8 +111,15 @@ class BackupGlance {
     if (isWorking) {
       return (GlanceState.working, null);
     }
+    if (BackupGate.isPaused) {
+      return (GlanceState.waiting, GlanceReason.paused);
+    }
+    final network = await _capabilities();
+    if (network.isEmpty) {
+      return (GlanceState.waiting, GlanceReason.connection);
+    }
     final needsWiFi = !backup.useCellularForPhotos || !backup.useCellularForVideos;
-    if (needsWiFi && !(await _capabilities()).isUnmetered) {
+    if (!network.isUnmetered && (needsWiFi || network.isSavingData)) {
       return (GlanceState.waiting, GlanceReason.wifi);
     }
     if (backup.requireCharging && !await _isCharging()) {

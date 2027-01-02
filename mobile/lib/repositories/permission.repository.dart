@@ -21,6 +21,15 @@ class DevicePermissionRepository {
   Future<DevicePermissionStatus> request(DevicePermission permission) async =>
       (await permission.handler.request()).toDevicePermissionStatus();
 
+  /// With one question of Android for all of them
+  Future<Map<DevicePermission, DevicePermissionStatus>> requestAll(List<DevicePermission> permissions) async {
+    final statuses = await [for (final permission in permissions) permission.handler].request();
+    return {
+      for (final permission in permissions)
+        permission: statuses[permission.handler]?.toDevicePermissionStatus() ?? .denied,
+    };
+  }
+
   // TODO(shenlong): Move this to it's own device info repo
   Future<int> getAndroidSdkVersion() async {
     if (CurrentPlatform.isIOS) {

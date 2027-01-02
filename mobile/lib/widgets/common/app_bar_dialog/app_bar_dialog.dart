@@ -13,6 +13,7 @@ import 'package:immich_mobile/models/server_info/server_disk_info.model.dart';
 import 'package:immich_mobile/pages/common/settings.page.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/backup/backup_server.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/locale_provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
@@ -20,7 +21,7 @@ import 'package:immich_mobile/providers/websocket.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/common/app_bar_dialog/app_bar_profile_info.dart';
 import 'package:immich_mobile/widgets/common/app_bar_dialog/app_bar_server_info.dart';
-import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
+import 'package:immich_mobile/widgets/common/app_bar_dialog/sign_out_dialog.dart';
 import 'package:immich_mobile/widgets/common/immich_title_text.dart';
 import 'package:immich_mobile/widgets/settings/about_settings.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -120,38 +121,35 @@ class ImmichAppBarDialog extends HookConsumerWidget {
               .hasUnsent()
               .timeout(const Duration(seconds: 8))
               .catchError((_) => false);
+          final away = await ref.read(driftProvider).freedAssetRepository.countAway();
           if (!context.mounted) {
             return;
           }
           isLoggingOut.value = false;
 
-          unawaited(
-            showDialog(
-              context: context,
-              builder: (BuildContext ctx) {
-                return ConfirmDialog(
-                  title: context.t.app_bar_signout_dialog_title,
-                  content: hasUnsent ? context.t.sign_out_unsent : context.t.app_bar_signout_dialog_content,
-                  ok: hasUnsent ? context.t.sign_out_anyway : context.t.yes,
-                  cancel: hasUnsent ? context.t.sign_out_wait : null,
-                  onOk: () async {
-                    isLoggingOut.value = true;
-                    await ref.read(authProvider.notifier).logout().whenComplete(() => isLoggingOut.value = false);
-                    if (!context.mounted) {
-                      return;
-                    }
-
-                    ref.read(websocketProvider.notifier).disconnect();
-                    if (!context.mounted) {
-                      return;
-                    }
-
-                    unawaited(context.replaceRoute(const LoginRoute()));
-                  },
-                );
-              },
-            ),
+          final choice = await showDialog<SignOutChoice>(
+            context: context,
+            builder: (_) => SignOutDialog(hasUnsent: hasUnsent, originalsAway: away),
           );
+          if (!context.mounted) {
+            return;
+          }
+          switch (choice) {
+            case .restore:
+              unawaited(context.pushRoute(SettingsSubRoute(section: SettingSection.restore)));
+            case .signOut:
+              isLoggingOut.value = true;
+              await ref.read(authProvider.notifier).logout().whenComplete(() => isLoggingOut.value = false);
+              if (!context.mounted) {
+                return;
+              }
+              ref.read(websocketProvider.notifier).disconnect();
+              if (!context.mounted) {
+                return;
+              }
+              unawaited(context.replaceRoute(const LoginRoute()));
+            case null:
+          }
         },
         trailing: isLoggingOut.value
             ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))

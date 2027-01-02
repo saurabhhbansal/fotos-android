@@ -41,6 +41,47 @@ void main() {
     expect((details.width, details.height, details.make, details.latitude), (120, 80, null, null));
   });
 
+  test('the day it was taken, from the file or not at all', () async {
+    expect((await fixture('plain.jpg')).taken, null);
+    Uint8List movie(int seconds) {
+      final head = ByteData(108)
+        ..setUint32(4, seconds)
+        ..setUint32(12, 1000)
+        ..setUint32(16, 2500);
+      List<int> box(String type, List<int> content) => [
+        ...(ByteData(4)..setUint32(0, content.length + 8)).buffer.asUint8List(),
+        ...type.codeUnits,
+        ...content,
+      ];
+      return Uint8List.fromList([
+        ...box('ftyp', 'isom0000'.codeUnits),
+        ...box('moov', box('mvhd', head.buffer.asUint8List())),
+      ]);
+    }
+
+    final day = DateTime.utc(2026, 7, 4, 9, 30);
+    expect((await read(movie(day.difference(DateTime.utc(1904)).inSeconds))).$1.taken, day);
+    expect((await read(movie(0))).$1.taken, null);
+    expect((await read(movie(DateTime.utc(1970).difference(DateTime.utc(1904)).inSeconds))).$1.taken, null);
+    final tiff = 'II*\u0000\u0008\u0000\u0000\u0000'.codeUnits;
+    List<int> tag(int tag, int type, int count, int value) =>
+        (ByteData(12)
+              ..setUint16(0, tag, Endian.little)
+              ..setUint16(2, type, Endian.little)
+              ..setUint32(4, count, Endian.little)
+              ..setUint32(8, value, Endian.little))
+            .buffer
+            .asUint8List();
+    Uint8List picture(String date, String zone) => Uint8List.fromList([
+      ...tiff, 1, 0, ...tag(0x8769, 4, 1, 26), 0, 0, 0, 0, //
+      2, 0, ...tag(0x9003, 2, 20, 56), ...tag(0x9011, 2, 7, 76), 0, 0, 0, 0, //
+      ...date.codeUnits, 0, ...zone.codeUnits, 0,
+    ]);
+    final india = (await read(picture('2026:07:04 15:00:00', '+05:30'))).$1;
+    expect(india.taken, day);
+    expect((await read(picture('0000:00:00 00:00:00', '+05:30'))).$1.taken, null);
+  });
+
   test('videos: length, size and place, as Android and Apple write them', () async {
     final android = await fixture('video.mp4');
     expect((android.width, android.height, android.duration), (64, 48, const Duration(milliseconds: 2500)));

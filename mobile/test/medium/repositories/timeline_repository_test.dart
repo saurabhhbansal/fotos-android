@@ -289,6 +289,20 @@ void main() {
     });
   });
 
+  test('one day of All Photos, with or without its screenshots', () async {
+    final user = await ctx.newUser();
+    final day = DateTime(2026, 5, 4, 23, 30);
+    await ctx.newRemoteAsset(ownerId: user.id, name: 'Screenshot_1.png', createdAt: day);
+    final photo = await ctx.newRemoteAsset(ownerId: user.id, createdAt: day.subtract(const Duration(hours: 2)));
+    await ctx.newRemoteAsset(ownerId: user.id, createdAt: day.add(const Duration(hours: 1)));
+    final here = await ctx.newLocalAsset(checksum: 'here', createdAt: day.subtract(const Duration(hours: 5)));
+
+    final all = sut.day([user.id], day);
+    expect((await all.bucketSource().first).single.assetCount, 3);
+    final photos = await sut.day([user.id], day, showScreenshots: false).assetSource(0, 9);
+    expect(photos.map((asset) => asset.remoteId ?? asset.localId), [photo.id, here.id]);
+  });
+
   group('live photos', () {
     test('remote-only live photo contains livePhotoVideoId and is marked as a motion photo', () async {
       final user = await ctx.newUser();

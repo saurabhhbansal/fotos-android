@@ -19,12 +19,25 @@ import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/common/search_field.dart';
 import 'package:logging/logging.dart';
 
+extension BackupKindTitle on BackupKind {
+  String title(Translations t) => switch (this) {
+    .favorites => t.favorites,
+    .videos => t.videos,
+    .screenshots => t.screenshots,
+    .screenRecordings => t.screen_recordings,
+    .livePhotos => t.live_photos,
+    .panoramas => t.panoramas,
+    .raw => t.raw_photos,
+    .animated => t.animated,
+  };
+}
+
 extension BackupScopeSummary on BackupScope {
   /// In a few words, for a row
   String summary(Translations t) {
     final names = [
-      for (final folder in picks)
-        if (folder.name.isNotEmpty) folder.name,
+      for (final pick in picks)
+        if (BackupKind.of(pick)?.title(t) ?? pick.name case final name when name.isNotEmpty) name,
     ];
     final list = names.length == picks.length && names.length <= 2
         ? names.join(' & ')
@@ -117,16 +130,33 @@ class _BackupAlbumSelectionPageState extends ConsumerState<BackupAlbumSelectionP
   Widget build(BuildContext context) {
     final t = context.t;
     final albums = ref.watch(backupAlbumProvider);
-    final folders = [for (final album in albums) (id: album.id, name: album.name)];
+    final folders = [
+      for (final album in albums)
+        if (album.assetCount > 0) (id: album.id, name: album.name),
+    ];
     final selections = _scope.selections(folders);
-    final total = albums.fold(0, (sum, album) => sum + album.assetCount);
-    final count = albums
-        .where((album) => selections[album.id] == BackupSelection.selected)
-        .fold(0, (sum, album) => sum + album.assetCount);
+    final missing = _scope.missing(folders);
+    final photos = ref.watch(backupKindsProvider).valueOrNull ?? const [];
+    final (:count, :total) = _scope.count(photos, albums);
+    final kinds = {
+      for (final kind in BackupKind.values)
+        kind: photos.where((group) => group.kinds.contains(kind)).fold(0, (sum, group) => sum + group.count),
+    };
+    final shownKinds = [
+      for (final MapEntry(key: kind, value: count) in kinds.entries)
+        if ((kind.isAlways || count > 0 || _scope.kinds.contains(kind)) &&
+            kind.title(t).toLowerCase().contains(_search.toLowerCase()))
+          kind,
+    ];
     final shown = [
       for (final album in albums)
-        if (album.name.toLowerCase().contains(_search.toLowerCase())) album,
+        if (album.assetCount > 0 && album.name.toLowerCase().contains(_search.toLowerCase())) album,
     ];
+
+    Widget heading(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      child: Text(text, style: context.textTheme.titleSmall?.copyWith(color: context.primaryColor)),
+    );
 
     Widget way(String title, String detail, {required bool only}) => ListTile(
       title: Text(title),
@@ -196,6 +226,26 @@ class _BackupAlbumSelectionPageState extends ConsumerState<BackupAlbumSelectionP
                           style: context.textTheme.bodySmall?.copyWith(color: context.colorScheme.onSurfaceSecondary),
                         ),
                       ),
+                      if (shownKinds.isNotEmpty) heading(t.backup_kinds_title),
+                      for (final kind in shownKinds)
+                        CheckboxListTile(
+                          key: ValueKey(kind.id),
+                          value: _scope.kinds.contains(kind),
+                          controlAffinity: .leading,
+                          title: Text(kind.title(t)),
+                          subtitle: Text(t.items_count(count: kinds[kind]!)),
+                          onChanged: (value) => setState(() => _scope = _scope.pick(kind.pick, value == true, folders)),
+                        ),
+                      if (shown.isNotEmpty || missing.isNotEmpty) heading(t.backup_scope_folders_title),
+                      for (final folder in missing)
+                        CheckboxListTile(
+                          key: ValueKey('missing ${folder.id}'),
+                          value: true,
+                          controlAffinity: .leading,
+                          title: Text(folder.name),
+                          subtitle: Text(t.backup_scope_not_found, style: TextStyle(color: context.colorScheme.error)),
+                          onChanged: (_) => setState(() => _scope = _scope.pick(folder, false, folders)),
+                        ),
                     ],
                   );
                 }

@@ -2,12 +2,18 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/store.dart';
+import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/library_arrangement.dart';
+import 'package:immich_mobile/domain/models/timeline.model.dart';
 import 'package:immich_mobile/drime/category_rules.dart';
 import 'package:immich_mobile/extensions/asyncvalue_extensions.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/presentation/pages/arrange_library.page.dart';
 import 'package:immich_mobile/presentation/pages/category.page.dart';
+import 'package:immich_mobile/presentation/pages/day.page.dart';
+import 'package:immich_mobile/presentation/widgets/images/cover_tile.widget.dart';
 import 'package:immich_mobile/presentation/widgets/images/local_album_thumbnail.widget.dart';
 import 'package:immich_mobile/presentation/widgets/images/remote_image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
@@ -18,27 +24,47 @@ import 'package:immich_mobile/providers/infrastructure/device.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/featured.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/trips.provider.dart';
+import 'package:immich_mobile/providers/library_arrangement.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/image_url_builder.dart';
 import 'package:immich_mobile/widgets/common/immich_sliver_app_bar.dart';
 
 @RoutePage()
-class LibraryPage extends StatelessWidget {
+class LibraryPage extends ConsumerWidget {
   const LibraryPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return const Scaffold(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final order = ref.watch(libraryArrangementProvider).inOrder(LibraryList.sections, LibrarySection.values);
+    return Scaffold(
       body: CustomScrollView(
         slivers: [
-          ImmichSliverAppBar(snap: false, floating: false, pinned: true, showUploadButton: false),
-          _ActionButtonGrid(),
-          _CollectionCards(),
-          _KindList(isUtility: false),
-          _KindList(isUtility: true),
-          _DeviceList(),
-          _QuickAccessButtonList(),
+          const ImmichSliverAppBar(snap: false, floating: false, pinned: true, showUploadButton: false),
+          const _ActionButtonGrid(),
+          for (final section in order)
+            switch (section) {
+              .pinned => const _PinnedRow(),
+              .cards => const _CollectionCards(),
+              .recentDays => const _RecentDays(),
+              .mediaTypes => const _KindList(isUtility: false),
+              .utilities => const _KindList(isUtility: true),
+              .devices => const _DeviceList(),
+              .folders => const _QuickAccessButtonList(),
+            },
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => context.pushRoute(const ArrangeLibraryRoute()),
+                  icon: const Icon(Icons.swap_vert_rounded),
+                  label: Text(context.t.arrange_library),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -129,24 +155,36 @@ class _ActionButton extends StatelessWidget {
   }
 }
 
-class _CollectionCards extends StatelessWidget {
+class _CollectionCards extends ConsumerWidget {
   const _CollectionCards();
 
   @override
-  Widget build(BuildContext context) {
-    return const SliverPadding(
-      padding: EdgeInsets.symmetric(horizontal: 16),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cards = ref.watch(libraryArrangementProvider).inOrder(LibraryList.cards, LibraryCard.values);
+    // (until it is known, and when it can't be found out, the card is there)
+    bool has(AsyncValue<List<Object>> photos) => photos.valueOrNull?.isNotEmpty ?? true;
+    final isEmpty = {
+      if (!has(ref.watch(memoriesProvider))) LibraryCard.memories,
+      if (!has(ref.watch(featuredProvider))) LibraryCard.featured,
+      if (!has(ref.watch(tripsProvider))) LibraryCard.trips,
+    };
+    return SliverPadding(
+      padding: const EdgeInsets.only(left: 16, top: 12, right: 16),
       sliver: SliverToBoxAdapter(
         child: Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
-            _PeopleCollectionCard(),
-            _PlacesCollectionCard(),
-            _LocalAlbumsCollectionCard(),
-            _MemoriesCollectionCard(),
-            _FeaturedCollectionCard(),
-            _TripsCollectionCard(),
+            for (final card in cards)
+              if (!isEmpty.contains(card))
+                switch (card) {
+                  .people => const _PeopleCollectionCard(),
+                  .places => const _PlacesCollectionCard(),
+                  .onThisDevice => const _LocalAlbumsCollectionCard(),
+                  .memories => const _MemoriesCollectionCard(),
+                  .featured => const _FeaturedCollectionCard(),
+                  .trips => const _TripsCollectionCard(),
+                },
           ],
         ),
       ),
@@ -458,9 +496,15 @@ class _KindList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final counts = ref.watch(photoKindsProvider).valueOrNull ?? const <PhotoKind, int>{};
+    final order = ref
+        .watch(libraryArrangementProvider)
+        .inOrder(
+          isUtility ? LibraryList.utilities : LibraryList.mediaTypes,
+          PhotoKind.values.where((kind) => kind.isUtility == isUtility),
+        );
     final items = [
-      for (final kind in counts.keys)
-        if (kind.isUtility == isUtility)
+      for (final kind in order)
+        if (counts.containsKey(kind))
           _QuickAccessItem(
             leading: Icon(kind.icon, size: 26),
             title: kind.title(context),
@@ -474,7 +518,11 @@ class _KindList extends ConsumerWidget {
             },
           ),
     ];
-    return _TitledList(title: isUtility ? context.t.utilities : context.t.media_types, items: items);
+    return _TitledList(
+      section: isUtility ? .utilities : .mediaTypes,
+      title: isUtility ? context.t.utilities : context.t.media_types,
+      items: items,
+    );
   }
 }
 
@@ -486,6 +534,7 @@ class _DeviceList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final devices = ref.watch(thisDeviceProvider).valueOrNull?.choices ?? const <DeviceOfPhotos>[];
     return _TitledList(
+      section: .devices,
       title: context.t.devices,
       items: [
         if (devices.length > 1)
@@ -500,33 +549,177 @@ class _DeviceList extends ConsumerWidget {
   }
 }
 
+/// The title of a section. A tap folds the section, as the arrow says.
+class _SectionTitle extends ConsumerWidget {
+  final LibrarySection section;
+  final String title;
+
+  const _SectionTitle({required this.section, required this.title});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isFolded = ref.watch(libraryArrangementProvider.select((library) => library.folded.contains(section.name)));
+    return InkWell(
+      onTap: () => ref.read(libraryArrangementProvider.notifier).fold(section, !isFolded),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 16, 20, 4),
+        child: Semantics(
+          expanded: !isFolded,
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: context.textTheme.titleSmall?.copyWith(
+                    color: context.colorScheme.onSurface,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              Icon(isFolded ? Icons.expand_more_rounded : Icons.expand_less_rounded, size: 22),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A row of small pictures that can be folded. Takes no space while there is nothing in it.
+class _CoverRow extends ConsumerWidget {
+  final LibrarySection section;
+  final String title;
+  final int count;
+  final Widget Function(int index) tile;
+
+  const _CoverRow({required this.section, required this.title, required this.count, required this.tile});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isFolded = ref.watch(libraryArrangementProvider.select((library) => library.folded.contains(section.name)));
+    return SliverToBoxAdapter(
+      child: count == 0
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _SectionTitle(section: section, title: title),
+                if (!isFolded)
+                  SizedBox(
+                    height: 134,
+                    child: ListView.builder(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(16, 6, 6, 0),
+                      itemCount: count,
+                      itemBuilder: (_, index) => tile(index),
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+}
+
+class _PinnedRow extends ConsumerWidget {
+  const _PinnedRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pins = pinsOf(context, ref);
+    return _CoverRow(
+      section: .pinned,
+      title: context.t.pinned,
+      count: pins.length,
+      tile: (index) => _PinTile(key: ValueKey(pins[index].key), pin: pins[index]),
+    );
+  }
+}
+
+class _PinTile extends ConsumerWidget {
+  final LibraryPin pin;
+
+  const _PinTile({super.key, required this.pin});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => CoverTile(
+    title: pin.title,
+    cover: switch (pin) {
+      LibraryPin(:final kind?) => ref.watch(kindCoverProvider(kind)).valueOrNull,
+      LibraryPin(album: RemoteAlbum(:final thumbnailAssetId?)) =>
+        ref.watch(albumCoverProvider(thumbnailAssetId)).valueOrNull,
+      LibraryPin(card: .memories) => ref.watch(memoriesProvider).valueOrNull?.firstOrNull?.cover,
+      LibraryPin(card: .featured) => ref.watch(featuredProvider).valueOrNull?.firstOrNull,
+      LibraryPin(card: .trips) => ref.watch(tripsProvider).valueOrNull?.firstOrNull?.assets.firstOrNull,
+      _ => null,
+    },
+    icon: pin.icon,
+    onTap: () => context.pushRoute(pin.route),
+    onLongPress: () => showModalBottomSheet<void>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: ListTile(
+          leading: const Icon(Icons.push_pin_outlined),
+          title: Text(context.t.unpin),
+          subtitle: Text(pin.title),
+          onTap: () {
+            ref.read(libraryArrangementProvider.notifier).unpin(pin.key);
+            Navigator.of(sheet).pop();
+          },
+        ),
+      ),
+    ),
+  );
+}
+
+class _RecentDays extends ConsumerWidget {
+  const _RecentDays();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final days = ref.watch(recentDaysProvider).valueOrNull ?? const <TimeBucket>[];
+    return _CoverRow(
+      section: .recentDays,
+      title: context.t.recent_days,
+      count: days.length,
+      tile: (index) => _DayTile(key: ValueKey(days[index].date), day: days[index]),
+    );
+  }
+}
+
+class _DayTile extends ConsumerWidget {
+  final TimeBucket day;
+
+  const _DayTile({super.key, required this.day});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => CoverTile(
+    title: dayName(context, day.date),
+    cover: ref.watch(dayCoverProvider(day)).valueOrNull,
+    icon: Icons.photo_outlined,
+    onTap: () => context.pushRoute(DayRoute(day: day.date)),
+  );
+}
+
 /// Takes no space while there is nothing in it
-class _TitledList extends StatelessWidget {
+class _TitledList extends ConsumerWidget {
+  final LibrarySection section;
   final String title;
   final List<_QuickAccessItem> items;
 
-  const _TitledList({required this.title, required this.items});
+  const _TitledList({required this.section, required this.title, required this.items});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isFolded = ref.watch(libraryArrangementProvider.select((library) => library.folded.contains(section.name)));
     if (items.isEmpty) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
     return SliverMainAxisGroup(
       slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.only(left: 24, top: 20, right: 24),
-          sliver: SliverToBoxAdapter(
-            child: Text(
-              title,
-              style: context.textTheme.titleSmall?.copyWith(
-                color: context.colorScheme.onSurface,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
+        SliverToBoxAdapter(
+          child: _SectionTitle(section: section, title: title),
         ),
-        _QuickAccessList(items: items, bottom: 0),
+        if (!isFolded) _QuickAccessList(items: items, bottom: 0),
       ],
     );
   }
@@ -544,7 +737,7 @@ class _QuickAccessButtonList extends StatelessWidget {
         onTap: () => context.pushRoute(FolderRoute()),
       ),
     ];
-    return _QuickAccessList(items: items, bottom: 32);
+    return _QuickAccessList(items: items, bottom: 0);
   }
 }
 
