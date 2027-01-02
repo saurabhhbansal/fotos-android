@@ -357,12 +357,35 @@ void main() {
       verifyNever(() => mockAbortCallbackWrapper());
     });
 
-    test("handles memory sync failure gracefully", () async {
+    test("leaves out what can't be stored, names it, and stores the rest", () async {
       when(() => mockSyncStreamRepo.updateMemoriesV2(any())).thenThrow(Exception("Memory sync failed"));
 
       final events = [SyncStreamStub.memoryV1, SyncStreamStub.userV1Admin];
 
-      expect(() async => await simulateEvents(events), throwsA(isA<Exception>()));
+      await simulateEvents(events);
+
+      verifyInOrder([
+        () => mockSyncApiRepo.ack(["Failed|5"]),
+        () => mockSyncApiRepo.ack(["5"]),
+        () => mockSyncStreamRepo.updateUsersV1(any()),
+        () => mockSyncApiRepo.ack(["1"]),
+      ]);
+    });
+
+    test("stores what it can of a group that can't be stored at once", () async {
+      var calls = 0;
+      when(() => mockSyncStreamRepo.updateUsersV1(any())).thenAnswer((_) async {
+        // the group as a whole, and then its second entry
+        if (++calls != 2) {
+          throw Exception("Broken entry");
+        }
+      });
+
+      await simulateEvents([SyncStreamStub.userV1Admin, SyncStreamStub.userV1User]);
+
+      expect(calls, 3);
+      verify(() => mockSyncApiRepo.ack(["Failed|5"])).called(1);
+      verify(() => mockSyncApiRepo.ack(["5"])).called(1);
     });
 
     test("processes memory asset events with correct data types", () async {

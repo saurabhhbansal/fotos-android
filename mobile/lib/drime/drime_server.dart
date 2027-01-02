@@ -80,6 +80,9 @@ void _later(String what, Future<Object?> work) {
 class DrimeServer {
   static const _json = 'application/json; charset=utf-8';
 
+  /// An acknowledgement of this kind names something the app could not store (`SyncStreamService`)
+  static const _failedAck = 'Failed|';
+
   /// How often a sync that waits for Drime shows that it is alive (the app gives up after 60 seconds of silence)
   final Duration heartbeat;
   final DrimeApi api;
@@ -119,6 +122,9 @@ class DrimeServer {
   /// What the app holds since its last completed sync: item → fingerprint. null: unknown, it has to start from nothing.
   Map<String, String>? _synced;
   final Map<String, Map<String, String>> _offered = {};
+
+  /// What the app could not store of what it was sent, by its key in [_synced]: it is sent again the next time
+  final Set<String> _failed = {};
   int _streams = 0;
 
   /// The person was told that the sign-in has ended
@@ -1216,7 +1222,7 @@ class DrimeServer {
     final strangers = {for (final stranger in _strangers()) stranger['id']! as String: stranger}..remove(owner);
     // before the photos and albums that belong to them
     for (final stranger in strangers.values) {
-      line('UserV1', stranger, 'UserV1|');
+      line('UserV1', stranger, 'UserV1|user ${stranger['id']}');
     }
 
     library.readPhoneDates();
@@ -1254,11 +1260,11 @@ class DrimeServer {
     }
 
     // everything else hangs on the photos: sent after them, and taken away before them
-    final rest = <(String, Map<String, Object?>)>[];
+    final rest = <(String, Map<String, Object?>, String)>[];
     void add(String key, String type, Map<String, Object?> data) {
       now[key] = _fingerprint(data);
       if (synced[key] != now[key]) {
-        rest.add((type, data));
+        rest.add((type, data, key));
       }
     }
 
@@ -1303,50 +1309,52 @@ class DrimeServer {
     }
 
     final gone = synced.keys.where((key) => !now.containsKey(key)).map((key) => key.split(' ')).toList();
+    void gonePart(String type, Map<String, Object?> data, List<String> key) =>
+        line(type, data, '$type|${key.join(' ')}');
     for (final parts in gone.where((parts) => parts.length > 1)) {
       switch (parts) {
         case ['in', final album, final asset] when now.containsKey('album $album'):
-          line('AlbumToAssetDeleteV1', {'albumId': album, 'assetId': asset}, 'AlbumToAssetDeleteV1|');
+          gonePart('AlbumToAssetDeleteV1', {'albumId': album, 'assetId': asset}, parts);
         case ['of', final memory, final asset] when now.containsKey('memory $memory'):
-          line('MemoryToAssetDeleteV1', {'memoryId': memory, 'assetId': asset}, 'MemoryToAssetDeleteV1|');
+          gonePart('MemoryToAssetDeleteV1', {'memoryId': memory, 'assetId': asset}, parts);
         case ['with', final album, final person] when now.containsKey('album $album'):
-          line('AlbumUserDeleteV1', {'albumId': album, 'userId': person}, 'AlbumUserDeleteV1|');
+          gonePart('AlbumUserDeleteV1', {'albumId': album, 'userId': person}, parts);
         case ['album', final album]:
-          line('AlbumDeleteV1', {'albumId': album}, 'AlbumDeleteV1|');
+          gonePart('AlbumDeleteV1', {'albumId': album}, parts);
         case ['memory', final memory]:
-          line('MemoryDeleteV1', {'memoryId': memory}, 'MemoryDeleteV1|');
+          gonePart('MemoryDeleteV1', {'memoryId': memory}, parts);
         case ['stack', final stack]:
-          line('StackDeleteV1', {'stackId': stack}, 'StackDeleteV1|');
+          gonePart('StackDeleteV1', {'stackId': stack}, parts);
         case ['person', final person]:
-          line('PersonDeleteV1', {'personId': person}, 'PersonDeleteV1|');
+          gonePart('PersonDeleteV1', {'personId': person}, parts);
         case ['face', final face]:
-          line('AssetFaceDeleteV1', {'assetFaceId': face}, 'AssetFaceDeleteV1|');
+          gonePart('AssetFaceDeleteV1', {'assetFaceId': face}, parts);
       }
     }
     // the text of a picture goes and comes as a whole
     final time = DateTime.now().toUtc().toIso8601String();
     for (final key in synced.keys.where((key) => key.startsWith('text ') && synced[key] != now[key])) {
       final asset = key.substring('text '.length);
-      line('AssetOcrDeleteV1', {'assetId': asset, 'id': asset, 'deletedAt': time}, 'AssetOcrDeleteV1|');
+      line('AssetOcrDeleteV1', {'assetId': asset, 'id': asset, 'deletedAt': time}, 'AssetOcrDeleteV1|$key');
     }
     for (final MapEntry(key: asset, value: lines) in texts.entries) {
       if (synced['text $asset'] != now['text $asset']) {
-        rest.addAll(lines.map((line) => ('AssetOcrV1', line)));
+        rest.addAll(lines.map((line) => ('AssetOcrV1', line, 'text $asset')));
       }
     }
     // first what is gone: a new file may have the content, and so the checksum, of one that went
     for (final [id] in gone.where((parts) => parts.length == 1)) {
-      line('AssetDeleteV1', {'assetId': id}, 'AssetDeleteV1|');
+      line('AssetDeleteV1', {'assetId': id}, 'AssetDeleteV1|$id');
     }
     // in the same way one that went to the trash gives its checksum back before another file takes it
     changed.sort((a, b) => (a.$1 ? 0 : 1).compareTo(b.$1 ? 0 : 1));
-    await _inPortions(response, changed, (item) => line('AssetV2', item.$2, 'AssetV2|'));
-    await _inPortions(response, changed, (item) => line('AssetExifV1', item.$3, 'AssetExifV1|'));
-    await _inPortions(response, rest, (item) => line(item.$1, item.$2, '${item.$1}|'));
+    await _inPortions(response, changed, (item) => line('AssetV2', item.$2, 'AssetV2|${item.$2['id']}'));
+    await _inPortions(response, changed, (item) => line('AssetExifV1', item.$3, 'AssetExifV1|${item.$2['id']}'));
+    await _inPortions(response, rest, (item) => line(item.$1, item.$2, '${item.$1}|${item.$3}'));
     // last, as everything of theirs has gone
     for (final parts in gone) {
       if (parts case ['user', final person] when person != owner) {
-        line('UserDeleteV1', {'userId': person}, 'UserDeleteV1|');
+        gonePart('UserDeleteV1', {'userId': person}, parts);
       }
     }
 
@@ -1367,13 +1375,23 @@ class DrimeServer {
 
   Future<void> _acknowledge(HttpRequest request) async {
     for (final ack in ((await _body(request))['acks'] as List? ?? const []).whereType<String>()) {
-      if (ack == 'SyncResetV1|') {
+      if (ack.startsWith(_failedAck)) {
+        // (what is sent every time anyway has no key)
+        if (ack.length > _failedAck.length) {
+          _failed.add(ack.substring(_failedAck.length));
+        }
+      } else if (ack == 'SyncResetV1|') {
         _synced = {};
         await _save();
       } else if (ack.startsWith('SyncCompleteV1|')) {
         final offered = _offered.remove(ack.substring('SyncCompleteV1|'.length));
         if (offered != null) {
           _offered.clear();
+          for (final key in _failed) {
+            // no fingerprint looks like this, so what is there is sent again, and what is gone is taken away again
+            offered[key] = '!';
+          }
+          _failed.clear();
           final wasSettled = isSettled;
           _synced = offered;
           await _save();

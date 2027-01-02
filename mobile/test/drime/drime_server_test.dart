@@ -891,6 +891,44 @@ void main() {
       expect(assets['IMG_8.MOV'].visibility, AssetVisibility.timeline);
     });
 
+    test('what the app could not store is sent again, and only that', () async {
+      final first = drime.file('IMG_1.jpg', iPhone, [1]);
+      drime.file('IMG_2.jpg', iPhone, [2]);
+      await syncNow();
+
+      /// What a sync sends about photos, as "type number", and confirms it but for [failing]
+      Future<List<String>> stream({String? failing}) async {
+        final response = await client.post(uri('/api/sync/stream'), body: jsonEncode({'types': <String>[]}));
+        final lines = [
+          for (final line in const LineSplitter().convert(response.body)) jsonDecode(line) as Map<String, dynamic>,
+        ];
+        await client.post(
+          uri('/api/sync/ack'),
+          body: jsonEncode({
+            'acks': [?failing, lines.last['ack']],
+          }),
+        );
+        return [
+          for (final line in lines)
+            if ('${line['type']}'.startsWith('Asset'))
+              '${line['type']} ${(line['data'] as Map)['id'] ?? (line['data'] as Map)['assetId']}',
+        ];
+      }
+
+      final id = DrimeServer.assetId(first.id);
+      expect(await stream(), isEmpty);
+      await stream(failing: 'Failed|$id');
+      expect(await stream(), unorderedEquals(['AssetV2 $id', 'AssetExifV1 $id']));
+      expect(await stream(), isEmpty);
+
+      // also the news that one is gone
+      drime.files.remove(first.id);
+      await server.library.refresh(force: true);
+      expect(await stream(failing: 'Failed|$id'), ['AssetDeleteV1 $id']);
+      expect(await stream(), ['AssetDeleteV1 $id']);
+      expect(await stream(), isEmpty);
+    });
+
     test('Restore Originals takes a Live Photo as one, with its video', () async {
       final taken = DateTime.utc(2025);
       drime.file('IMG_7.HEIC', iPhone, [1], taken: taken);
