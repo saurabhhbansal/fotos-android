@@ -6,6 +6,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/background_visit.dart';
 import 'package:immich_mobile/domain/models/backup_rules.dart';
 import 'package:immich_mobile/domain/models/freed_asset.model.dart';
 import 'package:immich_mobile/domain/services/app_hold.service.dart';
@@ -14,8 +15,10 @@ import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/infrastructure/repositories/background_history.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/providers/app_hold.provider.dart';
+import 'package:immich_mobile/providers/backup/background_history.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/sync_status.provider.dart';
@@ -76,6 +79,7 @@ final backupProvider = StateNotifierProvider<BackupNotifier, BackupState>((ref) 
     glance: ref.watch(backupGlanceProvider),
     gate: ref.watch(backupGateProvider),
     notices: ref.watch(backupNoticesProvider),
+    history: ref.watch(backgroundHistoryRepositoryProvider),
   );
 });
 
@@ -89,6 +93,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
     this._glance,
     this._gate,
     this._notices,
+    this._history,
   }) : _hold = hold ?? (_phone == null ? null : AppHold(_phone)),
        super(
          const BackupState(
@@ -115,6 +120,9 @@ class BackupNotifier extends StateNotifier<BackupState> {
   final BackupGlance? _glance;
   final BackupGate? _gate;
   final BackupNotices? _notices;
+
+  /// "Recent Activity"
+  final BackgroundHistoryRepository? _history;
   Completer<void>? _cancelToken;
   bool _isAsked = false;
   bool _hasRun = false;
@@ -256,6 +264,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
     await _begin();
     _logger.info('${state.remainderCount} of ${state.totalCount} are to be backed up');
 
+    final began = DateTime.now();
     // what a run that was replaced still reports belongs to it
     bool isMine() => !cancelToken.isCompleted;
     String? full;
@@ -282,8 +291,15 @@ class BackupNotifier extends StateNotifier<BackupState> {
       // counted anew: photos may have been taken while it ran
       await getBackupStatus(userId);
       await _glance?.tell(isChecked: true);
-      if (_notices case final notices? when !isInFront()) {
-        await notices.afterRun(sent: _done, left: state.remainderCount, isFinished: isFinished, full: full);
+      final isToldOf = _history != null || _notices != null;
+      if (isToldOf && !isInFront()) {
+        // the app was left while it ran
+        if (_done > 0) {
+          await _history?.note(
+            BackgroundVisit(.continued, began, length: DateTime.now().difference(began), saved: _done),
+          );
+        }
+        await _notices?.afterRun(sent: _done, left: state.remainderCount, isFinished: isFinished, full: full);
       }
     }
   }

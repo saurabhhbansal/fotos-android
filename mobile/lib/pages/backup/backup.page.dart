@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/drime/app_update.dart';
+import 'package:immich_mobile/drime/device_list.dart';
 import 'package:immich_mobile/drime/drime_reconnect.dart';
 import 'package:immich_mobile/drime/drime_service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
@@ -148,6 +149,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                 const _WaitingSharesCard(),
                 const _BackupAlbumSelectionCard(),
                 const _FolderCard(),
+                const _RecentActivityCard(),
                 // without access all of them would say 0, as if everything was done
                 if (hasAccess) ...[const _TotalCard(), const _BackupCard(), const _RemainderCard()],
                 const _DeletedInDrimeCard(),
@@ -348,6 +350,45 @@ class _FolderCard extends ConsumerWidget {
     }
   }
 
+  static String _sortName(Translations t, BackupFolders sort) => switch (sort) {
+    BackupFolders.album => t.backup_sort_album,
+    BackupFolders.month => t.backup_sort_month,
+    BackupFolders.none => t.backup_sort_none,
+  };
+
+  Future<void> _sort(BuildContext context, WidgetRef ref, BackupFolders old) async {
+    final t = context.t;
+    final sort = await showDialog<BackupFolders>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(t.backup_sort),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(t.backup_sort_description, style: context.textTheme.bodySmall),
+          ),
+          for (final choice in BackupFolders.values)
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+              title: Text(_sortName(t, choice)),
+              trailing: choice == old ? Icon(Icons.check_rounded, color: context.primaryColor) : null,
+              selected: choice == old,
+              onTap: () => Navigator.of(context).pop(choice),
+            ),
+        ],
+      ),
+    );
+    if (sort == null || sort == old) {
+      return;
+    }
+    try {
+      await DrimeService.instance.device('sort', {'sort': sort.name});
+      ref.invalidate(thisDeviceProvider);
+    } catch (error, stack) {
+      handleError(error, stack: stack, description: 'Failed to change how the backup is sorted');
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = context.t;
@@ -383,6 +424,13 @@ class _FolderCard extends ConsumerWidget {
             leading: Icon(Icons.folder_outlined, color: context.primaryColor),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => unawaited(context.pushRoute(const BackupFolderRoute())),
+          ),
+          ListTile(
+            title: Text(t.backup_sort, style: context.textTheme.titleMedium),
+            subtitle: Text(_sortName(t, device.sort), style: context.textTheme.bodyMedium),
+            leading: Icon(Icons.calendar_view_month_rounded, color: context.primaryColor),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => unawaited(_sort(context, ref, device.sort)),
           ),
           if (device.isMissing)
             Padding(
@@ -597,6 +645,27 @@ class _DeletedInDrimeCard extends ConsumerWidget {
       onTap: () => context.pushRoute(const DeletedInDrimeRoute()),
     );
   }
+}
+
+/// To what was done while the app was closed
+class _RecentActivityCard extends StatelessWidget {
+  const _RecentActivityCard();
+
+  @override
+  Widget build(BuildContext context) => Card(
+    shape: RoundedRectangleBorder(
+      borderRadius: const BorderRadius.all(Radius.circular(20)),
+      side: BorderSide(color: context.colorScheme.outlineVariant, width: 1),
+    ),
+    elevation: 0,
+    clipBehavior: .antiAlias,
+    child: ListTile(
+      title: Text(context.t.backup_activity, style: context.textTheme.titleMedium),
+      leading: Icon(Icons.history, color: context.primaryColor),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () => unawaited(context.pushRoute(const BackgroundActivityRoute())),
+    ),
+  );
 }
 
 /// Photos that left this phone and are gone from Drime too. Takes no space while there are none.

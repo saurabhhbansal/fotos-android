@@ -77,13 +77,14 @@ Future<Map<String, String>> _uploadAssets(BuildContext context, WidgetRef ref, L
   final progress = ref.read(assetUploadProgressProvider.notifier);
   final uploads = ref.read(foregroundUploadServiceProvider);
   final toastService = ref.read(toastServiceProvider);
-  final errorMessage = context.t.scaffold_body_error_occurred;
+  final t = context.t;
 
   final cancelToken = Completer<void>();
   ref.read(manualUploadCancelTokenProvider.notifier).state = cancelToken;
 
   final uploaded = <String, String>{};
   final failed = <String>{};
+  var waiting = 0;
   for (final asset in assets) {
     progress.setProgress(asset.id, 0.0);
   }
@@ -102,6 +103,10 @@ Future<Map<String, String>> _uploadAssets(BuildContext context, WidgetRef ref, L
           failed.add(id);
           progress.setError(id);
         },
+        onWait: (id) {
+          waiting++;
+          progress.remove(id);
+        },
       ),
     );
   } finally {
@@ -110,8 +115,13 @@ Future<Map<String, String>> _uploadAssets(BuildContext context, WidgetRef ref, L
 
   uploaded.removeWhere((id, _) => failed.contains(id));
   final uploadedCount = uploaded.length;
-  if (!cancelToken.isCompleted && (uploadedCount != assets.length || failed.isNotEmpty)) {
-    toastService.error(errorMessage);
+  if (!cancelToken.isCompleted) {
+    if (waiting > 0) {
+      toastService.error(t.upload_waits_wifi(count: waiting));
+    }
+    if (uploadedCount + waiting != assets.length || failed.isNotEmpty) {
+      toastService.error(t.scaffold_body_error_occurred);
+    }
   }
 
   unawaited(Future.delayed(const Duration(seconds: 2), progress.clear));

@@ -41,6 +41,7 @@ void main() {
     finisher = _MockFinisher();
     when(() => finisher.hide(any(), any())).thenAnswer((_) async => (files: 0, copies: 0));
     when(finisher.putBack).thenAnswer((_) async => 0);
+    when(() => finisher.reasons).thenReturn(const []);
   });
 
   tearDown(() async {
@@ -126,6 +127,19 @@ void main() {
         () => finisher.hide({'local-1'}, {merged.id, remoteOnly.id}),
       ]);
       expect(find.text(StaticTranslations.instance.move_to_lock_folder_action_prompt(count: 2)), findsOneWidget);
+    });
+
+    testWidgets('says that files wait for Wi-Fi', (tester) async {
+      final asset = owned();
+      when(() => assetService.getPhoneFiles([asset])).thenAnswer((_) async => ['camera']);
+      when(() => finisher.hide(any(), any())).thenAnswer((_) async => (files: 1, copies: 0));
+      when(() => finisher.reasons).thenReturn([(trouble: HideTrouble.wifi, count: 1)]);
+
+      await pumpLock(tester, {asset});
+      await respondToDialog(tester, confirm: true);
+      await tester.pumpAndSettle();
+
+      expect(find.text(StaticTranslations.instance.hide_waits_wifi(count: 1)), findsOneWidget);
     });
 
     testWidgets('says how many files stayed', (tester) async {

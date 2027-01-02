@@ -1476,9 +1476,9 @@ class DrimeLibrary {
     if (await _besides(beside) case final folder?) {
       return _upload(request, folder, hash, size, progress);
     }
-    final album = folderName(request.album ?? '');
     final base = await devices.claim();
-    final sub = [if (album.isNotEmpty) album];
+    final order = await devices.sortIn(base.entry);
+    final sub = LocationRules.below(order, album: request.album ?? '', taken: request.taken.toLocal());
     final folder = (entry: await _below(base.entry, sub), path: [base.path, ...sub].join('/'));
     return _upload(request, folder, hash, size, progress);
   }

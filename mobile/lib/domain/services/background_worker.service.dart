@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:ui';
 
 import 'package:background_downloader/background_downloader.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/data_controller.dart';
 import 'package:immich_mobile/data/store.dart';
+import 'package:immich_mobile/domain/models/background_visit.dart';
 import 'package:immich_mobile/domain/models/backup_rules.dart';
 import 'package:immich_mobile/domain/services/hash.service.dart';
 import 'package:immich_mobile/domain/services/local_sync.service.dart';
@@ -20,9 +22,12 @@ import 'package:immich_mobile/drime/phone_hearts.dart';
 // ignore: library_prefixes
 import 'package:immich_mobile/entities/store.entity.dart' as dbStore;
 import 'package:immich_mobile/extensions/platform_extensions.dart';
+import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/infrastructure/repositories/background_history.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/platform/background_worker_api.g.dart';
 import 'package:immich_mobile/platform/background_worker_lock_api.g.dart';
+import 'package:immich_mobile/providers/backup/background_history.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/cancel.provider.dart';
@@ -118,6 +123,12 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
 
   bool _isCleanedUp = false;
 
+  /// For "Recent Activity": what runs now, how much it has sent, and whether Android stopped it
+  late final BackgroundHistoryRepository _history;
+  BackgroundVisit? _visit;
+  int _sent = 0;
+  bool _isStopped = false;
+
   BackgroundWorkerBgService({
     required this._dataController,
     required ApiService apiService,
@@ -131,6 +142,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       ],
     );
     _ref = ref;
+    _history = ref.read(backgroundHistoryRepositoryProvider);
     _localSyncService = ref.read(localSyncServiceProvider);
     _remoteSyncService = ref.read(syncStreamServiceProvider);
     _hashService = ref.read(hashServiceProvider);
@@ -166,8 +178,31 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     }
   }
 
+  /// Does [work] and notes it for "Recent Activity"
+  Future<T> _noted<T>(BackgroundVisitKind kind, Future<T> Function() work) async {
+    final visit = _visit = BackgroundVisit(kind, DateTime.now());
+    await _history.note(visit);
+    try {
+      return await work();
+    } finally {
+      await _noteEnd(visit);
+    }
+  }
+
+  Future<void> _noteEnd(BackgroundVisit visit) => _history.note(
+    BackgroundVisit(
+      visit.kind,
+      visit.at,
+      length: DateTime.now().difference(visit.at),
+      saved: _sent,
+      isStopped: _isStopped,
+    ),
+  );
+
   @override
-  Future<BackgroundRun> onAndroidUpload(int? maxMinutes) async {
+  Future<BackgroundRun> onAndroidUpload(int? maxMinutes) => _noted(.check, () => _upload(maxMinutes));
+
+  Future<BackgroundRun> _upload(int? maxMinutes) async {
     final hashTimeout = Duration(minutes: _isBackupEnabled ? 3 : 6);
     final backupTimeout = maxMinutes != null ? Duration(minutes: maxMinutes - 1) : null;
     await _optimizeDB();
@@ -180,7 +215,9 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
 
   /// On the charger, without a backup and without a connection as well: one is not needed for photos on the phone.
   @override
-  Future<BackgroundRun> onAndroidLook(int maxMinutes) async {
+  Future<BackgroundRun> onAndroidLook(int maxMinutes) => _noted(.look, () => _look(maxMinutes));
+
+  Future<BackgroundRun> _look(int maxMinutes) async {
     try {
       if (DrimeService.isRunning) {
         await DrimeService.instance.wakeAgents().timeout(const Duration(minutes: 1), onTimeout: () {});
@@ -329,6 +366,11 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
   @override
   Future<void> cancel() async {
     _logger.warning("Background worker cancelled");
+    _isStopped = true;
+    // (noted at once: Android may not wait for the work to end)
+    if (_visit case final visit?) {
+      await _noteEnd(visit);
+    }
     try {
       await _cleanup();
     } catch (error, stack) {
@@ -414,19 +456,32 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
 
       final uploadService = _ref?.read(foregroundUploadServiceProvider);
       var failed = 0;
-      var sent = 0;
       String? full;
       var unlinked = 0;
       Future<void>? albumSync;
       final glance = _ref?.read(backupGlanceProvider);
       await glance?.tell(isWorking: true);
+      // the notification appears with the first file that is sent: a look for new photos alone shows nothing
+      final left = await _countLeft(currentUser.id);
+      var isShowing = false;
+      void show() {
+        isShowing = true;
+        _showProgress(done: _sent, total: max(left, _sent));
+      }
+
       final isFinished = await uploadService?.uploadCandidates(
         currentUser.id,
         _cancellationToken,
         callbacks: UploadCallbacks(
+          onProgress: (_, _, _, _) {
+            if (!isShowing) {
+              show();
+            }
+          },
           onSuccess: (_, _) {
             unlinked += 1;
-            sent += 1;
+            _sent += 1;
+            show();
             // Sync albums without blocking uploads, skip if one is already running
             if (unlinked >= 10 && albumSync == null) {
               unlinked = 0;
@@ -442,20 +497,39 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       await albumSync;
       _logger.info("Background backup finished, $failed uploads failed");
       final hasSynced = await _syncLinkedAlbums(currentUser.id);
-      if (sent > 0 && !hasSynced && !_isCleanedUp) {
+      if (_sent > 0 && !hasSynced && !_isCleanedUp) {
         // (what is left is counted in the database)
         await _remoteSyncService.sync().catchError((_) => false);
       }
       await glance?.tell(isChecked: isFinished ?? true);
-      await _tellAboutRun(sent: sent, isFinished: isFinished ?? true, full: full);
+      await _tellAboutRun(sent: _sent, isFinished: isFinished ?? true, full: full);
       // One photo that fails has its own times to be tried again. The run is repeated only if it was cut short.
       return BackupRules.afterRun(
         isFinished: isFinished ?? true,
         isTimeUp: _cancellationToken.isCompleted || (isTimeUp?.call() ?? false),
-        sent: sent,
+        sent: _sent,
       );
     }, (error, stack) => dPrint(() => "Error in backup zone $error, $stack"));
     return result ?? .retry;
+  }
+
+  /// How many are to be sent, for the notification only. 0 if that can't be told.
+  Future<int> _countLeft(String userId) async {
+    try {
+      return (await _ref!.read(driftProvider).backupRepository.getAllCounts(userId)).remainder;
+    } catch (error) {
+      _logger.fine('What is left could not be counted: $error');
+      return 0;
+    }
+  }
+
+  void _showProgress({required int done, required int total}) {
+    final text = StaticTranslations.instance.backup_progress(done: done, total: total);
+    unawaited(
+      _backgroundHostApi.showProgress(text, done, total).catchError((Object error) {
+        _logger.fine('The notification could not be shown: $error');
+      }),
+    );
   }
 
   /// Never fails.

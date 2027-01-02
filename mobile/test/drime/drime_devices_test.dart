@@ -275,6 +275,54 @@ void main() {
     expect(stored()!['id-one']!.earlierFolders, [old.folderId]);
   });
 
+  group('new files are sorted', () {
+    test('as chosen, and what is in Drime already stays and is not sent twice', () async {
+      final one = await setUpPhone('one');
+      expect(pathOf(await one.send('a.jpg', [1], album: 'Paris')), 'Camera uploads/Pixel 8/Paris/a.jpg');
+      await one.devices.sortInto(BackupFolders.month);
+      expect(pathOf(await one.send('b.jpg', [2], album: 'Paris')), 'Camera uploads/Pixel 8/2026/07/b.jpg');
+      expect(pathOf(await one.send('a.jpg', [1], album: 'Paris')), 'Camera uploads/Pixel 8/Paris/a.jpg');
+      await one.devices.sortInto(BackupFolders.none);
+      expect(pathOf(await one.send('c.jpg', [3], album: 'Paris')), 'Camera uploads/Pixel 8/c.jpg');
+      expect((await phone('one')).devices.sort, BackupFolders.none, reason: 'also after a restart');
+    });
+
+    test('by month from the first file in a folder that is sorted like that', () async {
+      final mine = drime.folder('Mine');
+      drime.folder('2025', mine);
+      final one = await setUpPhone('one');
+      await one.devices.choose(mine.id, ['Mine']);
+      expect(pathOf(await one.send('a.jpg', [1], album: 'Paris')), 'Mine/2026/07/a.jpg');
+      expect(one.devices.sort, BackupFolders.month);
+      // what the person chooses then counts
+      await one.devices.sortInto(BackupFolders.album);
+      expect(pathOf(await one.send('b.jpg', [2], album: 'Paris')), 'Mine/Paris/b.jpg');
+      expect(pathOf(await (await phone('one')).send('c.jpg', [3], album: 'Paris')), 'Mine/Paris/c.jpg');
+    });
+
+    test('by month again after a reinstall, but an update keeps to albums', () async {
+      final before = await setUpPhone('one');
+      await before.devices.sortInto(BackupFolders.month);
+      await before.send('a.jpg', [1]);
+      await before.directory.delete(recursive: true);
+      final after = await phone('one');
+      await after.devices.signedIn(7);
+      await after.devices.answered();
+      await after.refresh();
+      expect(pathOf(await after.send('b.jpg', [2], album: 'Paris')), 'Camera uploads/Pixel 8/2026/07/b.jpg');
+
+      // what an earlier version saved says nothing about an order
+      final file = File('${after.directory.path}/devices.json');
+      final saved = (jsonDecode(file.readAsStringSync()) as Map<String, dynamic>)
+        ..remove('sort')
+        ..remove('isSortToFind');
+      file.writeAsStringSync(jsonEncode(saved));
+      final updated = await phone('one');
+      await updated.refresh();
+      expect(pathOf(await updated.send('c.jpg', [3], album: 'Paris')), 'Camera uploads/Pixel 8/Paris/c.jpg');
+    });
+  });
+
   group('a folder the person chose', () {
     late _Phone one;
     late FakeFile mine;

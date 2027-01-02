@@ -274,8 +274,9 @@ class ForegroundUploadService {
   Future<UploadOutcome?> _uploadWhileAllowed(
     LocalAsset asset,
     Completer<void> cancelToken,
-    UploadCallbacks callbacks,
-  ) async {
+    UploadCallbacks callbacks, {
+    String? instead,
+  }) async {
     final token = Completer<void>();
     var isHeld = false;
     final watch = Timer.periodic(_lookAtNetwork, (_) async {
@@ -288,7 +289,7 @@ class ForegroundUploadService {
     });
     unawaited(cancelToken.future.then((_) => token.tryComplete()));
     try {
-      final outcome = await uploadSingleAsset(asset, token, callbacks: callbacks);
+      final outcome = await uploadSingleAsset(asset, token, callbacks: callbacks, instead: instead);
       return outcome.isCancelled && isHeld && !cancelToken.isCompleted ? null : outcome;
     } finally {
       watch.cancel();
@@ -326,6 +327,9 @@ class ForegroundUploadService {
 
   /// Manually upload picked local assets. [instead]: photo → its hidden item in Drime, which turned out not to hold this
   /// file. These are sent although the app knows them as backed up.
+  ///
+  /// The mobile data settings hold here as for the backup, as on the iPhone: what may not go over this network is not
+  /// sent, or stopped, and [UploadCallbacks.onWait] names it. The backup takes it along later.
   Future<void> uploadManual(
     List<LocalAsset> localAssets, {
     Completer<void>? cancelToken,
@@ -345,7 +349,14 @@ class ForegroundUploadService {
       atATime: _atATime,
       shouldStop: () => hasEnded || generation != _generation || (cancelToken?.isCompleted ?? false),
       run: (asset) async {
-        final outcome = await uploadSingleAsset(asset, cancelToken, callbacks: callbacks, instead: instead[asset.id]);
+        final isToSend = asset.remoteId == null || instead.containsKey(asset.id);
+        final outcome = isToSend && !await _gate.lets(asset)
+            ? null
+            : await _uploadWhileAllowed(asset, cancelToken ?? Completer(), callbacks, instead: instead[asset.id]);
+        if (outcome == null) {
+          callbacks.onWait?.call(asset.id);
+          return;
+        }
         hasEnded |= outcome.isCancelled || _endsAll(outcome.status);
         if (outcome.failure case final failure?) {
           await _backupRepository.addIssue(asset.id, failure.kind, failure.reason);
