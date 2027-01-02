@@ -8,7 +8,6 @@ import 'package:immich_mobile/domain/models/config/backup_config.dart';
 import 'package:immich_mobile/domain/models/config/cleanup_config.dart';
 import 'package:immich_mobile/domain/models/config/image_config.dart';
 import 'package:immich_mobile/domain/models/config/map_config.dart';
-import 'package:immich_mobile/domain/models/config/network_config.dart';
 import 'package:immich_mobile/domain/models/config/share_config.dart';
 import 'package:immich_mobile/domain/models/config/slideshow_config.dart';
 import 'package:immich_mobile/domain/models/config/theme_config.dart';
@@ -38,7 +37,6 @@ abstract class AppConfig with _$AppConfig {
     @Default(SlideshowConfig()) SlideshowConfig slideshow,
     @Default(AlbumConfig()) AlbumConfig album,
     @Default(BackupConfig()) BackupConfig backup,
-    @Default(NetworkConfig()) NetworkConfig network,
     @Default(ShareConfig()) ShareConfig share,
   }) = _AppConfig;
 
@@ -54,11 +52,6 @@ abstract class AppConfig with _$AppConfig {
             .viewerLoadOriginalVideo => viewer.loadOriginalVideo,
             .viewerAutoPlayVideo => viewer.autoPlayVideo,
             .viewerTapToNavigate => viewer.tapToNavigate,
-            .networkAutoEndpointSwitching => network.autoEndpointSwitching,
-            .networkPreferredWifiName => network.preferredWifiName,
-            .networkLocalEndpoint => network.localEndpoint,
-            .networkExternalEndpointList => network.externalEndpointList,
-            .networkCustomHeaders => network.customHeaders,
             .albumSortMode => album.sortMode,
             .albumIsReverse => album.isReverse,
             .albumIsGrid => album.isGrid,
@@ -122,13 +115,6 @@ abstract class AppConfig with _$AppConfig {
       .viewerLoadOriginalVideo => copyWith(viewer: viewer.copyWith(loadOriginalVideo: value as bool)),
       .viewerAutoPlayVideo => copyWith(viewer: viewer.copyWith(autoPlayVideo: value as bool)),
       .viewerTapToNavigate => copyWith(viewer: viewer.copyWith(tapToNavigate: value as bool)),
-      .networkAutoEndpointSwitching => copyWith(network: network.copyWith(autoEndpointSwitching: value as bool)),
-      .networkPreferredWifiName => copyWith(
-        network: network.copyWith(preferredWifiName: .fromNullable(value as String?)),
-      ),
-      .networkLocalEndpoint => copyWith(network: network.copyWith(localEndpoint: .fromNullable(value as String?))),
-      .networkExternalEndpointList => copyWith(network: network.copyWith(externalEndpointList: value as List<String>)),
-      .networkCustomHeaders => copyWith(network: network.copyWith(customHeaders: value as Map<String, String>)),
       .albumSortMode => copyWith(album: album.copyWith(sortMode: value as AlbumSortMode)),
       .albumIsReverse => copyWith(album: album.copyWith(isReverse: value as bool)),
       .albumIsGrid => copyWith(album: album.copyWith(isGrid: value as bool)),

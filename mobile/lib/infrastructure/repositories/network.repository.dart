@@ -27,17 +27,16 @@ class NetworkRepository {
     );
   }
 
-  static Future<void> setHeaders(Map<String, String> headers, List<String> serverUrls, {String? token}) async {
-    await networkApi.setRequestHeaders(headers, serverUrls, token);
-  }
+  /// Signs the app's native side in at the server too: it loads pictures and video itself.
+  static Future<void> setSession(String serverUrl, String token) => networkApi.setSession(serverUrl, token);
 
   // ignore: avoid-unused-parameters
   static Future<WebSocket> createWebSocket(Uri uri, {Map<String, String>? headers, Iterable<String>? protocols}) =>
       OkHttpWebSocket.connectFromJniGlobalRef(_clientPointer!, uri, protocols: protocols);
 
-  /// Returns a shared HTTP client that uses native SSL configuration.
+  /// Returns the HTTP client the app's native side shares with Dart.
   ///
-  /// It is SharedHttpClientManager's OkHttpClient.
+  /// It is HttpClientManager's OkHttpClient.
   ///
   /// Must call [init] before using this method.
   static http.Client get client => _client!;

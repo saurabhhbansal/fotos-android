@@ -554,9 +554,9 @@ class DrimeService {
     await Store.put(StoreKey.serverEndpoint, endpoint);
     await Store.put(StoreKey.serverUrl, endpoint);
     api.setEndpoint(endpoint);
-    await NetworkRepository.setHeaders(const {}, [
-      endpoint,
-    ], token: Store.tryGet(StoreKey.accessToken) == null ? null : secret);
+    if (Store.tryGet(StoreKey.accessToken) != null) {
+      await NetworkRepository.setSession(endpoint, secret);
+    }
   }
 
   /// A call to the part of the server that Immich's does not have. Throws a [DrimeException] with what to tell the person.

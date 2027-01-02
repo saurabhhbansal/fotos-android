@@ -19,7 +19,6 @@ import 'package:immich_mobile/platform/smart_api.g.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/storage.provider.dart';
-import 'package:immich_mobile/services/api.service.dart';
 import 'package:immich_mobile/utils/image_url_builder.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
@@ -242,7 +241,6 @@ class AssetMediaRepository {
     final task = DownloadTask(
       taskId: taskId,
       url: url,
-      headers: ApiService.getRequestHeaders(),
       filename: displayName,
       directory: taskId,
       baseDirectory: BaseDirectory.temporary,
