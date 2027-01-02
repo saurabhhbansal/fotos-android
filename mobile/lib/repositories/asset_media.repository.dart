@@ -91,15 +91,6 @@ class AssetMediaRepository {
     return deleted;
   }
 
-  Future<bool> _restoreFromTrashById(String mediaId, int type) async {
-    try {
-      return await _nativeSyncApi.restoreFromTrashById(mediaId, type);
-    } catch (e, s) {
-      _log.warning('Error restore file from trash by Id', e, s);
-      return false;
-    }
-  }
-
   /// Out of the phone's trash, with one question of Android for all of them, unless the app may do it without. false: they
   /// are still in there.
   Future<bool> restoreAllFromTrash(Iterable<LocalAsset> assets, {List<String> pictures = const []}) {
@@ -108,18 +99,6 @@ class AssetMediaRepository {
         if (asset.isVideo == isVideo) asset.id,
     ];
     return _nativeSyncApi.restoreFromTrash([...idsOf(false), ...pictures], idsOf(true));
-  }
-
-  Future<List<String>> restoreAssetsFromTrash(Iterable<LocalAsset> assets) async {
-    final restoredIds = <String>[];
-    for (final asset in assets) {
-      _log.info("Restoring from trash, localId: ${asset.id}, checksum: ${asset.checksum}");
-      final result = await _restoreFromTrashById(asset.id, asset.type.index);
-      if (result) {
-        restoredIds.add(asset.id);
-      }
-    }
-    return restoredIds;
   }
 
   Future<String?> getOriginalFilename(String id) async {

@@ -31,7 +31,6 @@ class RepositoryMocks {
   final localAsset = LocalAssetRepositoryStub(MockLocalAssetRepository());
   final remoteAsset = RemoteAssetRepositoryStub(MockRemoteAssetRepository());
   final remoteExif = RemoteExifRepositoryStub(MockRemoteExifRepository());
-  final trashedAsset = MockTrashedLocalAssetRepository();
   final remoteAlbum = MockRemoteAlbumRepository();
   final albumApi = MockAlbumApiRepository();
   final permission = PermissionRepositoryStub(MockPermissionRepository());
@@ -50,7 +49,6 @@ class RepositoryMocks {
     localAsset.reset();
     remoteAsset.reset();
     remoteExif.reset();
-    reset(trashedAsset);
     reset(remoteAlbum);
     reset(albumApi);
     nativeApi.reset();
@@ -64,7 +62,6 @@ class RepositoryMocks {
     _stubNativeSyncApi();
     _stubAssetApiRepository();
     _stubAssetMediaRepository();
-    _stubTrashedAssetRepository();
     _stubPermissionRepository();
   }
 
@@ -105,10 +102,6 @@ class RepositoryMocks {
     when(assetMedia.deleteAll).thenAnswer((inv) async => inv.positionalArguments.first as List<String>);
     when(assetMedia.shareAssets).thenAnswer((_) async => (shared: 1, missing: 0));
     when(assetMedia.getOriginalFilename).thenAnswer((_) async => null);
-  }
-
-  void _stubTrashedAssetRepository() {
-    when(() => trashedAsset.applyTrashedAssets(any())).thenAnswer((_) async => {});
   }
 
   void _stubPermissionRepository() {

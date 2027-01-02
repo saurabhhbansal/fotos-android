@@ -523,9 +523,6 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
     }
   }
 
-  fun restoreFromTrashById(mediaId: String, type: Long, callback: (Result<Boolean>) -> Unit) {
-    mediaTrashDelegate.restoreFromTrashById(mediaId, type) { completeWhenActive(callback, it) }
-  }
 
   fun restoreFromTrash(images: List<String>, videos: List<String>, callback: (Result<Boolean>) -> Unit) {
     mediaTrashDelegate.restoreFromTrash(images, videos) { completeWhenActive(callback, it) }
