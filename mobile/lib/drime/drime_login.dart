@@ -4,6 +4,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/models/cloud_provider.model.dart';
 import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/drime/app_update.dart';
@@ -17,6 +18,9 @@ import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
+import 'package:immich_mobile/presentation/widgets/cloud/cloud_list.widget.dart';
+import 'package:immich_mobile/presentation/widgets/onboarding/enter_library.dart';
+import 'package:immich_mobile/presentation/widgets/setup/setup_page.widget.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
@@ -25,14 +29,10 @@ import 'package:immich_mobile/providers/infrastructure/phone_upkeep.provider.dar
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/providers/view_intent/view_intent_handler.provider.dart';
 import 'package:immich_mobile/providers/websocket.provider.dart';
-import 'package:immich_mobile/providers/whats_new.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/services/share_inbox.dart';
 import 'package:immich_mobile/utils/provider_utils.dart';
 import 'package:immich_mobile/widgets/common/confirm_dialog.dart';
-import 'package:immich_mobile/widgets/common/immich_logo.dart';
-import 'package:immich_mobile/widgets/common/immich_title_text.dart';
-import 'package:immich_mobile/widgets/common/people_consent.dart';
 import 'package:immich_mobile/widgets/common/photos_consent.dart';
 import 'package:logging/logging.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -131,9 +131,13 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
     }
     unawaited(_sync());
     if (mounted) {
-      unawaited(context.maybePop());
+      _leave();
     }
   }
+
+  /// Back to the page that opened this one. The person can't go back while this page is busy signing in ([PopScope]);
+  /// leaving when that is done is not up to them, so it does not ask.
+  void _leave() => Navigator.of(context).pop();
 
   /// The way to another account
   Future<void> _signOutOld() async {
@@ -193,18 +197,12 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
       return;
     }
     ref.read(websocketProvider.notifier).connect();
-    // asked once
-    final needsConsent = !SettingsRepository.instance.appConfig.backup.decided;
-    if (needsConsent) {
-      await ref.read(whatsNewServiceProvider).welcomeNewcomer();
-      if (!mounted) {
-        return;
-      }
-    }
-    final navigator = context.router.root.navigatorKey.currentState;
-    unawaited(context.router.replaceAll([const TabShellRoute(), if (needsConsent) const BackupConsentRoute()]));
-    if (!needsConsent && navigator != null) {
-      unawaited(askAboutPeopleOnce(navigator));
+    if (widget.isReconnect) {
+      // another account: into its library as on the first start
+      enterLibrary(context.router.root);
+    } else {
+      // back to the list of clouds, which says that Drime is connected
+      _leave();
     }
   }
 
@@ -237,43 +235,53 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
   Widget build(BuildContext context) {
     final libraries = _libraries;
     final problem = _problem;
-    return SafeArea(
-      child: LayoutBuilder(
-        builder: (context, box) => SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: box.maxHeight - 48),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 380),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 12,
-                  children: [
-                    const Center(child: ImmichLogo(size: 112)),
-                    const ImmichTitleText(),
-                    ...libraries == null ? _signIn(context) : _choice(context, libraries),
-                    if (problem != null)
-                      Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          problem,
-                          textAlign: TextAlign.center,
-                          style: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.error),
+    // no going back in the middle of signing in: what follows needs this page
+    return PopScope(
+      canPop: !_busy,
+      child: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, box) => SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: box.maxHeight - 48),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 380),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 12,
+                    children: [
+                      SetupHeader(
+                        picture: const CloudLogo(provider: CloudProvider.drime, size: 72),
+                        title: widget.isReconnect ? context.t.reconnect_drime : context.t.cloud_connect_title,
+                        message: widget.isReconnect
+                            ? context.t.reconnect_drime_description
+                            : context.t.cloud_connect_message,
+                      ),
+                      const SizedBox(height: 12),
+                      ...libraries == null ? _signIn(context) : _choice(context, libraries),
+                      if (problem != null)
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            problem,
+                            textAlign: TextAlign.center,
+                            style: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.error),
+                          ),
                         ),
-                      ),
-                    if (_isOther)
-                      OutlinedButton(
-                        onPressed: _busy ? null : () => unawaited(_signOutOld()),
-                        child: Text(context.t.sign_out_old_account),
-                      ),
-                    if (_busy)
-                      const Padding(
-                        padding: EdgeInsets.all(8),
-                        child: Center(child: SizedBox.square(dimension: 28, child: CircularProgressIndicator())),
-                      ),
-                  ],
+                      if (_isOther)
+                        OutlinedButton(
+                          onPressed: _busy ? null : () => unawaited(_signOutOld()),
+                          child: Text(context.t.sign_out_old_account),
+                        ),
+                      if (_busy)
+                        const Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Center(child: SizedBox.square(dimension: 28, child: CircularProgressIndicator())),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -284,12 +292,6 @@ class _DrimeLoginState extends ConsumerState<DrimeLogin> {
   }
 
   List<Widget> _signIn(BuildContext context) => [
-    Text(
-      widget.isReconnect ? context.t.reconnect_drime_description : context.t.drime_sign_in_intro,
-      textAlign: TextAlign.center,
-      style: context.textTheme.bodyLarge?.copyWith(color: context.colorScheme.onSurfaceVariant),
-    ),
-    const SizedBox(height: 24),
     if (_byToken) ...[
       TextField(
         controller: _token,

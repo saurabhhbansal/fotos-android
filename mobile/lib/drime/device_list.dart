@@ -213,6 +213,13 @@ class DeviceList {
     ]);
   }
 
+  /// The name of a device's own folder in "Camera uploads" ([root]): what the device is called until its owner names it,
+  /// so that the two don't read as two things (the folder may be one Drime's app made). null for any other path.
+  static String? nameOfFolder(String path, String root) => switch (path.split('/')) {
+    [final top, final name] when top == root && name.isNotEmpty => name,
+    _ => null,
+  };
+
   /// A name nobody has: "Pixel 8", "Pixel 8 (2)" …
   static String free(String wanted, Iterable<String> taken) {
     final names = {for (final name in taken) name.toLowerCase()};

@@ -1,4 +1,7 @@
 const nonPubLicenses = {
+  // Koofr asks for a link where its logo is used
+  'Cloud service logos':
+      'The names and logos of cloud services belong to their companies, Koofr’s among them: https://koofr.eu',
   'aves': '''
 BSD 3-Clause License
 

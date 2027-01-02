@@ -29,7 +29,6 @@ import 'package:immich_mobile/pages/common/splash_screen.page.dart';
 import 'package:immich_mobile/pages/common/tab_shell.page.dart';
 import 'package:immich_mobile/pages/library/folder/folder.page.dart';
 import 'package:immich_mobile/pages/library/locked/pin_auth.page.dart';
-import 'package:immich_mobile/pages/login/login.page.dart';
 import 'package:immich_mobile/pages/login/reconnect.page.dart';
 import 'package:immich_mobile/pages/search/map/map_location_picker.page.dart';
 import 'package:immich_mobile/pages/settings/sync_status.page.dart';
@@ -44,6 +43,8 @@ import 'package:immich_mobile/presentation/pages/asset_troubleshoot.page.dart';
 import 'package:immich_mobile/presentation/pages/backup/background_activity.page.dart';
 import 'package:immich_mobile/presentation/pages/category.page.dart';
 import 'package:immich_mobile/presentation/pages/cleanup_preview.page.dart';
+import 'package:immich_mobile/presentation/pages/cloud/cloud.page.dart';
+import 'package:immich_mobile/presentation/pages/cloud/drime_account.page.dart';
 import 'package:immich_mobile/presentation/pages/create_album.page.dart';
 import 'package:immich_mobile/presentation/pages/day.page.dart';
 import 'package:immich_mobile/presentation/pages/dev/main_timeline.page.dart';
@@ -60,6 +61,8 @@ import 'package:immich_mobile/presentation/pages/map.page.dart';
 import 'package:immich_mobile/presentation/pages/memory.page.dart';
 import 'package:immich_mobile/presentation/pages/memory_list.page.dart';
 import 'package:immich_mobile/presentation/pages/nearby_photos.page.dart';
+import 'package:immich_mobile/presentation/pages/onboarding/connect_drime.page.dart';
+import 'package:immich_mobile/presentation/pages/onboarding/login.page.dart';
 import 'package:immich_mobile/presentation/pages/optimize_review.page.dart';
 import 'package:immich_mobile/presentation/pages/people_collection.page.dart';
 import 'package:immich_mobile/presentation/pages/people_group.page.dart';
@@ -125,6 +128,9 @@ class AppRouter extends RootStackRouter {
   late final List<AutoRoute> routes = [
     AutoRoute(page: SplashScreenRoute.page, initial: true),
     AutoRoute(page: LoginRoute.page),
+    AutoRoute(page: ConnectDrimeRoute.page, guards: [_duplicateGuard]),
+    AutoRoute(page: CloudRoute.page, guards: [_duplicateGuard]),
+    AutoRoute(page: DrimeAccountRoute.page, guards: [_duplicateGuard]),
     AutoRoute(page: ReconnectRoute.page, guards: [_duplicateGuard]),
     AutoRoute(
       page: TabShellRoute.page,

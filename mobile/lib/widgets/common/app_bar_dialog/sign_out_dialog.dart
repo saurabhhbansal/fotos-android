@@ -35,7 +35,11 @@ class SignOutDialog extends StatelessWidget {
       actions: [
         button(hasUnsent ? context.t.sign_out_wait : context.t.cancel, null),
         if (originalsAway > 0) button(context.t.restore_originals, .restore),
-        button(isRisky ? context.t.sign_out_anyway : context.t.yes, .signOut, color: context.colorScheme.error),
+        button(
+          isRisky ? context.t.sign_out_anyway : context.t.cloud_disconnect_confirm,
+          .signOut,
+          color: context.colorScheme.error,
+        ),
       ],
     );
   }

@@ -104,7 +104,8 @@ class CleanupService {
 
   /// Removes from this phone what stays in Drime: only files that Drime has just confirmed byte for byte. The rest is
   /// left alone. `kept`: how many that were. A small copy of each photo takes its place, and a photo this phone can't
-  /// make one of is kept as well. Videos go without one, once their preview is kept.
+  /// make one of is kept as well. Videos go without one, once their preview is kept. [leaveCopies] is off for what is
+  /// being deleted: nothing is to stand for it.
   ///
   /// Throws a [DrimeException] while originals are being restored; Hide waits for that without a word. [onFreed] is told
   /// how much room the files that went took, less that of the small copies.
@@ -123,6 +124,7 @@ class CleanupService {
     void Function(int done, int total)? progress,
     bool Function()? isCancelled,
     bool trash = true,
+    bool leaveCopies = true,
     void Function(Set<String> localIds)? onProven,
     void Function(Set<String> localIds)? onUnpictured,
     void Function(int bytes)? onFreed,
@@ -163,9 +165,9 @@ class CleanupService {
       onUnpictured?.call(unpictured);
     }
     final confirmed = proven.length;
-    final (:deleted, :kept) = trash
+    final (:deleted, :kept) = trash && leaveCopies
         ? await _replace(proven, isCancelled: isCancelled, onFreed: onFreed)
-        : await _removeHidden(proven, isCancelled: isCancelled, onFreed: onFreed);
+        : await _takeOff(proven, trash: trash, isCancelled: isCancelled, onFreed: onFreed);
     return (deleted: deleted, kept: localIds.length - confirmed + kept);
   }
 
@@ -181,20 +183,21 @@ class CleanupService {
     return _replace(Map.of(proven), onFreed: onFreed);
   }
 
-  /// Takes hidden originals off the phone, without anything left of them in its photos or its trash. `kept`: how many
-  /// of [proven] are still on this phone.
-  Future<({int deleted, int kept})> _removeHidden(
+  /// Takes originals off the phone and leaves nothing in their place: into its trash, or for good as Hide does. `kept`:
+  /// how many of [proven] are still on this phone.
+  Future<({int deleted, int kept})> _takeOff(
     Map<String, ProvenFile> proven, {
+    required bool trash,
     bool Function()? isCancelled,
     void Function(int bytes)? onFreed,
   }) async {
     var deleted = 0;
     for (final part in proven.keys.toList().slices(_deleteBatchSize)) {
-      final same = await _stillTrue(part, proven, isFirst: deleted == 0, trash: false);
+      final same = await _stillTrue(part, proven, isFirst: deleted == 0, trash: trash);
       if (same == null) {
         break;
       }
-      final gone = (await _remove(same, proven, trash: false)).gone;
+      final gone = (await _remove(same, proven, trash: trash)).gone;
       deleted += gone.length;
       onFreed?.call(_sizeOf(gone, proven));
       if (gone.isEmpty && same.isNotEmpty) {

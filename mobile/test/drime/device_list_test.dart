@@ -124,6 +124,16 @@ void main() {
     expect([for (final place in places) (place.id, place.path, place.workspace)], [(1, 'A', 0), (2, 'New', 3)]);
   });
 
+  test('what a device is called until its owner names it', () {
+    String? name(String path) => DeviceList.nameOfFolder(path, 'Camera uploads');
+
+    expect(name('Camera uploads/iPhone 17 Pro'), 'iPhone 17 Pro');
+    expect(
+      [name('Camera uploads/'), name('Family Photos/2025'), name('Camera uploads/Pixel/Trips')],
+      [null, null, null],
+    );
+  });
+
   test('which device a file is of', () {
     final folders = DeviceFolders([
       (device: 'a', folder: 'Phone', isMine: true),

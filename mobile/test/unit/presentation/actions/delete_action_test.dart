@@ -590,6 +590,7 @@ void main() {
                 isCancelled: any(named: 'isCancelled'),
                 // into the phone's trash, which is the default; Hide's way is looked at on its own
                 trash: true,
+                leaveCopies: true,
               ),
             ).captured.single
             as List<String>;

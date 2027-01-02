@@ -8,3 +8,8 @@ final waitingProposalsProvider = Provider<int>((ref) {
   ref.onDispose(() => DrimeService.waitingProposals.removeListener(changed));
   return DrimeService.waitingProposals.value;
 });
+
+/// Whether AI assistants have a server to reach the library through
+final agentsConnectedProvider = FutureProvider.autoDispose(
+  (ref) async => (await DrimeService.instance.agents())['link'] != null,
+);

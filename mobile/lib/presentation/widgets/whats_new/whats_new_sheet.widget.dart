@@ -1,22 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:immich_mobile/domain/services/whats_new.service.dart';
+import 'package:immich_mobile/domain/models/whats_new.model.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/whats_new/whats_new_items.widget.dart';
 
-/// The sheet after an update, and once for somebody new
-Future<void> showWhatsNewSheet(BuildContext context, DueNews due) => showModalBottomSheet<void>(
+/// The sheet after an update
+Future<void> showWhatsNewSheet(BuildContext context, WhatsNew news) => showModalBottomSheet<void>(
   context: context,
   useRootNavigator: true,
   useSafeArea: true,
   isScrollControlled: true,
-  builder: (_) => _WhatsNewSheet(due: due),
+  builder: (_) => _WhatsNewSheet(news: news),
 );
 
 class _WhatsNewSheet extends StatelessWidget {
-  final DueNews due;
+  final WhatsNew news;
 
-  const _WhatsNewSheet({required this.due});
+  const _WhatsNewSheet({required this.news});
 
   @override
   Widget build(BuildContext context) => Column(
@@ -32,11 +32,11 @@ class _WhatsNewSheet extends StatelessWidget {
               Semantics(
                 header: true,
                 child: Text(
-                  due.isWelcome ? context.t.welcome_to_fotos : context.t.whats_new_in_fotos,
+                  context.t.whats_new_in_fotos,
                   style: context.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
-              WhatsNewItems(items: due.news.items),
+              WhatsNewItems(items: news.items),
             ],
           ),
         ),

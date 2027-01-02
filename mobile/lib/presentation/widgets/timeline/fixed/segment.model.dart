@@ -14,6 +14,7 @@ import 'package:immich_mobile/presentation/widgets/timeline/fixed/row.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/header.widget.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/segment.model.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/segment_builder.dart';
+import 'package:immich_mobile/presentation/widgets/timeline/tile_motion.widget.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline.state.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/timeline_drag_region.dart';
 import 'package:immich_mobile/providers/asset_viewer/motion_playback.provider.dart';
@@ -301,19 +302,28 @@ class _AssetTileWidget extends ConsumerWidget {
     final isReadOnly = ref.watch(timelineReadOnlyProvider);
     final showStackIndicator = ref.watch(timelineServiceProvider).origin != TimelineOrigin.trash;
 
-    return RepaintBoundary(
-      child: GestureDetector(
-        onTap: () => lockSelection ? null : _handleOnTap(context, ref, assetIndex, asset, heroOffset, remoteSize),
-        onLongPress: () => lockSelection || isReadOnly ? null : _handleOnLongPress(ref, asset),
-        child: ThumbnailTile(
-          asset,
-          remoteSize: remoteSize,
-          lockSelection: lockSelection,
-          showStorageIndicator: showStorageIndicator,
-          showStackIndicator: showStackIndicator,
-          heroOffset: heroOffset,
-        ),
+    final tile = GestureDetector(
+      onTap: () => lockSelection ? null : _handleOnTap(context, ref, assetIndex, asset, heroOffset, remoteSize),
+      onLongPress: () => lockSelection || isReadOnly ? null : _handleOnLongPress(ref, asset),
+      child: ThumbnailTile(
+        asset,
+        remoteSize: remoteSize,
+        lockSelection: lockSelection,
+        showStorageIndicator: showStorageIndicator,
+        showStackIndicator: showStackIndicator,
+        heroOffset: heroOffset,
       ),
     );
+
+    final motion = TileMotionScope.maybeOf(context);
+    if (motion == null) {
+      return RepaintBoundary(child: tile);
+    }
+    // the same photo before and after its file leaves the phone or arrives in Drime
+    final tag = switch (asset) {
+      RemoteAsset(:final id) => id,
+      LocalAsset(:final remoteId, :final id) => remoteId ?? id,
+    };
+    return MovingTile(motion: motion, tag: tag, child: tile);
   }
 }

@@ -67,13 +67,12 @@ void main() {
 
       final due = await app.service.takeDue();
 
-      expect(due!.news.version, '1.0.0');
-      expect(due.isWelcome, isFalse);
+      expect(due!.version, '1.0.0');
       expect(await app.service.takeDue(), isNull);
     });
 
     test('somebody who never saw any gets the newest', () async {
-      expect((await _App('1.0.0').service.takeDue())!.news.version, '1.0.0');
+      expect((await _App('1.0.0').service.takeDue())!.version, '1.0.0');
     });
 
     test('a newer version without news of its own says nothing', () async {
@@ -89,7 +88,7 @@ void main() {
     test('a beta hears of both', () async {
       final app = _App('1.1.0-beta.1', seen: '1.0.0');
 
-      expect((await app.service.takeDue())!.news.version, '1.1.0-beta.1');
+      expect((await app.service.takeDue())!.version, '1.1.0-beta.1');
     });
 
     test('news of a version that is not installed yet wait', () async {
@@ -99,20 +98,18 @@ void main() {
 
   test('somebody new gets what the app can do, once', () async {
     final app = _App('1.1.0-beta.1');
-    await app.service.welcomeNewcomer();
 
-    final due = await app.service.takeDue();
+    expect((await app.service.takeWelcome())!.version, '1.0.0-beta.1');
 
-    expect(due!.isWelcome, isTrue);
-    expect(due.news.version, '1.0.0-beta.1');
+    // not again before signing in, and no news on top of it in the library
+    expect(await app.service.takeWelcome(), isNull);
     expect(await app.service.takeDue(), isNull);
   });
 
-  test('signing in again is not being new', () async {
-    final app = _App('1.0.0', seen: '1.0.0');
+  test('somebody who has seen news here is not new', () async {
+    final app = _App('1.0.0', seen: '0.9.0');
 
-    await app.service.welcomeNewcomer();
-
-    expect(await app.service.takeDue(), isNull);
+    expect(await app.service.takeWelcome(), isNull);
+    expect(app.seen, '0.9.0');
   });
 }

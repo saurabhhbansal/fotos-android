@@ -12,7 +12,6 @@ import 'package:immich_mobile/pages/common/report_problem.page.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/common/immich_logo.dart';
 import 'package:immich_mobile/widgets/common/immich_title_text.dart';
-import 'package:immich_mobile/widgets/settings/delete_account_page.dart';
 import 'package:immich_mobile/widgets/settings/tips_page.dart';
 import 'package:immich_ui/immich_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -67,13 +66,12 @@ class AboutSettings extends HookConsumerWidget {
               null => ref.invalidate(appUpdateProvider),
             },
           ),
-        if (!isFromPlay)
-          SettingListTile(
-            leading: const Icon(Icons.public),
-            title: context.t.about_website,
-            subtitle: Uri.parse(fotosWebsite).host,
-            onTap: () => open(fotosWebsite),
-          ),
+        SettingListTile(
+          leading: const Icon(Icons.public),
+          title: isFromPlay ? context.t.about_support : context.t.about_website,
+          subtitle: Uri.parse(fotosWebsite).host,
+          onTap: () => open(isFromPlay ? fotosSupport : fotosWebsite),
+        ),
         SettingListTile(
           leading: const Icon(Icons.auto_awesome_outlined),
           title: context.t.whats_new,
@@ -118,10 +116,9 @@ class AboutSettings extends HookConsumerWidget {
           onTap: () => showFotosLicenses(context, info?.version),
         ),
         SettingListTile(
-          leading: Icon(Icons.person_remove_outlined, color: context.colorScheme.error),
-          title: context.t.account_delete,
-          onTap: () =>
-              unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DeleteAccountPage()))),
+          leading: const Icon(Icons.assignment_outlined),
+          title: context.t.profile_drawer_app_logs,
+          onTap: () => context.pushRoute(const AppLogRoute()),
         ),
       ],
     );
