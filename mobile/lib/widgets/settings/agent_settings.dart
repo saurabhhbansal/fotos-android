@@ -304,6 +304,10 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
         _About(t.agents_signed_out),
         if (_server['canAllow'] != false) _Button(t.agents_allow_again, () => _browser('allow')),
         TextButton(onPressed: _drimeToken, child: Text(t.agents_drime_token)),
+      ] else if (link['hasSignIn'] != true && _server['canAllow'] == true) ...[
+        // it was connected with a token, which reaches every file and is only gone once the person deletes it
+        _About(t.agents_allow_drime_about),
+        _Button(t.agents_allow_instead_of_token, () => _browser('allow')),
       ],
       ListTile(title: Text(t.agents_server), subtitle: Text('${link['host']}')),
       ListTile(
@@ -358,7 +362,8 @@ class _AgentSettingsState extends ConsumerState<AgentSettings> {
       ListTile(
         title: Text(t.agents_disconnect, style: TextStyle(color: context.colorScheme.error)),
         onTap: () async {
-          if (await _asks(t.agents_disconnect, t.agents_disconnect_confirm, t.agents_disconnect)) {
+          final warning = link['hasSignIn'] == true ? t.agents_disconnect_confirm : t.agents_disconnect_confirm_token;
+          if (await _asks(t.agents_disconnect, warning, t.agents_disconnect)) {
             await _do('disconnect');
           }
         },

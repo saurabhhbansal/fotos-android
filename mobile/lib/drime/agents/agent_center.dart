@@ -688,7 +688,13 @@ class AgentCenter {
         'client_id': drimeClient,
       };
       _doing = 'Connecting…';
+      final hadToken = _link?.hasSignIn == false;
       await _attach((worker, keys, folder) => worker.connect(keys, folder, consent: consent), true);
+      if (hadToken) {
+        _said =
+            'The server now has its own access. You can delete the token you made for it in Drime under Settings, '
+            'Developers.';
+      }
     });
     // what lets the server write; reading comes with it
     return DrimeOAuth.authorize(

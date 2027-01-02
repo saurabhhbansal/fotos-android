@@ -233,6 +233,20 @@ void main() {
     return jsonDecode(utf8.decode(ZLibCodec(raw: true).decode(file.data))) as Map<String, dynamic>;
   }
 
+  test('a server connected with a token gets a sign-in of its own', () async {
+    expect((await signIn())['setup'], containsPair('step', 'drime'));
+    await service.agents('token', {'token': 'made in Drime'});
+    expect((await settled())['link'], containsPair('hasSignIn', false));
+
+    final url = (await service.agents('allow'))['url'] as String;
+    drime.serverChallenge = Uri.parse(url).queryParameters['code_challenge'];
+    expect(await browser(url, 'for-server'), 302);
+    final state = await settled();
+    expect(state['said'], contains('delete the token'));
+    // the assistants keep their address and key
+    expect(state['link'], allOf(containsPair('hasSignIn', true), containsPair('key', 'key-1')));
+  });
+
   test('sets up a server, connects it and gives it a list', () async {
     cloudflare.scripts['something'] = FakeScript(code: 'not ours');
     // a Worker of somebody else that has our name
