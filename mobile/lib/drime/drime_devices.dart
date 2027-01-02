@@ -62,6 +62,12 @@ class DrimeDevices {
   /// Another folder the person chose. null: the one in "Camera uploads"
   BackupLocation? _chosen;
 
+  /// null: nobody chose, albums
+  BackupFolders? _sort;
+
+  /// The folder this phone got has not been looked at for month folders yet, see [sortIn]
+  bool _isSortToFind = false;
+
   /// Every folder a backup ever went to, of all devices: they stay part of the library.
   List<BackupLocation> _known = const [];
   String? _libraryName;
@@ -167,6 +173,9 @@ class DrimeDevices {
       return;
     }
     json ??= const {};
+    _sort = BackupFolders.of(json['sort']);
+    // (a phone that knows nothing yet looks at the folder it gets; an update keeps to albums)
+    _isSortToFind = json.isEmpty || json['isSortToFind'] == true;
     _account = json['account'] as int?;
     _name = json['name'] as String?;
     _isAsked = json['isAsked'] == true;
@@ -214,6 +223,8 @@ class DrimeDevices {
       'libraryName': _libraryName,
       'list': list.toJson(),
       'loose': loose,
+      'sort': _sort?.name,
+      'isSortToFind': _isSortToFind,
     });
     return _saving = _saving.catchError((_) {}, test: (error) => error is FileSystemException).then((_) async {
       final partial = File('${_file.path}.new');
@@ -228,6 +239,8 @@ class DrimeDevices {
       // the IDs mean nothing in another account
       _chosen = null;
       _known = const [];
+      _sort = null;
+      _isSortToFind = true;
     }
     _account = account;
     _startOver();
@@ -360,6 +373,7 @@ class DrimeDevices {
     _base = null;
     _isMissing = false;
     _isSettled = true;
+    _isSortToFind = true;
     if (mine?.copy() case final me? when me.hasFolder) {
       final isSame = _chosen == null
           ? me.folderPath?.toLowerCase() == '$root/$_folder'.toLowerCase()
@@ -382,6 +396,35 @@ class DrimeDevices {
   void _change(DeviceEntry entry) {
     entry.changedAt = max(_time, (list[entry.id]?.changedAt ?? 0) + 0.001);
     list.add(entry);
+  }
+
+  // How new files are sorted
+
+  BackupFolders get sort => _sort ?? BackupFolders.album;
+
+  Future<void> sortInto(BackupFolders sort) {
+    _sort = sort;
+    _isSortToFind = false;
+    return save();
+  }
+
+  /// How the files that go into [folder] are sorted. A folder that was just taken is looked at once: one that is sorted
+  /// by month already goes on like that.
+  Future<BackupFolders> sortIn(DrimeEntry folder) async {
+    if (_isSortToFind) {
+      final turn = _turn;
+      final inside = await api.children(folder, type: 'folder');
+      _check(turn);
+      // (the person may have chosen meanwhile)
+      if (_isSortToFind) {
+        if (LocationRules.sortedByMonth([for (final entry in inside.where((entry) => entry.isFolder)) entry.name])) {
+          _sort = BackupFolders.month;
+        }
+        _isSortToFind = false;
+        await save();
+      }
+    }
+    return sort;
   }
 
   // Whose files lie where
