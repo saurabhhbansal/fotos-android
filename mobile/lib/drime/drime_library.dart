@@ -11,6 +11,7 @@ import 'package:immich_mobile/drime/device_list.dart';
 import 'package:immich_mobile/drime/drime_api.dart';
 import 'package:immich_mobile/drime/drime_devices.dart';
 import 'package:immich_mobile/drime/drime_records.dart';
+import 'package:immich_mobile/drime/drime_trash.dart';
 import 'package:immich_mobile/drime/shared_library.dart';
 import 'package:immich_mobile/drime/stored_sum.dart';
 import 'package:logging/logging.dart';
@@ -391,7 +392,7 @@ class DrimeLibrary {
   /// Folders as the last listing named them
   Map<int, String> _paths = {};
   final Map<String, Future<DrimeEntry>> _sending = {};
-  ({DateTime at, Set<int> ids})? _trashed;
+  DrimeTrash? _trashed;
 
   /// [device]: what this phone is called; earlier versions named its folder like that. [deviceId]: who it is, also after
   /// the app was installed again. [hashes]: what is on it, by the SHA-256 in base64. [isBackupOn]: before devices were
@@ -1596,10 +1597,11 @@ class DrimeLibrary {
       return null;
     }
     if (_files[entry.id] case (final known, _)) {
-      return await _wentToTrash(known.id) ? null : known;
+      return await liesInTrash(known) ? null : known;
     }
     await sharedKnown?.call();
-    if (await isTrashed(entry.id) || await _isAppFile(entry)) {
+    // (not every answer of Drime names the folder)
+    if (await _isAppFile(entry) || await liesInTrash(entry.parentId == null ? await api.entry(entry.id) : entry)) {
       return null;
     }
     final stored = entry.copyWith({'file_hash': hash});
@@ -1615,7 +1617,7 @@ class DrimeLibrary {
         .where((file) => file.$1.name.toLowerCase() == name.toLowerCase())
         .toList();
     for (final (entry, folder) in candidates) {
-      if (!await _wentToTrash(entry.id) && await api.verify(entry.id, hash)) {
+      if (!await liesInTrash(entry) && await api.verify(entry.id, hash)) {
         final stored = entry.copyWith({'file_hash': hash});
         _add(stored, folder);
         _saveSoon();
@@ -1625,19 +1627,21 @@ class DrimeLibrary {
     return null;
   }
 
-  /// Since Drime was listed, on another device
-  Future<bool> _wentToTrash(int id) async => !isFresh && await isTrashed(id);
+  Future<bool> isTrashed(int id) async => (await _knownTrash()).ids.contains(id);
 
-  Future<bool> isTrashed(int id) async {
-    var trash = _trashed;
-    if (trash == null || _now().difference(trash.at) > const Duration(minutes: 2)) {
-      trash = await _readTrash();
-    }
-    return trash.ids.contains(id);
+  /// The file itself, or a folder it lies in, went there, maybe on another device and since Drime was listed. Throws if
+  /// Drime can't be asked about a folder.
+  Future<bool> liesInTrash(DrimeEntry entry) async => !await (await _knownTrash()).isOutside(entry);
+
+  Future<DrimeTrash> _knownTrash() async {
+    final trash = _trashed;
+    return trash == null || _now().difference(trash.at) > const Duration(minutes: 2) ? await _readTrash() : trash;
   }
 
-  Future<({DateTime at, Set<int> ids})> _readTrash() async =>
-      _trashed = (at: _now(), ids: (await api.trashed()).keys.toSet());
+  Future<DrimeTrash> _readTrash() async {
+    final ids = (await api.trashed()).keys.toSet();
+    return _trashed = DrimeTrash(_now(), ids, folder: api.entry);
+  }
 
   Future<bool> _isAppFile(DrimeEntry entry) async {
     var current = entry;
@@ -1674,7 +1678,7 @@ class DrimeLibrary {
   /// [readBack] a large file with no such checksum is loaded and compared here, as Hide does it on Wi-Fi.
   Future<String?> proof(int id, File file, {bool readBack = false}) async {
     final entry = _files[id]?.$1;
-    if (entry == null || await isTrashed(id) || !file.existsSync()) {
+    if (entry == null || await liesInTrash(entry) || !file.existsSync()) {
       return null;
     }
     final size = await file.length();
@@ -1759,7 +1763,8 @@ class DrimeLibrary {
 
   /// Which of these files Drime still holds, each with the SHA-256 that a [proof] gave: asked right before the ones on the
   /// phone go, because a proof can be hours old by then. The trash is read anew; without it nothing is known, so that
-  /// throws. A single file Drime gives no answer about counts as gone.
+  /// throws. A single file counts as gone if Drime gives no answer about it or about one of the folders it lies in, or if
+  /// one of them is in the trash: Drime may not say so of the file itself.
   Future<Set<int>> stillHolds(Map<int, String> hashes) async {
     final trash = await _readTrash();
     final held = <int>{};
@@ -1771,7 +1776,8 @@ class DrimeLibrary {
         try {
           final entry = await api.entry(id);
           final known = entry.fileHash;
-          if (entry.deletedAt == null && (known == null ? await _holds(entry, hash) : known.toLowerCase() == hash)) {
+          if (await trash.isOutside(entry) &&
+              (known == null ? await _holds(entry, hash) : known.toLowerCase() == hash)) {
             held.add(id);
           }
         } on Exception {

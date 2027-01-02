@@ -1104,6 +1104,7 @@ class SharedAlbums {
     }
     final before = await api.children(album.entry);
     final own = isPlain ? null : await _ownNotes(before, me);
+    final names = AlbumNames(before);
     final notes = <SharedNote>[];
     final done = <int>{};
     var count = 0;
@@ -1115,6 +1116,7 @@ class SharedAlbums {
         final placed = await _placeAll(
           part,
           album,
+          names,
           isPlain: isPlain,
           notes: notes,
           done: done,
@@ -1157,7 +1159,8 @@ class SharedAlbums {
   /// Several with as few requests as possible; one by one where Drime does not take them together.
   Future<({int count, DrimeException? error})> _placeAll(
     List<SharedSource> sources,
-    SharedAlbum album, {
+    SharedAlbum album,
+    AlbumNames names, {
     required bool isPlain,
     required List<SharedNote> notes,
     required Set<int> done,
@@ -1166,13 +1169,22 @@ class SharedAlbums {
   }) async {
     var count = 0;
     var rest = sources;
-    final together = sources.where((source) => source.edited == null).toList();
+    final claimed = <String>{};
+    final together = [
+      for (final source in sources)
+        if (source.edited == null)
+          if ([
+            source.main.name,
+            if (!isPlain) ?source.motion?.name,
+          ].every((name) => names.isFree(name) && claimed.add(AlbumNames.key(name))))
+            source,
+    ];
     // (Drime copies a file only once per request, and then the number of copies would look wrong)
     if (album.isMine &&
         together.length > 1 &&
         {for (final source in together) source.main.id}.length == together.length) {
       try {
-        final copies = await _copies([for (final source in together) source.main], album);
+        final copies = await _copies([for (final source in together) source.main], album, names);
         final motions = isPlain
             ? const <DrimeEntry>[]
             : {
@@ -1181,7 +1193,7 @@ class SharedAlbums {
         var moving = const <int, int>{};
         if (motions.isNotEmpty) {
           try {
-            moving = await _copies(motions, album);
+            moving = await _copies(motions, album, names);
           } on DrimeException {
             moving = const {};
           }
@@ -1193,7 +1205,7 @@ class SharedAlbums {
           }
         }
         count = together.length;
-        rest = sources.where((source) => source.edited != null).toList();
+        rest = sources.where((source) => !together.contains(source)).toList();
       } on DrimeException catch (error) {
         if (!_isRefused(error)) {
           rethrow;
@@ -1206,7 +1218,7 @@ class SharedAlbums {
       try {
         progress?.call(count);
         check?.call();
-        notes.add(await _place(source, album, isPlain: isPlain));
+        notes.add(await _place(source, album, names, isPlain: isPlain));
         done.add(source.main.id);
         count++;
       } on DrimeException catch (error) {
@@ -1232,7 +1244,7 @@ class SharedAlbums {
 
   /// Copies several files at once: original → copy, as far as that is certain. Drime answers in the order it was asked. A
   /// size that does not fit shows that it did not; then the copies are there without a note.
-  Future<Map<int, int>> _copies(List<DrimeEntry> originals, SharedAlbum album) async {
+  Future<Map<int, int>> _copies(List<DrimeEntry> originals, SharedAlbum album, AlbumNames names) async {
     final ids = [for (final original in originals) original.id];
     final made = <DrimeEntry>[
       for (final copy in await api.duplicate(ids, album.folder))
@@ -1250,41 +1262,60 @@ class SharedAlbums {
           for (final (index, original) in originals.indexed)
             original.size == 0 || made[index].size == 0 || original.size == made[index].size,
         ].every((fits) => fits);
+    for (final (index, copy) in made.indexed) {
+      final original = fits ? originals[index] : copy;
+      final known = copy.copyWith({'file_hash': copy.fileHash ?? original.fileHash});
+      names.add(known);
+      if (AlbumNames.key(copy.name) != AlbumNames.key(original.name)) {
+        // called otherwise by Drime, as the next copy of this name would be
+        names.add(known.copyWith({'name': original.name}));
+      }
+    }
     return fits ? {for (final (index, id) in ids.indexed) id: made[index].id} : const {};
   }
 
-  Future<SharedNote> _place(SharedSource source, SharedAlbum album, {required bool isPlain}) async {
+  Future<SharedNote> _place(SharedSource source, SharedAlbum album, AlbumNames names, {required bool isPlain}) async {
+    final main = source.main;
     if (source.edited case final edited?) {
-      final dot = source.main.name.lastIndexOf('.');
-      final stem = dot <= 0 ? source.main.name : source.main.name.substring(0, dot);
-      final sent = await _send(edited, '$stem.jpg', source.taken, album.entry);
-      return _noteOf(source, sent.id, null);
+      final dot = main.name.lastIndexOf('.');
+      final name = '${dot <= 0 ? main.name : main.name.substring(0, dot)}.jpg';
+      return _noteOf(source, (await _sendBeside(edited, name, source.taken, album.entry, names)).id, null);
     }
-    try {
-      final copy = (await _copies([source.main], album)).values.firstOrNull ?? (throw _elsewhere);
-      int? motion;
-      if (source.motion != null && !isPlain) {
-        try {
-          motion = (await _copies([source.motion!], album)).values.firstOrNull;
-        } on DrimeException {
-          motion = null;
+    final copy = await _copyOrSend(main, source.taken, album, names);
+    int? motion;
+    if (source.motion != null && !isPlain) {
+      try {
+        motion = await _copyOrSend(source.motion!, source.taken, album, names);
+      } on DrimeException {
+        motion = null;
+      }
+    }
+    return _noteOf(source, copy, motion);
+  }
+
+  /// One file of the library into the album, where it takes the place of no other. Returns the file there.
+  Future<int> _copyOrSend(DrimeEntry original, DateTime taken, SharedAlbum album, AlbumNames names) async {
+    if (names.same(original.name, original.fileHash) case final there?) {
+      return there.id;
+    }
+    if (names.isFree(original.name) || album.isMine && await _makeWay(original.name, names)) {
+      try {
+        return (await _copies([original], album, names)).values.firstOrNull ?? (throw _elsewhere);
+      } on DrimeException catch (error) {
+        if (album.isMine || !_isRefused(error)) {
+          rethrow;
         }
       }
-      return _noteOf(source, copy, motion);
-    } on DrimeException catch (error) {
-      if (album.isMine || !_isRefused(error)) {
-        rethrow;
-      }
     }
-    // somebody else's folder: Drime may not copy across accounts, so the file itself is sent
+    // Drime may not copy across accounts, and nobody can say how it would call a copy whose name is taken: the file
+    // itself is sent
     final file = File('${Directory.systemTemp.path}/fotos-shared-${DrimeOAuth.random(9)}');
     try {
-      await (await api.download(source.main.hash)).pipe(file.openWrite());
-      if (await file.length() != source.main.size) {
+      await (await api.download(original.hash)).pipe(file.openWrite());
+      if (await file.length() != original.size) {
         throw const DrimeException(0, 'The connection to Drime was lost.');
       }
-      final sent = await _send(file, source.main.name, source.taken, album.entry);
-      return _noteOf(source, sent.id, null);
+      return (await _sendBeside(file, original.name, taken, album.entry, names)).id;
     } finally {
       if (file.existsSync()) {
         await file.delete();
@@ -1292,15 +1323,56 @@ class SharedAlbums {
     }
   }
 
-  Future<DrimeEntry> _send(File file, String name, DateTime modified, DrimeEntry folder) async => api.upload((
-    file: file,
-    name: name,
-    size: await file.length(),
-    mime: name.endsWith('.json') ? 'application/json' : DrimeMedia.mime(name),
-    parentId: folder.id,
-    sha256: (await sha256.bind(file.openRead()).first).toString(),
-    lastModified: modified,
-  ));
+  /// Gives the files in an own album that stand in the way of a copy names of their own, so that a large file need not be
+  /// loaded and sent. false: Drime refused it.
+  Future<bool> _makeWay(String name, AlbumNames names) async {
+    for (final holder in names.holders(name)) {
+      final wanted = AlbumNames.unique(holder.name, holder.fileHash ?? '${holder.id}');
+      final free = names.isFree(wanted) ? wanted : AlbumNames.unique(holder.name, '${holder.id}');
+      try {
+        await api.rename(holder.id, free);
+      } on DrimeException catch (error) {
+        if (_isRefused(error)) {
+          return false;
+        }
+        rethrow;
+      }
+      names.renamed(holder, free);
+    }
+    return names.isFree(name);
+  }
+
+  /// Sends a file under a name only its content has: several people can add photos at the same time, so looking for a free
+  /// one would not do. One that is there already is not sent again.
+  Future<DrimeEntry> _sendBeside(
+    File file,
+    String name,
+    DateTime modified,
+    DrimeEntry folder, [
+    AlbumNames? names,
+  ]) async {
+    final hash = await _hashOf(file);
+    if (names?.same(name, hash) case final there?) {
+      return there;
+    }
+    final sent = await _send(file, AlbumNames.unique(name, hash), modified, folder, hash: hash);
+    names?.add(sent);
+    return sent;
+  }
+
+  static Future<String> _hashOf(File file) async => (await sha256.bind(file.openRead()).first).toString();
+
+  /// Takes the place of a file with this [name] in the folder.
+  Future<DrimeEntry> _send(File file, String name, DateTime modified, DrimeEntry folder, {String? hash}) async =>
+      api.upload((
+        file: file,
+        name: name,
+        size: await file.length(),
+        mime: name.endsWith('.json') ? 'application/json' : DrimeMedia.mime(name),
+        parentId: folder.id,
+        sha256: hash ?? await _hashOf(file),
+        lastModified: modified,
+      ));
 
   /// What may be taken out: everything in an own album, in others what this account added
   bool mayRemove(SharedAlbum album, int id) => album.photos.any(
@@ -1357,12 +1429,13 @@ class SharedAlbums {
     );
   }
 
-  /// Sends the new notes; then those they replace go to the trash, exactly the ones that were read.
+  /// Sends the new notes; then those they replace go to the trash, exactly the ones that were read. Each version has a name
+  /// of its own, so that none takes the place of what another phone of this account wrote meanwhile.
   Future<void> _write(SharedNotes notes, DrimeEntry folder, int me, List<int> replaced) async {
     final file = File('${Directory.systemTemp.path}/fotos-${DrimeOAuth.random(9)}.json');
     try {
       await file.writeAsString(jsonEncode(notes.toJson()), flush: true);
-      final entry = await _send(file, SharedNotes.fileName(me), _now(), folder);
+      final entry = await _sendBeside(file, SharedNotes.fileName(me), _now(), folder);
       _notes[entry.id] = notes;
       _withNotes.add(folder.id);
       await api.trash(replaced.where((id) => id != entry.id));

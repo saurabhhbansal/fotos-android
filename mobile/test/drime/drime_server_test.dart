@@ -155,6 +155,7 @@ void main() {
   setUp(() async {
     HttpOverrides.global = null;
     isFree = false;
+    mayErase = false;
     videoPicture = null;
     edit = null;
     looker = null;
@@ -197,8 +198,8 @@ void main() {
     await directory.delete(recursive: true);
     debugDefaultTargetPlatformOverride = null;
     expect(drime.refused, isEmpty, reason: 'the app asked Drime for something it does not know');
-    expect(drime.erased, mayErase ? isNotEmpty : isEmpty);
-    mayErase = false;
+    expect(drime.erased, mayErase ? anything : isEmpty);
+    expect(drime.replaced, isEmpty, reason: 'a photo was lost to another one of the same name');
   });
 
   /// The very first listing shows what it finds as it goes: here all of it is waited for.
@@ -1198,7 +1199,7 @@ void main() {
       );
       await server.library.share();
       expect(kept('drime-photos-hidden.json')['entries'], isEmpty);
-      expect(drime.named('drime-photos-hidden.json').where((file) => file.trashed), hasLength(1));
+      expect(drime.named('drime-photos-hidden.json').where((file) => !file.trashed), hasLength(1));
       await api.authenticationApi.lockAuthSession();
       expect((await api.authenticationApi.getAuthStatus())!.isElevated, false);
     });
@@ -2050,6 +2051,39 @@ void main() {
       expect((await ask()).$1, 403);
     });
 
+    test('a file whose folder is in the trash, or can not be found, is not held any more', () async {
+      final month = drime.folder('2026-05', iPhone);
+      final inMonth = drime.file('may.jpg', month, [1]);
+      final beside = drime.file('beside.jpg', iPhone, [2]);
+      await syncNow();
+      Future<Object?> ask() async {
+        final hashes = {
+          for (final file in [inMonth, beside]) id(file): file.sha,
+        };
+        final response = await client.post(uri('/api/drime/still'), body: jsonEncode({'files': hashes}));
+        return (jsonDecode(response.body) as Map)['ids'];
+      }
+
+      expect(await ask(), unorderedEquals([id(inMonth), id(beside)]));
+      // Drime says nothing of the files in it
+      month.trashed = true;
+      expect(await ask(), [id(beside)]);
+      expect(
+        await prove({
+          id(inMonth): phoneFile('may', [1]).path,
+        }),
+        isEmpty,
+      );
+      month.trashed = false;
+      drime.failures['file-entries/${month.id}/model'] = [403];
+      expect(await ask(), [id(beside)], reason: 'nobody knows');
+      iPhone.trashed = true;
+      expect(await ask(), isEmpty);
+      iPhone.trashed = false;
+      drime.files.remove(month.id);
+      expect(await ask(), [id(beside)]);
+    });
+
     test(
       'memories: this day in earlier years, without excluded albums, and what the person changes about them',
       () async {
@@ -2535,7 +2569,7 @@ void main() {
       expect(drime.path(folder), 'Fotos/Shared/Goa');
       expect(
         inFolder(folder).map((file) => file.name),
-        unorderedEquals(['IMG_1.HEIC', 'b.jpg', 'IMG_1.MOV', 'drime-photos-album-7.json']),
+        unorderedEquals(['IMG_1.HEIC', 'b.jpg', 'IMG_1.MOV', matches(r'^drime-photos-album-7-[0-9a-f]{8}\.json$')]),
       );
       expect(drime.files.values.where((file) => file.parent == phone.id), hasLength(3), reason: 'nothing moved');
 
@@ -2614,6 +2648,73 @@ void main() {
         expect(inFolder(folder), hasLength(count));
       });
     }
+
+    test('photos of one name in a shared album never take the place of each other', () async {
+      final places = [for (var i = 0; i < 4; i++) drime.folder('Trip $i', phone)];
+      final photos = [
+        for (final (i, place) in places.indexed) drime.file('IMG_1.jpg', place, [1, i], taken: taken),
+      ];
+      // one that Drime keeps no hash of
+      photos.first.hashed = false;
+      final id = await album(photos.sublist(0, 2));
+      final copied = await share(id, 'copy', {'job': '1'});
+      expect((copied['error'], (copied['state'] as Map)['photos']), (null, 2));
+      final shared = (copied['state'] as Map)['album'] as String;
+      final folder = drime.named('Goa').single;
+      final first = inFolder(folder).map((file) => file.id).toSet();
+
+      await share(shared, 'add', {
+        'ids': [for (final photo in photos.skip(1)) DrimeServer.assetId(photo.id)],
+      });
+      List<FakeFile> there() => [...inFolder(folder).where((file) => !file.name.endsWith('.json'))];
+      expect(there().map((file) => file.data), unorderedEquals([for (final photo in photos) photo.data]));
+      expect(inFolder(folder).map((file) => file.name).toSet(), hasLength(5));
+      expect(
+        there().map((file) => file.id),
+        containsAll(
+          first.intersection({
+            for (final file in drime.files.values)
+              if (file.type == 'image') file.id,
+          }),
+        ),
+        reason: 'likes and comments belong to the file',
+      );
+      final notes = inFolder(folder).singleWhere((file) => file.name.endsWith('.json'));
+      final noted = [for (final item in (jsonDecode(utf8.decode(notes.data)) as Map)['items'] as List) item['entry']];
+      expect(noted, unorderedEquals(there().map((file) => file.id)));
+      expect(photos.map((photo) => photo.name), everyElement('IMG_1.jpg'), reason: 'the library is left alone');
+
+      // Drime does not let the one that is there be renamed: then the file itself is sent
+      final last = drime.file('IMG_1.jpg', drime.folder('Trip 5', phone), [9], taken: taken);
+      await server.library.refresh(force: true);
+      final plain = there().firstWhere((file) => file.name == 'IMG_1.jpg');
+      drime.failures['file-entries/${plain.id}'] = [403];
+      await share(shared, 'add', {
+        'ids': [DrimeServer.assetId(last.id)],
+      });
+      expect(there(), hasLength(5));
+      expect(plain.name, 'IMG_1.jpg');
+      expect(there().last.name, 'IMG_1-${last.sha.substring(0, 8)}.jpg');
+    });
+
+    test('a photo does not take the place of one that somebody else called the same', () async {
+      final own = drime.file('IMG_1.jpg', phone, [1], taken: taken);
+      final folder = drime.folder('Party');
+      drime.sharedWithMe.add(folder.id);
+      final theirs = drime.file('IMG_1.jpg', folder, [5], taken: taken);
+      await syncNow();
+      await server.shared.refresh(force: true);
+      await letIn(folder);
+      await syncNow();
+      final id = '00000000-0000-4000-8005-${folder.id.toRadixString(16).padLeft(12, '0')}';
+      for (var i = 0; i < 2; i++) {
+        final added = await api.albumsApi.addAssetsToAlbum(id, BulkIdsDto(ids: [DrimeServer.assetId(own.id)]));
+        expect(added!.single.success, true);
+        final there = inFolder(folder).where((file) => file.type == 'image');
+        expect(there.map((file) => file.data), [theirs.data, own.data], reason: 'and it is sent once');
+        expect(there.first.name, 'IMG_1.jpg', reason: 'what others added is left alone');
+      }
+    });
 
     test('an album without a single photo in it is not ready to be shared', () async {
       final photo = drime.file('a.jpg', phone, [1], taken: taken);
@@ -2816,8 +2917,8 @@ void main() {
       drime.mayDuplicate = false;
       final added = await api.albumsApi.addAssetsToAlbum(id, BulkIdsDto(ids: [DrimeServer.assetId(own.id)]));
       expect(added!.single.success, true);
-      final copy = inFolder(folder).firstWhere((file) => file.name == 'mine.jpg');
-      expect(copy.data, own.data);
+      final copy = inFolder(folder).firstWhere((file) => file.name.startsWith('mine'));
+      expect((copy.name, copy.sha), ('mine-${own.sha.substring(0, 8)}.jpg', own.sha));
 
       final removed = await api.albumsApi.removeAssetFromAlbum(
         id,
@@ -2990,7 +3091,7 @@ void main() {
       drime.strayCopies = true;
       final copied = await share(id, 'copy', {'job': '1'});
       expect(copied['error'], isNotNull);
-      final strays = drime.named('a.jpg').where((file) => file.id != photo.id);
+      final strays = drime.named('copy of a.jpg');
       expect(strays, isNotEmpty);
       expect(strays.every((file) => file.trashed), true);
       expect(photo.trashed, false);
@@ -4093,7 +4194,7 @@ void main() {
         expect(await index.copy!.write(), true);
         expect((await people())['isThere'], true);
         final folder = drime.named('Fotos').single;
-        drime.file(AnalysisParts.name(two, 3), folder, parts().last.data);
+        drime.file(AnalysisParts.name(two, 3), folder, parts().last.data, mime: 'application/octet-stream');
         final older = drime.file('analysis-v1.lzfse', folder, [1, 2, 3]);
         final state = await people('erase');
         expect(state, {
@@ -4254,6 +4355,30 @@ void main() {
 
       expect(await sync.sync(), isTrue);
       expect(await appAssets(), contains('new.jpg'));
+    });
+
+    test('what went to the trash elsewhere a moment ago, alone or with its folder, is no backup', () async {
+      final month = drime.folder('2026-05', drime.folder('iPhone', drime.folder('Camera uploads')));
+      final alone = drime.file('alone.jpg', month, [1]);
+      drime.file('within.jpg', month, [2]);
+      await server.library.refresh();
+      alone.trashed = true;
+      await backUp(phoneFile('alone.jpg', [1]));
+      expect(drime.named('alone.jpg'), hasLength(2));
+
+      now = now.add(const Duration(minutes: 3));
+      expect(server.library.isFresh, isTrue);
+      month.trashed = true;
+      await backUp(phoneFile('within.jpg', [2]));
+      expect(drime.named('within.jpg'), hasLength(2));
+
+      // one that was never listed here
+      final old = drime.folder('Old', drime.folder('Mine'));
+      drime.file('old.jpg', old, [3]);
+      old.trashed = true;
+      now = now.add(const Duration(minutes: 3));
+      await backUp(phoneFile('old.jpg', [3]));
+      expect(drime.named('old.jpg'), hasLength(2));
     });
 
     test('copies in the trash and in shared albums are no backup', () async {

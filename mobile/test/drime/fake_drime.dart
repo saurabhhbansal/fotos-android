@@ -7,7 +7,7 @@ import 'package:crypto/crypto.dart';
 
 class FakeFile {
   final int id;
-  final String name;
+  String name;
   int? parent;
   final bool folder;
   Uint8List data;
@@ -199,6 +199,22 @@ class FakeDrime {
     return files[file.id] = file;
   }
 
+  /// As the real one (live check of the iPhone app, 2 January 2027): a file that arrives under a name that is taken puts an
+  /// end to the one before. It is not in the trash either.
+  FakeFile _arrive(FakeFile file) {
+    bool isReplaced(FakeFile other) =>
+        !other.folder && !other.trashed && other.parent == file.parent && other.name == file.name;
+    replaced.addAll([
+      for (final other in files.values)
+        if (isReplaced(other) && const {'image', 'video'}.contains(other.type)) other.name,
+    ]);
+    files.removeWhere((_, other) => isReplaced(other));
+    return _put(file);
+  }
+
+  /// Names of photos and videos that another file took the place of: lost for good
+  final replaced = <String>[];
+
   Iterable<FakeFile> named(String name) => files.values.where((file) => file.name == name);
 
   String path(FakeFile file) => [if (file.parent != null) path(files[file.parent]!), file.name].join('/');
@@ -365,7 +381,8 @@ class FakeDrime {
             files.remove(id);
             erased.add(id);
           } else {
-            files[id]!.trashed = true;
+            // (one that another file took the place of is not there any more)
+            files[id]?.trashed = true;
           }
         }
         return _ok({'status': 'success'});
@@ -396,13 +413,15 @@ class FakeDrime {
           'entries': [
             for (final id in (json['entryIds'] as List).cast<int>())
               if (files[id]! case final file)
-                _put(
+                // (nobody knows what it does with a copy whose name is taken: here the worst)
+                _arrive(
                   FakeFile(
                     _next++,
-                    file.name,
+                    strayCopies ? 'copy of ${file.name}' : file.name,
                     strayCopies ? file.parent : target.id,
                     data: file.data,
                     mime: file.mime,
+                    hashed: file.hashed,
                     pictured: file.pictured,
                   ),
                 ).json,
@@ -419,7 +438,7 @@ class FakeDrime {
         });
       case 'POST uploads':
         // as the server for assistants sends it, taken out of its form by test/drime/agent_worker.mjs
-        final stored = _put(
+        final stored = _arrive(
           FakeFile(
             _next++,
             json['name'] as String,
@@ -473,7 +492,7 @@ class FakeDrime {
       case 'POST s3/entries':
         final key = _objects.keys.firstWhere((key) => key.endsWith('/${json['filename']}'));
         final data = _objects.remove(key)!;
-        final stored = _put(
+        final stored = _arrive(
           FakeFile(
             _next++,
             json['clientName'] as String,
@@ -552,8 +571,8 @@ class FakeDrime {
     }
     if (parts.length == 2 && request.method == 'PUT' && files[int.tryParse(parts[1])] != null) {
       final file = files[int.parse(parts[1])]!;
-      files[file.id] = FakeFile(file.id, json['name'] as String, file.parent, folder: file.folder);
-      return _ok({'status': 'success', 'fileEntry': files[file.id]!.json});
+      file.name = json['name'] as String;
+      return _ok({'status': 'success', 'fileEntry': file.json});
     }
     refused.add('${request.method} $path');
     return _missing;

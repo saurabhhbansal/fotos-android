@@ -129,7 +129,7 @@ extension _Duplicates on DrimeServer {
     }
     // Drime reads the copy that stays, and compares it
     for (final file in _files(keep)) {
-      if (file.fileHash == null || await library.isTrashed(file.id) || !await api.verify(file.id, file.fileHash!)) {
+      if (file.fileHash == null || await library.liesInTrash(file) || !await api.verify(file.id, file.fileHash!)) {
         throw const DrimeException(409, 'Drime couldn’t confirm the copy that stays. Nothing was removed.');
       }
     }

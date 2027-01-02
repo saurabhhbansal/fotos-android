@@ -331,6 +331,48 @@ abstract final class SharedText {
   }
 }
 
+/// Who has which name in the folder of a shared album while photos are added to it. Drime puts a new file in the place of
+/// one with the same name, also of somebody else's, and the one before is gone for good, without a stop in the trash.
+/// The iPhone app goes by the same rules (`PhotoFile.nameInDrime`).
+class AlbumNames {
+  final Map<String, List<DrimeEntry>> _holders = {};
+
+  AlbumNames(Iterable<DrimeEntry> files) {
+    files.forEach(add);
+  }
+
+  /// A name only this content has: "IMG_1.jpg" is "IMG_1-0a1b2c3d.jpg". [mark]: the SHA-256 of the file, or its ID
+  static String unique(String name, String mark) {
+    final dot = name.lastIndexOf('.');
+    final start = mark.length > 8 ? mark.substring(0, 8) : mark;
+    return dot <= 0 ? '$name-$start' : '${name.substring(0, dot)}-$start${name.substring(dot)}';
+  }
+
+  /// ("IMG_1 (copy).jpg" is in the way of another copy of an IMG_1.jpg, which Drime would call the same)
+  static String key(String name) => SharedText.fileName(name).toLowerCase();
+
+  /// The files that one of this [name] could take the place of
+  List<DrimeEntry> holders(String name) => List.of(_holders[key(name)] ?? const []);
+
+  bool isFree(String name) => !_holders.containsKey(key(name));
+
+  void add(DrimeEntry file) => (_holders[key(file.name)] ??= []).add(file);
+
+  void renamed(DrimeEntry file, String name) {
+    _holders[key(file.name)]?.remove(file);
+    if (_holders[key(file.name)]?.isEmpty ?? false) {
+      _holders.remove(key(file.name));
+    }
+    add(file.copyWith({'name': name}));
+  }
+
+  /// A file in the folder with this content that is the same photo
+  DrimeEntry? same(String name, String? hash) => hash == null
+      ? null
+      : [...holders(name), ...holders(unique(name, hash))].where((file) => file.fileHash == hash).firstOrNull;
+}
+
+/// What the app does in the folder of a shared album, checked before it does it
 abstract final class SharedSafety {
   /// What may go to Drime's trash when photos are taken out of a shared album: only files that are in that folder right
   /// now, never one of the library.
